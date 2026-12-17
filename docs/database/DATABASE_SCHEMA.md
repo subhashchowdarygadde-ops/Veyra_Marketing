@@ -115,7 +115,18 @@ Columns shown are the essential ones; every tenant table also has `organization_
 
 **Marketable** (email) = has an email address, channel-level status `opted_in`, and no active suppression. VEYRA Marketing is opt-in everywhere by default, so one rule works in every country. The plan gauge `marketable_contacts` counts exactly these.
 
-Not built yet from the design below: `accounts` (P1), `imports`/`import_errors`/`contact_merges` (2b), `event_definitions`, `contact_events`, `anonymous_profiles`, `identity_links` (2d), `segments`, `segment_versions`, `segment_memberships` (2c), `lists.double_opt_in` (with forms, 2d).
+### Imports, merges and exports as built — `database/migrations/0003_imports_exports.up.sql` (Phase 2, slice 2b)
+
+| Table | Owner module | Key columns | Notes |
+|---|---|---|---|
+| `imports` | audience | file_id, filename, status (uploaded, queued, running, completed, failed, cancelled), delimiter, columns jsonb, mapping jsonb, options jsonb, consent_attestation jsonb, total_rows, processed_rows, created/updated/skipped/failed/consent_kept counts, error, created_by, queued/started/finished_at | No copy of the rows is kept: the file stays in object storage and the error report is built from it. `processed_rows` makes a retried job resume |
+| `import_errors` | audience | import_id, row_number, errors jsonb | At most 10,000 per import; FK `(org, import_id)` cascades |
+| `contact_merges` | audience | survivor_id, merged_ids uuid[] (1–10), snapshot jsonb, undo_until, undone_at, created_by | The snapshot holds personal data of the merged contacts: cleared after 30 days by `app_clear_merge_snapshots` (hourly job) and erased with the survivor (cascade) |
+| `exports` | audience | kind (contacts, data_subject_access), status (queued, running, completed, failed, expired), filters jsonb, fields text[], contact_id (null after erasure), file_id, row_count, requested_by_type, requested_by, completed_at, expires_at | Files expire after 7 days (`app_expired_exports` + hourly job deletes the object) |
+
+Narrow `SECURITY DEFINER` functions: `app_reassign_consent_records(ids, to)` moves ledger rows between contacts of the **current** organization (merge and undo; the ledger stays append-only otherwise), `app_expired_exports(at, limit)` and `app_clear_merge_snapshots(at)` for the cross-tenant hourly clean-up.
+
+Not built yet from the design below: `accounts` (P1), `event_definitions`, `contact_events`, `anonymous_profiles`, `identity_links` (2d), `segments`, `segment_versions`, `segment_memberships` (2c), `lists.double_opt_in` (with forms, 2d).
 
 ### Audience (`audience`, `consent`, `tracking`, `segmentation`) — Phase 0 design
 | Table | Key columns | Indexes |

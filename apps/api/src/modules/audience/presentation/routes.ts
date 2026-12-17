@@ -1,13 +1,16 @@
 import type { FastifyInstance } from "fastify";
 import type { ZodTypeProvider } from "fastify-type-provider-zod";
 import { z } from "zod";
-import { ok } from "../../../shared/http.js";
+import { contentDisposition, ok } from "../../../shared/http.js";
 import { PageQuery } from "../../../shared/pagination.js";
 import { LIFECYCLE_STAGES, type ContactService } from "../application/contact-service.js";
 import type { CustomFieldService } from "../application/custom-field-service.js";
 import type { ListService } from "../application/list-service.js";
 import type { TagService } from "../application/tag-service.js";
 import type { ViewService } from "../application/view-service.js";
+import type { ImportService } from "../application/import-service.js";
+import type { MergeService } from "../application/merge-service.js";
+import type { ExportService } from "../application/export-service.js";
 
 export interface AudienceServices {
   contacts: ContactService;
@@ -15,6 +18,9 @@ export interface AudienceServices {
   lists: ListService;
   customFields: CustomFieldService;
   views: ViewService;
+  imports: ImportService;
+  merges: MergeService;
+  exports: ExportService;
 }
 
 const IdParam = z.object({ id: z.uuid() });
@@ -367,5 +373,187 @@ export function audienceRoutes(app: FastifyInstance, s: AudienceServices) {
   r.delete("/contact-views/:id", { schema: { params: IdParam } }, async (req, reply) => {
     await s.views.remove(await req.tenant(), req.params.id);
     reply.code(204);
+  });
+
+  // ----- imports -----
+  const Channel = z.enum(["email", "sms", "whatsapp"]);
+  const ImportOptions = z
+    .object({
+      mode: z.enum(["upsert", "create_only", "update_only"]).optional(),
+      blank_values: z.enum(["ignore", "clear"]).optional(),
+      tag_names: z.array(z.string().trim().min(1).max(80)).max(20).optional(),
+      list_id: z.uuid().nullable().optional(),
+      consent: z
+        .object({
+          channel: Channel,
+          status: z.enum(["opted_in", "opted_out"]),
+          basis: z.enum(["consent", "legitimate_interest", "contract", "legal_obligation"]).nullable(),
+        })
+        .strict()
+        .nullable()
+        .optional(),
+    })
+    .strict();
+
+  r.get("/imports", { schema: { querystring: PageQuery } }, async (req) => {
+    const page = await s.imports.list(await req.tenant(), req.query);
+    return ok(req, page.items, { next_cursor: page.next_cursor });
+  });
+
+  r.post(
+    "/imports",
+    {
+      schema: {
+        body: z.object({ file_id: z.uuid(), delimiter: z.enum([",", ";", "\t", "|"]).optional() }).strict(),
+      },
+    },
+    async (req, reply) => {
+      reply.code(201);
+      return ok(req, await s.imports.create(await req.tenant(), req.body));
+    },
+  );
+
+  r.get("/imports/:id", { schema: { params: IdParam } }, async (req) =>
+    ok(req, await s.imports.get(await req.tenant(), req.params.id)),
+  );
+
+  r.patch(
+    "/imports/:id",
+    {
+      schema: {
+        params: IdParam,
+        body: z
+          .object({
+            mapping: z.record(z.string().regex(/^\d{1,3}$/), z.string().min(1).max(80)).optional(),
+            options: ImportOptions.optional(),
+          })
+          .strict(),
+      },
+    },
+    async (req) =>
+      ok(
+        req,
+        await s.imports.configure(
+          await req.tenant(),
+          req.params.id,
+          req.body as Parameters<ImportService["configure"]>[2],
+        ),
+      ),
+  );
+
+  r.post(
+    "/imports/:id/start",
+    {
+      schema: {
+        params: IdParam,
+        body: z
+          .object({
+            attestation: z
+              .object({
+                wording: z.string().trim().min(10).max(2000),
+                collected_via: z.string().trim().min(3).max(500),
+                collected_on: z.iso.date().nullable().optional(),
+              })
+              .strict()
+              .nullable()
+              .optional(),
+          })
+          .strict(),
+      },
+    },
+    async (req) => ok(req, await s.imports.start(await req.tenant(), req.params.id, req.body)),
+  );
+
+  r.post("/imports/:id/cancel", { schema: { params: IdParam } }, async (req) =>
+    ok(req, await s.imports.cancel(await req.tenant(), req.params.id)),
+  );
+
+  r.get(
+    "/imports/:id/errors",
+    {
+      schema: {
+        params: IdParam,
+        querystring: z.object({
+          limit: z.coerce.number().int().min(1).max(100).default(25),
+          after: z.coerce.number().int().min(0).optional(),
+        }),
+      },
+    },
+    async (req) => {
+      const page = await s.imports.errors(await req.tenant(), req.params.id, req.query);
+      return ok(req, page.items, { next_after: page.next_after });
+    },
+  );
+
+  r.get("/imports/:id/error-report", { schema: { params: IdParam } }, async (req, reply) => {
+    const report = await s.imports.errorReport(await req.tenant(), req.params.id);
+    reply
+      .header("content-type", "text/csv; charset=utf-8")
+      .header("content-disposition", contentDisposition(report.filename))
+      .header("cache-control", "private, no-store");
+    return reply.send(report.body);
+  });
+
+  // ----- merge -----
+  r.post(
+    "/contacts/:id/merge",
+    {
+      schema: { params: IdParam, body: z.object({ contact_ids: z.array(z.uuid()).min(1).max(10) }).strict() },
+    },
+    async (req) => ok(req, await s.merges.merge(await req.tenant(), req.params.id, req.body)),
+  );
+
+  r.get("/contacts/:id/merges", { schema: { params: IdParam } }, async (req) =>
+    ok(req, await s.merges.history(await req.tenant(), req.params.id)),
+  );
+
+  r.post("/merges/:id/undo", { schema: { params: IdParam } }, async (req) =>
+    ok(req, await s.merges.undo(await req.tenant(), req.params.id)),
+  );
+
+  // ----- exports -----
+  r.get("/exports", { schema: { querystring: PageQuery } }, async (req) => {
+    const page = await s.exports.list(await req.tenant(), req.query);
+    return ok(req, page.items, { next_cursor: page.next_cursor });
+  });
+
+  r.post(
+    "/exports",
+    {
+      schema: {
+        body: z
+          .object({
+            filters: ContactFilters.default({}),
+            fields: z.array(z.string().min(1).max(80)).max(250).optional(),
+          })
+          .strict(),
+      },
+    },
+    async (req, reply) => {
+      reply.code(202);
+      return ok(req, await s.exports.createContactsExport(await req.tenant(), req.body));
+    },
+  );
+
+  r.post("/contacts/:id/data-export", { schema: { params: IdParam } }, async (req, reply) => {
+    reply.code(202);
+    return ok(req, await s.exports.createDataSubjectExport(await req.tenant(), req.params.id));
+  });
+
+  r.get("/exports/:id", { schema: { params: IdParam } }, async (req) =>
+    ok(req, await s.exports.get(await req.tenant(), req.params.id)),
+  );
+
+  // A redirect to a short-lived presigned URL (S3) or, with local storage, the file itself; either
+  // way a plain link in the browser downloads it.
+  r.get("/exports/:id/download", { schema: { params: IdParam } }, async (req, reply) => {
+    const d = await s.exports.download(await req.tenant(), req.params.id);
+    if ("url" in d) return reply.header("cache-control", "no-store").redirect(d.url, 303);
+    reply
+      .header("content-type", d.mimeType)
+      .header("content-length", String(d.size))
+      .header("content-disposition", contentDisposition(d.filename))
+      .header("cache-control", "private, no-store");
+    return reply.send(d.stream);
   });
 }

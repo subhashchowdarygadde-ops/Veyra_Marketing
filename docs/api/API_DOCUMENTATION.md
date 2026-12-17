@@ -70,7 +70,7 @@ Health (outside `/api/v1`, public): `GET /health/live`, `GET /health/ready` (che
 
 Planned for later phases: `/teams` (approvals), `/entitlements` admin, organization deletion (PLT-10).
 
-### Audience and consent — slice 2a implemented in Phase 2
+### Audience and consent — slices 2a and 2b implemented in Phase 2
 
 Contacts are organization-wide (shared by every brand). Lists and subscription topics belong to a brand (lists may be shared); those of brands the caller cannot access answer `404`. Lists use cursor pagination where noted; `GET /contacts` also returns `meta.total` (capped at 10,000, `meta.total_capped`).
 
@@ -94,7 +94,25 @@ Contacts are organization-wide (shared by every brand). Lists and subscription t
 | GET/POST | `/suppressions`; DELETE `/suppressions/{id}` | contacts.read / compliance.manage | Manual reasons: manual, legal, imported (bounces and complaints come from providers in Phase 3); shows a masked hint only |
 | POST | `/suppressions/check` | contacts.read | `{ channel, identifier }` in the body so addresses stay out of URLs and logs |
 
-Planned in later Phase 2 slices: `/imports` (2b), merge and exports including DSR access exports (2b), `/segments` with estimate and members (2c), timeline (2d).
+**Imports, merges and exports (slice 2b).** Work that can take minutes runs in the worker; the API answers at once and the client polls the object.
+
+| Method | Path | Permission | Notes |
+|---|---|---|---|
+| POST | `/files` with `purpose: "import"` | contacts.import | Then upload and `POST /files/{id}/complete` as for any file. Import files have `brand_id: null` and are visible only to the uploader |
+| GET/POST | `/imports` | contacts.import | POST `{ file_id, delimiter? }` reads the header (delimiter detected when omitted), counts rows (≤ 1,000,000) and returns a suggested `mapping` plus `preview` (first 5 rows, not stored) |
+| GET/PATCH | `/imports/{id}` | contacts.import | PATCH `{ mapping?: { "<column index>": "<field>" }, options?: { mode: upsert \| create_only \| update_only, blank_values: ignore \| clear, tag_names, list_id, consent: { channel, status, basis } \| null } }` while `status = uploaded`. Fields: email, phone, external_id, first_name, last_name, company_name, job_title, country, region, city, locale, time_zone, audience_type, lifecycle_stage, tags, `attributes.<key>` |
+| POST | `/imports/{id}/start` | contacts.import + contacts.write (+ tags.write, lists.write as used); opt-in: compliance.manage | `{ attestation: { wording, collected_via, collected_on? } }` is required when the import records an opt-in; it is stored as evidence on every consent record. Queues the job |
+| POST | `/imports/{id}/cancel` | contacts.import | Stops between batches of 500 rows |
+| GET | `/imports/{id}/errors` | contacts.import | `?limit&after` (row number); at most 10,000 rows kept |
+| GET | `/imports/{id}/error-report` | contacts.import, uploader only | CSV of the failed rows with a `row` and `errors` column; formula-like cells neutralised |
+| POST | `/contacts/{id}/merge` | contacts.merge | `{ contact_ids }` (1–10). The contact keeps its values and fills blanks; identifiers, tags, lists, consent and suppressions move to it; per channel and topic an opt-out wins |
+| GET | `/contacts/{id}/merges` | contacts.read | Merge history with `can_undo` |
+| POST | `/merges/{id}/undo` | contacts.merge | Within 30 days and only while the surviving contact is unchanged (version and consent ledger), else `409` |
+| GET/POST | `/exports` | contacts.read / contacts.export | POST `{ filters (as GET /contacts), fields? }` → `202`; default fields are every standard field, custom fields, tags, lists and `<channel>_marketing`. Lists only show the caller's brands. Each caller sees only their own exports |
+| POST | `/contacts/{id}/data-export` | compliance.manage | Data subject access export (JSON: profile, identifiers, tags, lists, consent ledger, subscriptions, suppressions) → `202` |
+| GET | `/exports/{id}`; `/exports/{id}/download` | contacts.read; contacts.export or compliance.manage | Download redirects (`303`) to a short-lived presigned URL on S3, or streams the file with local storage; `409` until ready and after the 7-day expiry |
+
+Planned in later Phase 2 slices: `/segments` with estimate and members (2c), timeline (2d).
 
 ### Tracking (public/integration)
 | Method | Path | Auth |

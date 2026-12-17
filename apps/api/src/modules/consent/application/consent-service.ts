@@ -21,6 +21,27 @@ export interface ConsentChange {
   /** Proof: consent wording shown, form version, note from the person who recorded it... */
   evidence?: Record<string, unknown>;
   occurred_at?: Date;
+  /**
+   * Imports: an opt-in never overrides an earlier opt-out of the same channel or topic (the contact's
+   * own decision wins over a list someone uploaded).
+   */
+  keep_opt_out?: boolean;
+}
+
+/** Consent state of contacts, kept by a merge so that it can be undone. */
+export interface ConsentSnapshot {
+  subscriptions: {
+    contact_id: string;
+    channel: Channel;
+    topic_id: string | null;
+    status: ConsentStatus;
+    basis: ConsentBasis | null;
+    record_id: string;
+    updated_at: string;
+  }[];
+  /** Ledger rows and suppressions linked to each contact. */
+  records: Record<string, string[]>;
+  suppressions: Record<string, string[]>;
 }
 
 /** The addresses of a contact, as the consent module needs them. */
@@ -113,7 +134,12 @@ export class ConsentService {
    * Appends to the ledger and updates the current state, in the caller's transaction. Used by the
    * audience module (imports, API upserts) and later by forms and the preference centre.
    */
-  async recordInTx(tx: Tx, ctx: TenantContext, contact: ContactAddresses, change: ConsentChange) {
+  async recordInTx(
+    tx: Tx,
+    ctx: TenantContext,
+    contact: ContactAddresses,
+    change: ConsentChange,
+  ): Promise<{ changed: boolean; kept_opt_out?: boolean }> {
     const topicId = change.topic_id ?? null;
     if (change.status === "opted_in" && !change.basis)
       throw validation("Check the highlighted fields", [
@@ -139,6 +165,8 @@ export class ConsentService {
 
     const current = await this.currentRow(tx, contact.id, change.channel, topicId);
     const basis = change.status === "opted_in" ? (change.basis ?? null) : null;
+    if (change.keep_opt_out && change.status === "opted_in" && current?.status === "opted_out")
+      return { changed: false, kept_opt_out: true };
     // A repeated, identical change adds nothing to the proof.
     if (current && current.status === change.status && current.basis === basis) return { changed: false };
 
@@ -244,9 +272,189 @@ export class ConsentService {
           ...change,
           topic_id: t.id,
           evidence: { ...(change.evidence ?? {}), via_channel_opt_in: recordId },
+          keep_opt_out: false,
         });
     }
     return { changed: true };
+  }
+
+  /** Moves ledger rows to another contact of the same organization (merge and undo of merge). */
+  async reassignRecords(tx: Tx, recordIds: string[], toContactId: string): Promise<number> {
+    if (!recordIds.length) return 0;
+    const { rows } = await sql<{
+      n: number;
+    }>`SELECT app_reassign_consent_records(${recordIds}::uuid[], ${toContactId}::uuid) AS n`.execute(tx);
+    return rows[0]?.n ?? 0;
+  }
+
+  /** Consent state of the given contacts as it is now (taken before a merge). */
+  async snapshot(tx: Tx, contactIds: string[]): Promise<ConsentSnapshot> {
+    const subs = await tx
+      .selectFrom("contact_subscriptions")
+      .select(["contact_id", "channel", "topic_id", "status", "basis", "record_id", "updated_at"])
+      .where("contact_id", "in", contactIds)
+      .execute();
+    const records = await tx
+      .selectFrom("consent_records")
+      .select(["id", "contact_id"])
+      .where("contact_id", "in", contactIds)
+      .execute();
+    const suppressions = await tx
+      .selectFrom("suppressions")
+      .select(["id", "contact_id"])
+      .where("contact_id", "in", contactIds)
+      .execute();
+    const group = (rows: { id: string; contact_id: string | null }[]) => {
+      const out: Record<string, string[]> = Object.fromEntries(contactIds.map((id) => [id, []]));
+      for (const r of rows) if (r.contact_id) out[r.contact_id]!.push(r.id);
+      return out;
+    };
+    return {
+      subscriptions: subs.map((r) => ({ ...r, updated_at: r.updated_at.toISOString() })),
+      records: group(records),
+      suppressions: group(suppressions),
+    };
+  }
+
+  /**
+   * Merge: the ledger and suppressions of the merged contacts move to the survivor. For each channel
+   * and topic the most restrictive state wins: an opt-out on any of the contacts stays an opt-out, an
+   * opt-in is carried over only where the survivor had no state of its own.
+   */
+  async mergeInto(
+    tx: Tx,
+    orgId: string,
+    fromIds: string[],
+    toId: string,
+    before: ConsentSnapshot,
+  ): Promise<void> {
+    const recordIds = fromIds.flatMap((id) => before.records[id] ?? []);
+    await this.reassignRecords(tx, recordIds, toId);
+    const suppressionIds = fromIds.flatMap((id) => before.suppressions[id] ?? []);
+    if (suppressionIds.length)
+      await tx
+        .updateTable("suppressions")
+        .set({ contact_id: toId })
+        .where("id", "in", suppressionIds)
+        .execute();
+    const key = (s: { channel: string; topic_id: string | null }) => `${s.channel}:${s.topic_id ?? ""}`;
+    const survivor = new Map(
+      before.subscriptions.filter((s) => s.contact_id === toId).map((s) => [key(s), s]),
+    );
+    // Opt-outs first, so that an opt-in of one merged contact never beats an opt-out of another.
+    const incoming = before.subscriptions
+      .filter((s) => fromIds.includes(s.contact_id))
+      .sort((a, b) => (a.status === b.status ? 0 : a.status === "opted_out" ? -1 : 1));
+    for (const s of incoming) {
+      const mine = survivor.get(key(s));
+      if (mine && !(mine.status === "opted_in" && s.status === "opted_out")) continue;
+      let q = tx
+        .deleteFrom("contact_subscriptions")
+        .where("contact_id", "=", toId)
+        .where("channel", "=", s.channel);
+      q = s.topic_id ? q.where("topic_id", "=", s.topic_id) : q.where("topic_id", "is", null);
+      await q.execute();
+      await tx
+        .insertInto("contact_subscriptions")
+        .values({
+          id: newId(),
+          organization_id: orgId,
+          contact_id: toId,
+          channel: s.channel,
+          topic_id: s.topic_id,
+          status: s.status,
+          basis: s.basis,
+          record_id: s.record_id,
+          updated_at: new Date(s.updated_at),
+        })
+        .execute();
+      survivor.set(key(s), { ...s, contact_id: toId });
+    }
+  }
+
+  /** Undo of a merge: puts ledger rows, suppressions and subscriptions back as they were. */
+  async restore(tx: Tx, orgId: string, before: ConsentSnapshot): Promise<void> {
+    for (const [contactId, ids] of Object.entries(before.records))
+      await this.reassignRecords(tx, ids, contactId);
+    for (const [contactId, ids] of Object.entries(before.suppressions))
+      if (ids.length)
+        await tx.updateTable("suppressions").set({ contact_id: contactId }).where("id", "in", ids).execute();
+    const contactIds = Object.keys(before.records);
+    await tx.deleteFrom("contact_subscriptions").where("contact_id", "in", contactIds).execute();
+    if (before.subscriptions.length)
+      await tx
+        .insertInto("contact_subscriptions")
+        .values(
+          before.subscriptions.map((s) => ({
+            id: newId(),
+            organization_id: orgId,
+            contact_id: s.contact_id,
+            channel: s.channel,
+            topic_id: s.topic_id,
+            status: s.status,
+            basis: s.basis,
+            record_id: s.record_id,
+            updated_at: new Date(s.updated_at),
+          })),
+        )
+        .execute();
+  }
+
+  /** Number of ledger rows of a contact (a merge can be undone only while this has not changed). */
+  async recordCount(tx: Tx, contactId: string): Promise<number> {
+    const r = await tx
+      .selectFrom("consent_records")
+      .select((eb) => eb.fn.countAll<string>().as("n"))
+      .where("contact_id", "=", contactId)
+      .executeTakeFirstOrThrow();
+    return Number(r.n);
+  }
+
+  /** Everything the consent module holds about one contact (data subject access export). */
+  async dataSubjectRecords(tx: Tx, orgId: string, contactId: string) {
+    const contact = await this.contact(tx, contactId);
+    const records = await tx
+      .selectFrom("consent_records")
+      .leftJoin("subscription_topics", "subscription_topics.id", "consent_records.topic_id")
+      .select([
+        "consent_records.channel",
+        "subscription_topics.name as topic",
+        "consent_records.status",
+        "consent_records.basis",
+        "consent_records.source",
+        "consent_records.evidence",
+        "consent_records.occurred_at",
+      ])
+      .where("consent_records.contact_id", "=", contactId)
+      .orderBy("consent_records.occurred_at")
+      .execute();
+    const subscriptions = await tx
+      .selectFrom("contact_subscriptions")
+      .leftJoin("subscription_topics", "subscription_topics.id", "contact_subscriptions.topic_id")
+      .select([
+        "contact_subscriptions.channel",
+        "subscription_topics.name as topic",
+        "contact_subscriptions.status",
+        "contact_subscriptions.basis",
+        "contact_subscriptions.updated_at",
+      ])
+      .where("contact_subscriptions.contact_id", "=", contactId)
+      .execute();
+    const hashes = CHANNELS.flatMap((channel) => {
+      const address = channel === "email" ? contact.primary_email : contact.primary_phone;
+      return address ? [identifierHash(orgId, channel, address.toLowerCase())] : [];
+    });
+    const suppressions = await tx
+      .selectFrom("suppressions")
+      .select(["channel", "reason", "note", "created_at", "expires_at"])
+      .where((eb) =>
+        eb.or([
+          eb("contact_id", "=", contactId),
+          ...(hashes.length ? [eb("identifier_hash", "in", hashes)] : []),
+        ]),
+      )
+      .execute();
+    return { consent_records: records, subscriptions, suppressions };
   }
 
   /** Marketing state per channel for many contacts at once (contact lists, eligibility). */

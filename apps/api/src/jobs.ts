@@ -1,0 +1,97 @@
+import type { Clock } from "./shared/clock.js";
+import type { Db } from "./shared/db.js";
+import { ConsentService } from "./modules/consent/index.js";
+import {
+  ContactService,
+  EXPORT_TASK,
+  ExportService,
+  IMPORT_TASK,
+  ImportService,
+  MergeService,
+} from "./modules/audience/index.js";
+import {
+  EntitlementService,
+  FileService,
+  LocalStorage,
+  S3Storage,
+  type ObjectStorage,
+} from "./modules/platform/index.js";
+
+export { createDb } from "./shared/db.js";
+export { systemClock } from "./shared/clock.js";
+export { IMPORT_TASK, EXPORT_TASK };
+
+/** Hourly clean-up of audience data that expires: export files and merge snapshots. */
+export const AUDIENCE_CLEANUP_TASK = "audience:cleanup";
+
+export interface JobDeps {
+  db: Db;
+  clock: Clock;
+  storage: ObjectStorage;
+}
+
+export interface StorageSettings {
+  driver: "local" | "s3";
+  localDir: string;
+  bucket?: string;
+  region?: string;
+  endpoint?: string;
+}
+
+export function createStorage(s: StorageSettings): ObjectStorage {
+  if (s.driver === "s3") {
+    if (!s.bucket || !s.region)
+      throw new Error("S3_BUCKET and AWS_REGION are required when STORAGE_DRIVER=s3");
+    return new S3Storage(s.bucket, s.region, s.endpoint);
+  }
+  return new LocalStorage(s.localDir);
+}
+
+/**
+ * Background work of the API's modules, for apps/worker (which owns the job runner and schedules).
+ * Handlers are built from the same services the HTTP API uses, so a job follows the same rules
+ * (tenant isolation, consent, audit) as a request. Payloads are validated here.
+ */
+export function createJobHandlers({ db, clock, storage }: JobDeps) {
+  const entitlements = new EntitlementService(db, clock);
+  // Jobs only store and read files; upload limits and public URLs do not apply.
+  const files = new FileService(db, clock, storage, entitlements, { maxUploadBytes: 0, apiPublicUrl: "" });
+  const consent = new ConsentService(db, clock);
+  const contacts = new ContactService(db, consent);
+  const imports = new ImportService(db, clock, contacts, consent, files);
+  const exports = new ExportService(db, clock, contacts, consent, files);
+  const merges = new MergeService(db, clock, consent);
+
+  const ids = (payload: unknown, key: string): { org: string; id: string } | null => {
+    const p = payload as Record<string, unknown> | null;
+    const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    if (!p || typeof p.organization_id !== "string" || typeof p[key] !== "string") return null;
+    if (!uuid.test(p.organization_id) || !uuid.test(p[key] as string)) return null;
+    return { org: p.organization_id, id: p[key] as string };
+  };
+
+  return {
+    /** Returns false for a malformed payload (dropped, not retried). */
+    [IMPORT_TASK]: async (payload: unknown): Promise<boolean> => {
+      const p = ids(payload, "import_id");
+      if (!p) return false;
+      await imports.run(p.org, p.id);
+      return true;
+    },
+    [EXPORT_TASK]: async (payload: unknown): Promise<boolean> => {
+      const p = ids(payload, "export_id");
+      if (!p) return false;
+      await exports.run(p.org, p.id);
+      return true;
+    },
+    [AUDIENCE_CLEANUP_TASK]: async (): Promise<{
+      exports_expired: number;
+      merge_snapshots_cleared: number;
+    }> => ({
+      exports_expired: await exports.expire(),
+      merge_snapshots_cleared: await merges.clearExpiredSnapshots(),
+    }),
+  };
+}
+
+export type JobHandlers = ReturnType<typeof createJobHandlers>;

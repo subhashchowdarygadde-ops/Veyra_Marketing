@@ -17,6 +17,15 @@ const EnvSchema = z.object({
   SMTP_URL: z.string().default("smtp://localhost:1025"),
   EMAIL_FROM: z.string().default("VEYRA Marketing <no-reply@marketing.veyra.local>"),
   LOG_LEVEL: z.enum(["error", "warn", "info", "debug"]).default("info"),
+  /** Object storage, as for the API (imports read uploaded files; exports write files). */
+  STORAGE_DRIVER: z.enum(["local", "s3"]).default("local"),
+  STORAGE_LOCAL_DIR: z.string().default(".data/files"),
+  S3_BUCKET: z.string().optional(),
+  S3_ENDPOINT: z.string().url().optional(),
+  AWS_REGION: z
+    .string()
+    .regex(/^[a-z]{2}-[a-z]+-[0-9]$/)
+    .optional(),
 });
 
 export type WorkerConfig = z.infer<typeof EnvSchema>;
@@ -30,5 +39,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): WorkerConfig {
   const c = parsed.data;
   if (c.NODE_ENV === "production" && c.EMAIL_TRANSPORT === "log")
     throw new Error("EMAIL_TRANSPORT=log is not allowed in production");
+  if (c.STORAGE_DRIVER === "s3" && (!c.S3_BUCKET || !c.AWS_REGION))
+    throw new Error("S3_BUCKET and AWS_REGION are required when STORAGE_DRIVER=s3");
+  if (c.NODE_ENV === "production" && c.STORAGE_DRIVER !== "s3")
+    throw new Error("STORAGE_DRIVER must be s3 in production");
   return c;
 }

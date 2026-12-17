@@ -160,3 +160,20 @@ export async function addMember(
   expectStatus(accepted, 200);
   return { ...member, memberId: data(accepted).member_id as string };
 }
+
+/** Uploads a CSV through the files API (local storage), as the web app does. */
+export async function uploadCsv(client: Client, csv: string, filename = "contacts.csv") {
+  const size = Buffer.byteLength(csv);
+  const created = await client.post("/files", {
+    filename,
+    mime_type: "text/csv",
+    size_bytes: size,
+    purpose: "import",
+    brand_id: null,
+  });
+  expectStatus(created, 201);
+  const id = data(created).file.id as string;
+  expectStatus(await client.req("PUT", `/files/${id}/content`, csv, { "content-type": "text/csv" }), 204);
+  expectStatus(await client.post(`/files/${id}/complete`), 200);
+  return id;
+}

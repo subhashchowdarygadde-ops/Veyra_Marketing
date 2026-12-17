@@ -28,13 +28,13 @@ export const PERMISSIONS: readonly PermissionDef[] = [
   p("developers.manage", "Developers", "Manage API keys and webhooks", true),
   p("assets.write", "Content", "Upload and manage files", true),
   p("content.read", "Content", "View content and files", true),
-  // Audience (Phase 2). Import, export, merge, segments and forms become available in later slices.
+  // Audience (Phase 2). Segments and forms become available in later slices.
   p("contacts.read", "Contacts", "View contacts", true),
   p("contacts.write", "Contacts", "Create and edit contacts", true),
-  p("contacts.import", "Contacts", "Import contacts"),
-  p("contacts.export", "Contacts", "Export contacts"),
+  p("contacts.import", "Contacts", "Import contacts", true),
+  p("contacts.export", "Contacts", "Export contacts", true),
   p("contacts.delete", "Contacts", "Delete contacts", true),
-  p("contacts.merge", "Contacts", "Merge duplicate contacts"),
+  p("contacts.merge", "Contacts", "Merge duplicate contacts", true),
   p("contact_fields.manage", "Contacts", "Manage custom contact fields", true),
   p("segments.read", "Segments and lists", "View segments and lists", true),
   p("segments.write", "Segments and lists", "Create and edit segments"),

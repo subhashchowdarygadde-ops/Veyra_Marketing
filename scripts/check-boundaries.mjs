@@ -35,6 +35,10 @@ const OWNERSHIP = {
     "lists",
     "list_memberships",
     "contact_views",
+    "imports",
+    "import_errors",
+    "contact_merges",
+    "exports",
   ],
   consent: ["subscription_topics", "consent_records", "contact_subscriptions", "suppressions"],
 };

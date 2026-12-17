@@ -3,7 +3,7 @@
 Statuses: **Not Started** · **Planned** · **In Progress** · **Implemented** · **Testing** · **Verified** · **Blocked**
 "Verified" means the listed tests were executed in CI and passed. "Implemented" without tests is never shown as Verified.
 
-Last updated: 17 Dec 2026 (Phase 2 slice 2a: audience and consent)
+Last updated: 17 Dec 2026 (Phase 2 slice 2b: imports, merge, exports)
 
 ## How to update this tracker
 - One row per feature (requirement ids from `docs/product/PRODUCT_REQUIREMENTS.md`).
@@ -60,26 +60,29 @@ Test counts: unit/integration 88 (API 76, worker 5, database 4, contracts 3) and
 | i18n framework | — | Planned | — | — | GLOBAL_READINESS | UI strings are English; locale-aware dates, numbers, country and currency names already |
 | Tenant isolation suite (every route, RLS catalogue, cross-tenant writes) | — | Verified | all | 9 / 9 / 9 | SECURITY, ARCHITECTURE §16 | — |
 
-## Phase 2: Audience + basic forms — In Progress (slice 2a of 4)
+## Phase 2: Audience + basic forms — In Progress (slice 2b of 4)
 
-Slice 2a (PR #4) tests: 115 unit/integration (API 103, worker 5, database 4, contracts 3; API includes tenant isolation over every new route, brand isolation for lists and topics, unit rules) and end-to-end 5, all passing locally on 17 Dec 2026. Rows move to **Verified** once CI passes on the PR.
+Slice 2a (PR #4) passed CI and was merged: its rows are **Verified**.
+
+Slice 2b (PR #5) tests: 132 unit/integration (API 118, worker 7, database 4, contracts 3; new: import 6, merge 3, export 2, CSV rules 4, worker import run, tenant isolation over every new route, brand isolation for imports and exports) and end-to-end 6 (one with the real worker), all passing locally on 17 Dec 2026. Its rows move to **Verified** once CI passes on the PR.
 
 | Feature | Req | Status | Modules | Tests (written / executed / passed) | Docs | Known limitations |
 |---|---|---|---|---|---|---|
-| Contacts, identifiers (email, phone E.164, external id), upsert, optimistic locking, erasure | AUD-01, AUD-02 | Testing | audience | audience suite 11 / 11 / 11 + isolation + E2E | API, DATABASE_SCHEMA, audience README | Anonymous and VEYRA Sales identifiers come with 2d / Phase 7; one email and one phone per contact for now |
-| Custom fields (8 types, options, archive) | AUD-03 | Testing | audience | in audience suite + unit rules + E2E | API | Validation rules beyond type (min/max, pattern) are planned |
-| Tags, lists, bulk tag/list changes | AUD-04, AUD-05 | Testing | audience | in audience suite + brand isolation + E2E | API | Bulk over a whole segment (async) comes with segments (2c) |
-| CSV import | AUD-06 | Planned (2b) | audience | — | — | — |
-| Dedupe and merge | AUD-07 | Planned (2b) | audience | Exact dedupe on create/upsert is in 2a | — | Merge and fuzzy suggestions in 2b |
-| Search and saved views | AUD-08 | Testing | audience | in audience suite + E2E | API | Sorting is newest first only; totals capped at 10,000 |
+| Contacts, identifiers (email, phone E.164, external id), upsert, optimistic locking, erasure | AUD-01, AUD-02 | Verified | audience | audience suite 11 / 11 / 11 + isolation + E2E | API, DATABASE_SCHEMA, audience README | Anonymous and VEYRA Sales identifiers come with 2d / Phase 7; one email and one phone per contact for now |
+| Custom fields (8 types, options, archive) | AUD-03 | Verified | audience | in audience suite + unit rules + E2E | API | Validation rules beyond type (min/max, pattern) are planned |
+| Tags, lists, bulk tag/list changes | AUD-04, AUD-05 | Verified | audience | in audience suite + brand isolation + E2E | API | Bulk over a whole segment (async) comes with segments (2c) |
+| CSV import (upload, header detection, suggested mapping, modes, tags, list, attested consent, resumable batches, row errors and error report) | AUD-06 | Testing | audience, consent, worker | import suite 6 / 6 / 6 + worker + isolation + E2E | API, DATABASE_SCHEMA, SECURITY, audience README | UTF-8 CSV only (no Excel files); up to 1,000,000 rows and the 25 MB upload limit; an imported opt-in never overrides an opt-out |
+| Dedupe and merge (exact identifier dedupe; manual merge of up to 10 contacts; most restrictive consent wins; undo for 30 days) | AUD-07 | Testing | audience, consent | merge suite 3 / 3 / 3 + isolation + E2E | API, audience README | No automatic duplicate suggestions yet (search to find them); undo is refused once the surviving contact has changed |
+| Search and saved views | AUD-08 | Verified | audience | in audience suite + E2E | API | Sorting is newest first only; totals capped at 10,000 |
 | Segments | AUD-09, AUD-10 | Planned (2c) | segmentation | — | — | — |
-| Consent ledger (append-only), topics | AUD-11, AUD-12 | Testing | consent | consent suite 8 / 8 / 8 + E2E | API, DATABASE_SCHEMA, SECURITY | Hosted preference centre comes with forms (2d) |
-| Suppression (manual, legal, imported; expiry; survives erasure) | AUD-13 | Testing | consent | in consent suite + E2E | API | Bounces and complaints are added by providers in Phase 3 |
-| Marketable-contacts gauge on Plan & usage | PLT-08 | Testing | consent, platform | in consent suite | ARCHITECTURE §17 | Limit is shown, not enforced, until sending exists (Phase 3) |
+| Consent ledger (append-only), topics | AUD-11, AUD-12 | Verified | consent | consent suite 8 / 8 / 8 + E2E | API, DATABASE_SCHEMA, SECURITY | Hosted preference centre comes with forms (2d) |
+| Suppression (manual, legal, imported; expiry; survives erasure) | AUD-13 | Verified | consent | in consent suite + E2E | API | Bounces and complaints are added by providers in Phase 3 |
+| Marketable-contacts gauge on Plan & usage | PLT-08 | Verified | consent, platform | in consent suite | ARCHITECTURE §17 | Limit is shown, not enforced, until sending exists (Phase 3) |
 | Timeline, tracking API | AUD-14, INT-02 | Planned (2d) | tracking | — | — | — |
-| Export, DSR | AUD-15, AUD-16 | Planned (2b) | audience, consent | Erasure (hard delete, hashed proof kept) is in 2a | — | Access export and request log in 2b |
+| Export (CSV, filters, formula-safe, private to the requester, 7-day expiry), data subject access export (JSON), erasure | AUD-15, AUD-16 | Testing | audience, consent, worker | export suite 2 / 2 / 2 + brand isolation + E2E | API, SECURITY | Column choice is API-only in the web app (all columns); a request log for data subject requests is planned with the compliance centre |
 | Forms | FRM-01 … FRM-06 | Planned (2d) | forms | — | — | — |
-| Audience web screens (contacts, contact detail with consent, lists, tags, suppressions, contact fields, topics) | — | Testing | apps/web | E2E 1 / 1 / 1 | — | — |
+| Audience web screens (contacts, contact detail with consent, lists, tags, suppressions, contact fields, topics) | — | Verified | apps/web | E2E 1 / 1 / 1 | — | — |
+| Import, export and merge web screens | — | Testing | apps/web | E2E 1 / 1 / 1 (with the real worker) | — | — |
 
 ## Phase 3: Email campaigns — Planned
 | Feature | Req | Status |

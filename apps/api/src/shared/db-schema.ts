@@ -443,6 +443,73 @@ export interface SuppressionsTable {
   created_at: Generated<Date>;
 }
 
+// ===================================================================== imports and exports (0003)
+export type ImportStatus = "uploaded" | "queued" | "running" | "completed" | "failed" | "cancelled";
+
+export interface ImportsTable {
+  id: string;
+  organization_id: string;
+  file_id: string;
+  filename: string;
+  status: Generated<ImportStatus>;
+  delimiter: Generated<string>;
+  columns: Json<string[]>;
+  mapping: Json<Record<string, string>>;
+  options: Json<Record<string, unknown>>;
+  consent_attestation: NullableJson<Record<string, unknown>>;
+  total_rows: Generated<number>;
+  processed_rows: Generated<number>;
+  created_count: Generated<number>;
+  updated_count: Generated<number>;
+  skipped_count: Generated<number>;
+  failed_count: Generated<number>;
+  consent_kept_count: Generated<number>;
+  error: string | null;
+  created_by: string | null;
+  queued_at: NullableTimestamp;
+  started_at: NullableTimestamp;
+  finished_at: NullableTimestamp;
+  created_at: Generated<Date>;
+  updated_at: Generated<Date>;
+}
+
+export interface ImportErrorsTable {
+  organization_id: string;
+  import_id: string;
+  row_number: number;
+  errors: Json<{ field?: string; code: string; message: string }[]>;
+}
+
+export interface ContactMergesTable {
+  id: string;
+  organization_id: string;
+  survivor_id: string;
+  merged_ids: string[];
+  snapshot: NullableJson<Record<string, unknown>>;
+  undo_until: Timestamp;
+  undone_at: NullableTimestamp;
+  created_by: string | null;
+  created_at: Generated<Date>;
+}
+
+export interface ExportsTable {
+  id: string;
+  organization_id: string;
+  kind: "contacts" | "data_subject_access";
+  status: Generated<"queued" | "running" | "completed" | "failed" | "expired">;
+  filters: Json<Record<string, unknown>>;
+  fields: ColumnType<string[], string[] | undefined, string[]>;
+  contact_id: string | null;
+  file_id: string | null;
+  row_count: number | null;
+  error: string | null;
+  requested_by_type: "user" | "api_key" | "system";
+  requested_by: string | null;
+  created_at: Generated<Date>;
+  completed_at: NullableTimestamp;
+  expires_at: NullableTimestamp;
+}
+
 export interface Database {
   users: UsersTable;
   user_tokens: UserTokensTable;
@@ -477,4 +544,8 @@ export interface Database {
   consent_records: ConsentRecordsTable;
   contact_subscriptions: ContactSubscriptionsTable;
   suppressions: SuppressionsTable;
+  imports: ImportsTable;
+  import_errors: ImportErrorsTable;
+  contact_merges: ContactMergesTable;
+  exports: ExportsTable;
 }

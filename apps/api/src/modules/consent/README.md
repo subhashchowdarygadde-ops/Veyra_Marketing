@@ -5,7 +5,7 @@
 | Layer | Files |
 |---|---|
 | Domain | `domain/marketability.ts` (`channelState`: opt-in, reachable, not suppressed) |
-| Application | `consent-service.ts` (record, history, `recordInTx` and `summaries` for other modules, `countMarketable`), `topic-service.ts`, `suppression-service.ts` (`addInTx` for imports and providers) |
+| Application | `consent-service.ts` (record, history, `recordInTx` (with `keep_opt_out` for imports) and `summaries` for other modules, `snapshot` / `mergeInto` / `restore` / `recordCount` for merges, `dataSubjectRecords` for access exports, `countMarketable`), `topic-service.ts`, `suppression-service.ts` (`addInTx` for imports and providers) |
 | Presentation | `presentation/routes.ts` (`/contacts/{id}/consent`, `/subscription-topics`, `/suppressions`) |
 | Tests | `apps/api/test/consent.test.ts`, `brand-isolation.test.ts`, `tenant-isolation.test.ts`, `unit/audience-rules.test.ts` |
 

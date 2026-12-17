@@ -82,6 +82,10 @@ Approval workflows (org policy): campaigns above N recipients, journey publishes
 
 ## 5. Privacy and compliance support
 
+**Contact data in files (built in Phase 2, slice 2b).** Import files and exports are private: an import file is visible only to the person who uploaded it (others with `contacts.import` see the import's counts, never its rows), and an export only to whoever requested it. Exports are stored as private objects, downloaded through a presigned URL that expires within minutes, audited (`export.requested`, `export.completed`, `export.downloaded`) and deleted after 7 days. Every CSV cell that starts with `=`, `+`, `-`, `@`, tab or carriage return gets a leading apostrophe, in exports and in import error reports. Imports never execute content: cells are parsed as text and validated like API input.
+
+**Consent on import.** Recording an opt-in for imported contacts needs `compliance.manage` and an attestation (the consent wording and how it was collected), stored as evidence with every consent record the import creates. An imported opt-in never overrides an earlier opt-out. On merge, an opt-out on any of the merged contacts stays an opt-out.
+
 See [GLOBAL_READINESS.md](GLOBAL_READINESS.md). The product provides mechanisms (consent ledger, preference centre, suppression, DSR, retention, audit); customers remain responsible for their lawful use. No marketing claims of "automatic compliance".
 
 ## 6. Security testing (see TESTING.md)

@@ -6,6 +6,7 @@ import {
   data,
   expectStatus,
   ownerWithOrg,
+  uploadCsv,
   type TestEnv,
 } from "./helpers.js";
 
@@ -202,6 +203,18 @@ describe("audience objects of a brand", () => {
     // A shared list is visible to every brand, so a limited member cannot create one.
     expectStatus(await limited.client.post("/lists", { name: "Mine shared", brand_id: null }), 422);
     expectStatus(await limited.client.post("/lists", { name: "Y attempt", brand_id: brandY }), 404);
+
+    // Imports and exports: hidden lists cannot be targeted, and exports leave them out.
+    const fileId = await uploadCsv(limited.client, "email\nlimited.import@example.test\n");
+    const imp = data(await limited.client.post("/imports", { file_id: fileId }));
+    expectStatus(await limited.client.patch(`/imports/${imp.id}`, { options: { list_id: listY } }), 422);
+    expectStatus(await limited.client.patch(`/imports/${imp.id}`, { options: { list_id: listX } }), 200);
+    expectStatus(await limited.client.post("/exports", { filters: { list_id: listY } }), 404);
+    const exp = data(await limited.client.post("/exports", { filters: {}, fields: ["email", "lists"] }));
+    await env.services.exports.run(o.orgId, exp.id);
+    const csv = (await limited.client.get(`/exports/${exp.id}/download`)).body;
+    expect(csv).toContain("brands@example.test,X list\r\n");
+    expect(csv).not.toContain("Y list");
   });
 });
 
