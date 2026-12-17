@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useEffect, useState, type FormEvent } from "react";
 import { BASIS_LABELS, CHANNEL_LABELS, MarketingBadge } from "@/components/audience";
+import { ContactMaintenance } from "@/components/contact-merge";
 import { Badge, DateTime, ErrorAlert, Field, Notice, PageHeader } from "@/components/ui";
 import {
   ApiError,
@@ -524,6 +525,13 @@ export default function ContactPage() {
               </table>
             )}
           </section>
+
+          <ContactMaintenance
+            contactId={id}
+            onChanged={async () => {
+              await Promise.all([contact.reload(), consent.reload()]);
+            }}
+          />
         </div>
       </div>
     </>

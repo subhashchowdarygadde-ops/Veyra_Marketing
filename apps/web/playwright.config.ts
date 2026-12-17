@@ -7,17 +7,17 @@ import { defineConfig, devices } from "@playwright/test";
 const ownerUrl =
   process.env.E2E_DATABASE_OWNER_URL ??
   "postgres://veyra_marketing_owner:owner_dev@localhost:5432/veyra_marketing_e2e";
+const appPassword = process.env.E2E_DATABASE_APP_PASSWORD ?? "app_e2e";
 const appUrl = (() => {
   const u = new URL(ownerUrl);
   u.username = "veyra_marketing_app";
-  u.password = process.env.E2E_DATABASE_APP_PASSWORD ?? "app_e2e";
+  u.password = appPassword;
   return u.toString();
 })();
 process.env.E2E_DATABASE_OWNER_URL = ownerUrl;
 
 export default defineConfig({
   testDir: "e2e",
-  globalSetup: "./e2e/global-setup.ts",
   fullyParallel: false,
   workers: 1,
   retries: 0,
@@ -25,12 +25,17 @@ export default defineConfig({
   use: { baseURL: "http://localhost:3100", trace: "off", ...devices["Desktop Chrome"] },
   webServer: [
     {
-      command: "pnpm --filter @veyra-marketing/api exec tsx src/server.ts",
+      // A fresh database for every run (the same migration command developers and CI use), before
+      // the API and the worker connect. Servers start in this order.
+      command:
+        "pnpm --filter @veyra-marketing/database run reset && pnpm --filter @veyra-marketing/api exec tsx src/server.ts",
       url: "http://127.0.0.1:4100/health/live",
       reuseExistingServer: false,
       timeout: 60_000,
       env: {
         NODE_ENV: "test",
+        DATABASE_OWNER_URL: ownerUrl,
+        DATABASE_APP_PASSWORD: appPassword,
         DATABASE_URL: appUrl,
         API_PORT: "4100",
         API_PUBLIC_URL: "http://localhost:3100",
@@ -39,6 +44,24 @@ export default defineConfig({
         CELL_ID: "e2e",
         SESSION_SECRET: "e2e-session-secret-that-is-long-enough-0123456789",
         MFA_ENCRYPTION_KEY: Buffer.alloc(32, 9).toString("base64"),
+        STORAGE_LOCAL_DIR: "/tmp/veyra-marketing-e2e-files",
+        LOG_LEVEL: "warn",
+      },
+    },
+    // The worker runs imports and exports. System emails are left queued (no mail server), so the
+    // tests read them from the queue.
+    {
+      command: "pnpm --filter @veyra-marketing/worker exec tsx src/main.ts",
+      wait: { stdout: /worker running/ },
+      reuseExistingServer: false,
+      timeout: 60_000,
+      env: {
+        NODE_ENV: "test",
+        DATABASE_URL: appUrl,
+        CELL_ID: "e2e",
+        WORKER_CONCURRENCY: "2",
+        EMAIL_TRANSPORT: "smtp",
+        SMTP_URL: "smtp://127.0.0.1:9",
         STORAGE_LOCAL_DIR: "/tmp/veyra-marketing-e2e-files",
         LOG_LEVEL: "warn",
       },

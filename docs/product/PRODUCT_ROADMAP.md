@@ -34,8 +34,8 @@ Delivered as four pull requests, each merged when CI passes:
 
 | Slice | Scope | Status |
 |---|---|---|
-| 2a | Contacts and identifiers, custom fields, tags, lists, search and saved views, consent ledger, subscription topics, suppressions, erasure; web screens | Implemented (this PR) |
-| 2b | CSV import (async, mapping, validation, consent attestation), exact dedupe and merge with undo, exports, data subject requests | Planned |
+| 2a | Contacts and identifiers, custom fields, tags, lists, search and saved views, consent ledger, subscription topics, suppressions, erasure; web screens | Implemented (PR #4, merged) |
+| 2b | CSV import (async, mapping, validation, consent attestation), exact dedupe and merge with undo, exports, data subject requests | Implemented (PR #5) |
 | 2c | Segments: builder, compiler, live estimate, materialised membership, entered/exited events | Planned |
 | 2d | Tracking API (`/track`, `/identify`), contact timeline, forms (builder, hosted and embed, consent, double opt-in, spam protection), preference centre; 1M-contact load test | Planned |
 

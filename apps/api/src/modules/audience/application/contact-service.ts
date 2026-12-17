@@ -499,7 +499,7 @@ export class ContactService {
     return removed.length;
   }
 
-  private async tagIdsForNames(tx: Tx, ctx: TenantContext, names: string[]): Promise<string[]> {
+  async tagIdsForNames(tx: Tx, ctx: TenantContext, names: string[]): Promise<string[]> {
     const ids: string[] = [];
     for (const raw of new Set(names.map((n) => n.trim()).filter(Boolean))) {
       if (raw.length > 80) throw validation("Tag names have at most 80 characters");
@@ -691,11 +691,16 @@ export class ContactService {
     for (const f of IDENTIFIER_FIELDS) {
       if (!(f.column in values)) continue;
       const v = values[f.column] as string | null;
+      // The old primary goes; so does the new value if it was a secondary identifier (after a merge).
       await tx
         .deleteFrom("contact_identifiers")
         .where("contact_id", "=", contactId)
         .where("type", "=", f.type)
-        .where("is_primary", "=", true)
+        .where((eb) =>
+          v
+            ? eb.or([eb("is_primary", "=", true), eb("value_normalised", "=", v)])
+            : eb("is_primary", "=", true),
+        )
         .execute();
       if (v)
         await tx
@@ -712,7 +717,8 @@ export class ContactService {
     }
   }
 
-  private filtered(tx: Tx, q: ContactFilters) {
+  /** The contacts matching list filters (also used by exports). */
+  filtered(tx: Tx, q: ContactFilters) {
     let query = tx.selectFrom("contacts");
     if (q.q?.trim()) {
       const term = `%${escapeLike(q.q.trim())}%`;

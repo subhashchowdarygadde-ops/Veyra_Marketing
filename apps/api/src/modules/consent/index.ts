@@ -3,7 +3,12 @@
  * state, suppressions, and the marketability rule. Public interface for the composition root and for
  * modules that depend on consent (audience; messaging and forms later). See README.md.
  */
-export { ConsentService, type ConsentChange, type ConsentSummary } from "./application/consent-service.js";
+export {
+  ConsentService,
+  type ConsentChange,
+  type ConsentSnapshot,
+  type ConsentSummary,
+} from "./application/consent-service.js";
 export { TopicService } from "./application/topic-service.js";
 export { SuppressionService, type SuppressionInput } from "./application/suppression-service.js";
 export { channelState, CHANNELS, type ChannelState } from "./domain/marketability.js";

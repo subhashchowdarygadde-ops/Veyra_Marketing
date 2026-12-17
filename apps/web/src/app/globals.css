@@ -442,3 +442,34 @@ table.table {
     grid-template-columns: 1fr;
   }
 }
+
+/* Progress of background work (imports, exports). */
+.progress {
+  height: 8px;
+  border-radius: 999px;
+  background: var(--surface-muted);
+  overflow: hidden;
+  margin: 8px 0;
+}
+.progress > div {
+  height: 100%;
+  background: var(--accent-600);
+  transition: width 0.4s ease;
+}
+
+/* Small figures side by side (import results). */
+.stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 24px;
+  margin: 16px 0;
+}
+.stats dt {
+  font-size: 0.8rem;
+  color: var(--text-muted);
+}
+.stats dd {
+  margin: 0;
+  font-size: 1.4rem;
+  font-weight: 600;
+}

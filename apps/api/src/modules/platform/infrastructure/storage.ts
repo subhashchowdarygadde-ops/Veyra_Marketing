@@ -3,7 +3,7 @@ import { mkdir, rename, rm, stat } from "node:fs/promises";
 import { dirname, join, resolve, sep } from "node:path";
 import type { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
-import { Transform } from "node:stream";
+import { PassThrough, Transform } from "node:stream";
 import {
   DeleteObjectCommand,
   GetObjectCommand,
@@ -11,8 +11,10 @@ import {
   PutObjectCommand,
   S3Client,
 } from "@aws-sdk/client-s3";
+import { Upload } from "@aws-sdk/lib-storage";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { AppError } from "../../../shared/errors.js";
+import { contentDisposition } from "../../../shared/http.js";
 
 /**
  * Object storage port (ADR-0011: the bucket and region are configuration). Two adapters:
@@ -32,7 +34,10 @@ export interface ObjectStorage {
   presignDownload(key: string, filename: string, contentType: string): Promise<string | null>;
   /** Only for adapters that are not direct. */
   write(key: string, body: Readable, maxBytes: number): Promise<number>;
+  /** Server-side read (imports, local downloads). Errors surface on the stream. */
   read(key: string): Readable;
+  /** Server-side write of generated content (exports). Returns the number of bytes stored. */
+  put(key: string, body: Readable, contentType: string): Promise<number>;
   size(key: string): Promise<number | null>;
   delete(key: string): Promise<void>;
 }
@@ -81,6 +86,10 @@ export class LocalStorage implements ObjectStorage {
 
   read(key: string): Readable {
     return createReadStream(this.path(key));
+  }
+
+  put(key: string, body: Readable): Promise<number> {
+    return this.write(key, body, Number.MAX_SAFE_INTEGER);
   }
 
   async size(key: string): Promise<number | null> {
@@ -132,8 +141,34 @@ export class S3Storage implements ObjectStorage {
   async write(): Promise<number> {
     throw new Error("S3 uploads go directly to the bucket");
   }
-  read(): Readable {
-    throw new Error("S3 downloads go directly to the bucket");
+  read(key: string): Readable {
+    const out = new PassThrough();
+    this.client
+      .send(new GetObjectCommand({ Bucket: this.bucket, Key: key }))
+      .then((res) => {
+        const body = res.Body as Readable | undefined;
+        if (!body) throw new Error("Empty object");
+        body.on("error", (e) => out.destroy(e));
+        body.pipe(out);
+      })
+      .catch((e: unknown) => out.destroy(e as Error));
+    return out;
+  }
+
+  async put(key: string, body: Readable, contentType: string): Promise<number> {
+    let total = 0;
+    const counter = new Transform({
+      transform(chunk: Buffer, _enc, cb) {
+        total += chunk.length;
+        cb(null, chunk);
+      },
+    });
+    // Multipart upload streams without knowing the length in advance.
+    await new Upload({
+      client: this.client,
+      params: { Bucket: this.bucket, Key: key, Body: body.pipe(counter), ContentType: contentType },
+    }).done();
+    return total;
   }
 
   async size(key: string): Promise<number | null> {
@@ -150,8 +185,4 @@ export class S3Storage implements ObjectStorage {
   }
 }
 
-/** RFC 6266 attachment header with a safe ASCII fallback and the UTF-8 name. */
-export function contentDisposition(filename: string): string {
-  const ascii = filename.replace(/[^\x20-\x7e]/g, "_").replace(/["\\]/g, "_");
-  return `attachment; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(filename)}`;
-}
+export { contentDisposition } from "../../../shared/http.js";

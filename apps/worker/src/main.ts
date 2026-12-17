@@ -1,26 +1,57 @@
 import { run } from "graphile-worker";
+import { createDb, createJobHandlers, createStorage, systemClock } from "@veyra-marketing/api/jobs";
 import { loadConfig } from "./config.js";
 import { logMailer, smtpMailer } from "./mailer.js";
+import { AUDIENCE_CLEANUP_TASK, audienceTasks } from "./tasks/audience.js";
 import { MAINTENANCE_TASK, maintenanceTask } from "./tasks/maintenance.js";
 import { SYSTEM_EMAIL_TASK, systemEmailTask } from "./tasks/system-email.js";
 
 /**
  * Worker deployable. Connects as the application role (RLS applies), runs queued jobs and the
- * hourly maintenance cron. Tasks are listed here so the job contract is visible in one place.
+ * hourly maintenance crons. Tasks are listed here so the job contract is visible in one place.
  */
 const config = loadConfig();
 const mailer =
   config.EMAIL_TRANSPORT === "smtp" ? smtpMailer(config.SMTP_URL) : logMailer((m) => console.log(m));
+const { db, pool } = createDb(config.DATABASE_URL, config.WORKER_CONCURRENCY + 2);
+const handlers = createJobHandlers({
+  db,
+  clock: systemClock,
+  storage: createStorage({
+    driver: config.STORAGE_DRIVER,
+    localDir: config.STORAGE_LOCAL_DIR,
+    bucket: config.S3_BUCKET,
+    region: config.AWS_REGION,
+    endpoint: config.S3_ENDPOINT,
+  }),
+});
 
-const runner = await run({
+const options = {
   connectionString: config.DATABASE_URL,
   concurrency: config.WORKER_CONCURRENCY,
   noHandleSignals: false,
   taskList: {
     [SYSTEM_EMAIL_TASK]: systemEmailTask(mailer, config.EMAIL_FROM),
     [MAINTENANCE_TASK]: maintenanceTask,
+    ...audienceTasks(handlers),
   },
-  crontab: `17 * * * * ${MAINTENANCE_TASK}`,
-});
+  crontab: [`17 * * * * ${MAINTENANCE_TASK}`, `23 * * * * ${AUDIENCE_CLEANUP_TASK}`].join("\n"),
+};
+
+// The database may still be starting (or migrating) when the worker starts: wait for it for up to a
+// minute instead of crashing, so a deployment does not depend on start-up order.
+async function start(attempt = 1): Promise<Awaited<ReturnType<typeof run>>> {
+  try {
+    return await run(options);
+  } catch (err) {
+    if (attempt >= 30) throw err;
+    console.warn(`Database not ready (${(err as Error).message}); retrying in 2 seconds`);
+    await new Promise((r) => setTimeout(r, 2000));
+    return start(attempt + 1);
+  }
+}
+
+const runner = await start();
 console.log(`VEYRA Marketing worker running (cell ${config.CELL_ID})`);
 await runner.promise;
+await pool.end();

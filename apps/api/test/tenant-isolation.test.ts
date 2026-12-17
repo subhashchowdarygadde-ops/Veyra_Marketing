@@ -7,6 +7,7 @@ import {
   data,
   expectStatus,
   ownerWithOrg,
+  uploadCsv,
   type TestEnv,
 } from "./helpers.js";
 import { testAppUrl } from "./env.js";
@@ -61,6 +62,14 @@ beforeAll(async () => {
   ids.suppression = data(
     await b.client.post("/suppressions", { channel: "email", identifier: "blocked.b@example.test" }),
   ).id;
+  ids.import = data(
+    await b.client.post("/imports", {
+      file_id: await uploadCsv(b.client, "email\nimported.b@example.test\n"),
+    }),
+  ).id;
+  ids.export = data(await b.client.post("/exports", { filters: {} })).id;
+  const dupe = data(await b.client.post("/contacts", { email: "dupe.b@example.test" })).id;
+  ids.merge = data(await b.client.post(`/contacts/${ids.contact}/merge`, { contact_ids: [dupe] })).merge_id;
 });
 afterAll(() => env.close());
 
@@ -107,10 +116,14 @@ describe("every route", () => {
       "/api/v1/contact-views/": ids.view!,
       "/api/v1/subscription-topics/": ids.topic!,
       "/api/v1/suppressions/": ids.suppression!,
+      "/api/v1/imports/": ids.import!,
+      "/api/v1/exports/": ids.export!,
+      "/api/v1/merges/": ids.merge!,
     };
     // Bodies that pass validation, so the answer shows what the route does with a foreign id.
     const bodies: Record<string, unknown> = {
       "POST /api/v1/contacts/:id/consent": { channel: "email", status: "opted_out" },
+      "POST /api/v1/contacts/:id/merge": { contact_ids: ["00000000-0000-7000-8000-000000000000"] },
     };
     const idRoutes = env.routes.filter((r) => r.url.includes(":id"));
     expect(idRoutes.length).toBeGreaterThan(15);
@@ -150,6 +163,8 @@ describe("every route", () => {
       "/contact-views",
       "/subscription-topics",
       "/suppressions",
+      "/imports",
+      "/exports",
     ]) {
       const body = JSON.stringify(data(await a.client.get(path)));
       for (const id of Object.values(ids)) expect.soft(body.includes(id), `${path} leaks ${id}`).toBe(false);

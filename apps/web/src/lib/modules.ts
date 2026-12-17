@@ -61,10 +61,12 @@ export const SETTINGS = [
   { slug: "security", label: "Your account" },
 ];
 
-/** Sections of the Audience module. Segments, imports and exports arrive in later Phase 2 releases. */
+/** Sections of the Audience module. Segments arrive in a later Phase 2 release. */
 export const AUDIENCE = [
   { slug: "contacts", label: "Contacts" },
   { slug: "lists", label: "Lists" },
   { slug: "tags", label: "Tags" },
+  { slug: "imports", label: "Imports" },
+  { slug: "exports", label: "Exports" },
   { slug: "suppressions", label: "Suppressions" },
 ];

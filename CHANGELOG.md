@@ -4,6 +4,25 @@ All notable changes to VEYRA Marketing. Format: [Keep a Changelog](https://keepa
 
 ## [Unreleased]
 
+### Added (Phase 2, slice 2b: imports, merge, exports)
+- Migration `0003_imports_exports`: imports, import row errors, contact merges (with an undo snapshot) and exports, with forced row-level security, plus narrow functions to move consent proof between contacts of one organization and for the hourly clean-up.
+- CSV import: upload, delimiter detection, suggested column mapping (standard and custom fields, tags), modes (upsert, create only, update only), tags and a list for every row, consent with an attestation, batches of 500 with resume and cancel, row errors and a downloadable report of the failed rows.
+- Merge of up to 10 duplicates into one contact, most restrictive consent wins, undo within 30 days.
+- Exports: contacts as CSV with filters and formula-injection escaping, and a data subject access export as JSON; private to the requester, expire after 7 days.
+- Worker runs imports, exports and an hourly audience clean-up through the API's job handlers (`@veyra-marketing/api/jobs`); it now needs the same storage settings as the API and waits for the database at start-up.
+- Events: `contact.merged` (now with `contact_id` as the survivor), `contact.merge_undone`, `import.finished`.
+- Web: Audience › Imports (upload, mapping, options, consent attestation, progress, failed rows), Audience › Exports, and merge, undo and data export on the contact page.
+- Permissions `contacts.import`, `contacts.export` and `contacts.merge` are now available.
+
+### Changed
+- Import files can be uploaded by anyone with `contacts.import` (not `assets.write`), are not tied to a brand and are visible only to their uploader.
+- End-to-end tests start the worker too; the database reset moved from Playwright's global setup to the API server command.
+- Local storage defaults to `<repo>/.data/files` for both the API and the worker.
+
+### Fixed
+- Making a secondary identifier a contact's primary one no longer fails on the unique index.
+
+
 ### Added (Phase 2, slice 2a: audience and consent)
 - Migration `0002_audience`: contacts, contact identifiers (unique per organization), custom field definitions, tags, lists (brand or shared), saved contact views, subscription topics (per brand), an append-only consent ledger, current subscription state and hashed suppressions, all with forced row-level security.
 - API: contacts with search, filters, totals, upsert by identifier, optimistic locking, bulk tag and list changes and erasure; custom fields with eight types; tags; lists and members; saved views; consent history and recording; subscription topics; suppressions with expiry and an address check.

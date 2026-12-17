@@ -84,6 +84,35 @@ export const EVENT_CATALOGUE = {
       reason: z.enum(["user_request", "data_subject_request", "retention"]),
     }),
   },
+  "contact.merged": {
+    version: 1,
+    subject: "contact",
+    module: "audience",
+    description:
+      "Duplicate contacts were merged into one. The merged contacts no longer exist; their identifiers, tags, lists and consent now belong to the surviving contact.",
+    data: z.strictObject({ contact_id: uuid, merged_ids: z.array(uuid).min(1).max(10) }),
+  },
+  "contact.merge_undone": {
+    version: 1,
+    subject: "contact",
+    module: "audience",
+    description: "A merge was undone: the merged contacts exist again with the ids they had before.",
+    data: z.strictObject({ contact_id: uuid, restored_ids: z.array(uuid).min(1).max(10) }),
+  },
+  "import.finished": {
+    version: 1,
+    subject: "import",
+    module: "audience",
+    description: "A contact import finished (completed, failed or cancelled), with its counts.",
+    data: z.strictObject({
+      import_id: uuid,
+      status: z.enum(["completed", "failed", "cancelled"]),
+      created: z.number().int().min(0),
+      updated: z.number().int().min(0),
+      skipped: z.number().int().min(0),
+      failed: z.number().int().min(0),
+    }),
+  },
   "list.member_added": {
     version: 1,
     subject: "list",

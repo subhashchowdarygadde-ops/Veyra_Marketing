@@ -3,6 +3,11 @@ import { quickAddJob, runOnce } from "graphile-worker";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { loadConfig } from "../src/config.js";
+import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createDb, createJobHandlers, createStorage, systemClock } from "@veyra-marketing/api/jobs";
+import { AUDIENCE_CLEANUP_TASK, IMPORT_TASK, audienceTasks } from "../src/tasks/audience.js";
 import { MAINTENANCE_TASK, maintenanceTask } from "../src/tasks/maintenance.js";
 import { SYSTEM_EMAIL_TASK, systemEmailTask, type SystemEmail } from "../src/tasks/system-email.js";
 import { OWNER_URL, appUrl } from "./env.js";
@@ -99,7 +104,74 @@ describe("maintenance:cleanup", () => {
   });
 });
 
+describe("audience tasks", () => {
+  it("runs a queued contact import as the application role, through the API's audience module", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "vm-worker-files-"));
+    const { db } = createDb(appUrl(), 2);
+    const tasks = audienceTasks(
+      createJobHandlers({
+        db,
+        clock: systemClock,
+        storage: createStorage({ driver: "local", localDir: dir }),
+      }),
+    );
+    try {
+      const org = randomUUID();
+      const file = randomUUID();
+      const imp = randomUUID();
+      await owner.query(
+        `INSERT INTO organizations (id, slug, legal_name, display_name, country, default_locale, time_zone, currency, data_region)
+         VALUES ($1, $2, 'W', 'W', 'IN', 'en-IN', 'Asia/Kolkata', 'INR', 'ap-south-1')`,
+        [org, `w-${org.slice(0, 8)}`],
+      );
+      const key = `orgs/${org}/files/${file}`;
+      const csv = "email,first_name\nworker@example.test,Wanda\nbroken,X\n";
+      await mkdir(join(dir, "orgs", org, "files"), { recursive: true });
+      await writeFile(join(dir, key), csv);
+      await owner.query(
+        `INSERT INTO files (id, organization_id, purpose, storage_key, filename, mime_type, size_bytes, status)
+         VALUES ($1, $2, 'import', $3, 'w.csv', 'text/csv', $4, 'uploaded')`,
+        [file, org, key, csv.length],
+      );
+      await owner.query(
+        `INSERT INTO imports (id, organization_id, file_id, filename, status, columns, mapping, total_rows)
+         VALUES ($1, $2, $3, 'w.csv', 'queued', '["email","first_name"]', '{"0":"email","1":"first_name"}', 2)`,
+        [imp, org, file],
+      );
+      await quickAddJob({ connectionString: appUrl() }, IMPORT_TASK, {
+        organization_id: org,
+        import_id: imp,
+      });
+      await quickAddJob({ connectionString: appUrl() }, IMPORT_TASK, { organization_id: "nope" });
+      await quickAddJob({ connectionString: appUrl() }, AUDIENCE_CLEANUP_TASK, {});
+      await runOnce({ connectionString: appUrl(), taskList: tasks });
+      const { rows } = await owner.query(
+        "SELECT status, created_count, failed_count FROM imports WHERE id = $1",
+        [imp],
+      );
+      expect(rows[0]).toEqual({ status: "completed", created_count: 1, failed_count: 1 });
+      const contact = await owner.query(
+        "SELECT first_name, source FROM contacts WHERE organization_id = $1",
+        [org],
+      );
+      expect(contact.rows).toEqual([{ first_name: "Wanda", source: "import" }]);
+      // The malformed job was dropped, not left to retry.
+      const left = await owner.query("SELECT count(*)::int AS n FROM graphile_worker._private_jobs");
+      expect(left.rows[0].n).toBe(0);
+    } finally {
+      await db.destroy();
+    }
+  });
+});
+
 describe("configuration", () => {
+  it("needs S3 storage in production", () => {
+    expect(() =>
+      loadConfig({ NODE_ENV: "production", DATABASE_URL: "postgres://x@y/z", STORAGE_DRIVER: "local" }),
+    ).toThrow(/must be s3/);
+    expect(() => loadConfig({ DATABASE_URL: "postgres://x@y/z", STORAGE_DRIVER: "s3" })).toThrow(/S3_BUCKET/);
+  });
+
   it("refuses the log transport in production", () => {
     expect(() =>
       loadConfig({ NODE_ENV: "production", DATABASE_URL: "postgres://x@y/z", EMAIL_TRANSPORT: "log" }),

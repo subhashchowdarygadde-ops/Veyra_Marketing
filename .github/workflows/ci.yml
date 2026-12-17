@@ -71,7 +71,8 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: psql postgres://postgres:postgres@localhost:5432/postgres -c "CREATE ROLE veyra_marketing_owner LOGIN CREATEDB CREATEROLE PASSWORD 'owner_ci'"
-      - run: pnpm --filter @veyra-marketing/contracts build && pnpm --filter @veyra-marketing/web build
+      # The worker (imports, exports) loads the API's compiled job handlers.
+      - run: pnpm --filter @veyra-marketing/contracts build && pnpm --filter @veyra-marketing/api build && pnpm --filter @veyra-marketing/web build
       - run: pnpm --filter @veyra-marketing/web exec playwright install --with-deps chromium
       - name: End-to-end tests (Playwright)
         run: pnpm --filter @veyra-marketing/web run e2e

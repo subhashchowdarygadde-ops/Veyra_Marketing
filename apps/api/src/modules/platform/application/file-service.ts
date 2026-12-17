@@ -27,6 +27,23 @@ export const ALLOWED_MIME_TYPES = new Set([
   "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
 ]);
 
+/** Files that hold contact data and are visible only to whoever made them. */
+const PRIVATE_PURPOSES = new Set(["import", "export"]);
+
+/**
+ * Who may upload a file depends on what it is for: contact imports need contacts.import, not the
+ * content permissions. Exports are only ever written by VEYRA Marketing itself.
+ */
+function writePermission(purpose: FileInput["purpose"]): string {
+  if (purpose === "export") throw validation("Exports are created through /exports");
+  return purpose === "import" ? "contacts.import" : "assets.write";
+}
+
+function readPermission(purpose: FileInput["purpose"]): string {
+  if (purpose === "export") throw notFound("File");
+  return purpose === "import" ? "contacts.import" : "content.read";
+}
+
 export interface FileInput {
   filename: string;
   mime_type: string;
@@ -72,9 +89,15 @@ export class FileService {
   }
 
   async create(ctx: TenantContext, input: FileInput) {
-    requirePermission(ctx, "assets.write");
-    if (input.brand_id === null) requireAllBrands(ctx);
-    else assertBrandAccess(ctx, input.brand_id, "Brand");
+    requirePermission(ctx, writePermission(input.purpose));
+    // Contact imports are organization-wide, like contacts, and never belong to a brand.
+    if (input.purpose === "import" && input.brand_id !== null)
+      throw validation("Check the file", [
+        { field: "brand_id", code: "invalid", message: "Import files are not tied to a brand" },
+      ]);
+    if (input.brand_id === null) {
+      if (input.purpose !== "import") requireAllBrands(ctx);
+    } else assertBrandAccess(ctx, input.brand_id, "Brand");
     const details = [];
     if (!ALLOWED_MIME_TYPES.has(input.mime_type))
       details.push({ field: "mime_type", code: "unsupported", message: "This file type is not supported" });
@@ -135,10 +158,10 @@ export class FileService {
 
   /** Upload through the API (local storage adapter only). */
   async writeContent(ctx: TenantContext, id: string, body: Readable, contentLength: number | null) {
-    requirePermission(ctx, "assets.write");
     if (this.storage.direct)
       throw new AppError("invalid_state_transition", "Upload to the presigned URL instead");
     const file = await this.row(ctx, id);
+    requirePermission(ctx, writePermission(file.purpose));
     if (file.status !== "pending")
       throw new AppError("invalid_state_transition", "This file was already uploaded");
     // The declared size is checked before any byte is read, so an oversized body is never streamed.
@@ -154,8 +177,8 @@ export class FileService {
   }
 
   async complete(ctx: TenantContext, id: string) {
-    requirePermission(ctx, "assets.write");
     const file = await this.row(ctx, id);
+    requirePermission(ctx, writePermission(file.purpose));
     if (file.status === "uploaded") return this.get(ctx, id);
     if (file.status !== "pending")
       throw new AppError("invalid_state_transition", "This file cannot be completed");
@@ -195,6 +218,12 @@ export class FileService {
         "uploaded",
       );
       if (opts.brand_id) q = q.where("brand_id", "=", opts.brand_id);
+      q = q.where((eb) =>
+        eb.or([
+          eb("purpose", "not in", [...PRIVATE_PURPOSES] as ("import" | "export")[]),
+          ctx.userId ? eb("created_by", "=", ctx.userId) : eb("created_by", "is", null),
+        ]),
+      );
       if (cursor)
         q = q.where((eb) =>
           eb.or([
@@ -226,8 +255,8 @@ export class FileService {
 
   /** Where to download: a short-lived presigned URL (S3) or the API content endpoint (local). */
   async downloadUrl(ctx: TenantContext, id: string) {
-    requirePermission(ctx, "content.read");
     const f = await this.row(ctx, id);
+    requirePermission(ctx, readPermission(f.purpose));
     if (f.status !== "uploaded") throw notFound("File");
     return (
       (await this.storage.presignDownload(f.storage_key, f.filename, f.mime_type)) ?? this.contentUrl(id)
@@ -236,9 +265,9 @@ export class FileService {
 
   /** Streams the content (local storage adapter only). */
   async readContent(ctx: TenantContext, id: string) {
-    requirePermission(ctx, "content.read");
     if (this.storage.direct) throw new AppError("invalid_state_transition", "Use the download URL");
     const f = await this.row(ctx, id);
+    requirePermission(ctx, readPermission(f.purpose));
     if (f.status !== "uploaded") throw notFound("File");
     return {
       stream: this.storage.read(f.storage_key),
@@ -249,8 +278,8 @@ export class FileService {
   }
 
   async remove(ctx: TenantContext, id: string) {
-    requirePermission(ctx, "assets.write");
     const f = await this.row(ctx, id);
+    requirePermission(ctx, writePermission(f.purpose));
     if (f.status === "deleted") return;
     await withTenant(this.db, ctx.orgId, async (tx) => {
       await tx.updateTable("files").set({ status: "deleted" }).where("id", "=", id).execute();
@@ -272,6 +301,84 @@ export class FileService {
     if (!f || f.status === "deleted") throw notFound("File");
     // A file of a brand the caller cannot access does not exist for them (ADR-0012).
     assertBrandAccess(ctx, f.brand_id, "File");
+    // Import and export files hold contact data: only the person (or API key) that made them sees
+    // them here. Exports are downloaded through /exports, which checks contacts.export.
+    if (PRIVATE_PURPOSES.has(f.purpose) && f.created_by !== ctx.userId) throw notFound("File");
     return f;
+  }
+
+  // ------------------------------------------------------------------ module API (no HTTP)
+  // Used by other modules through ports wired in app.ts; callers have checked permissions.
+
+  /** Opens an uploaded file for server-side processing (imports). */
+  async openInternal(orgId: string, id: string) {
+    const f = await withTenant(this.db, orgId, (tx) =>
+      tx.selectFrom("files").selectAll().where("id", "=", id).executeTakeFirst(),
+    );
+    if (!f || f.status !== "uploaded") throw notFound("File");
+    return {
+      stream: () => this.storage.read(f.storage_key),
+      filename: f.filename,
+      mimeType: f.mime_type,
+      size: Number(f.size_bytes),
+      purpose: f.purpose,
+      createdBy: f.created_by,
+      brandId: f.brand_id,
+    };
+  }
+
+  /** Stores generated content (exports) as a private, shared-brand file. */
+  async storeInternal(
+    orgId: string,
+    input: {
+      filename: string;
+      mimeType: string;
+      purpose: "export";
+      createdBy: string | null;
+      body: Readable;
+    },
+  ) {
+    const id = newId();
+    const storageKey = `orgs/${orgId}/files/${id}`;
+    const size = await this.storage.put(storageKey, input.body, input.mimeType);
+    await withTenant(this.db, orgId, (tx) =>
+      tx
+        .insertInto("files")
+        .values({
+          id,
+          organization_id: orgId,
+          brand_id: null,
+          purpose: input.purpose,
+          storage_key: storageKey,
+          filename: input.filename,
+          mime_type: input.mimeType,
+          size_bytes: Math.max(size, 1),
+          status: "uploaded",
+          uploaded_at: this.clock.now(),
+          created_by: input.createdBy,
+        })
+        .execute(),
+    );
+    return { id, size };
+  }
+
+  /** A presigned URL (S3) or the content stream (local storage) of a stored file. */
+  async downloadInternal(orgId: string, id: string) {
+    const f = await this.openInternal(orgId, id);
+    const key = `orgs/${orgId}/files/${id}`;
+    const url = await this.storage.presignDownload(key, f.filename, f.mimeType);
+    return url ? { url } : { stream: f.stream(), filename: f.filename, mimeType: f.mimeType, size: f.size };
+  }
+
+  async removeInternal(orgId: string, id: string) {
+    const f = await withTenant(this.db, orgId, (tx) =>
+      tx
+        .updateTable("files")
+        .set({ status: "deleted" })
+        .where("id", "=", id)
+        .returning(["storage_key"])
+        .executeTakeFirst(),
+    );
+    if (f) await this.storage.delete(f.storage_key);
   }
 }

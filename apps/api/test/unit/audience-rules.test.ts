@@ -1,3 +1,11 @@
+import {
+  coerceCell,
+  csvCell,
+  csvLine,
+  splitTags,
+  suggestMapping,
+  validateMapping,
+} from "../../src/modules/audience/domain/csv.js";
 import { describe, expect, it } from "vitest";
 import { validateAttributes, type FieldDef } from "../../src/modules/audience/domain/custom-fields.js";
 import { channelState } from "../../src/modules/consent/domain/marketability.js";
@@ -101,5 +109,51 @@ describe("marketability", () => {
     expect(channelState({ ...base, status: "opted_out" })).toMatchObject({ marketable: false, basis: null });
     expect(channelState({ ...base, status: "opted_in", suppressed: true }).marketable).toBe(false);
     expect(channelState({ ...base, status: "opted_in", reachable: false }).marketable).toBe(false);
+  });
+});
+
+describe("CSV rules (imports and exports)", () => {
+  const defs = [
+    { key: "plan", label: "Plan tier", data_type: "text" as const, options: [], archived_at: null },
+    { key: "old", label: "Old", data_type: "text" as const, options: [], archived_at: new Date() },
+  ];
+
+  it("neutralises cells that spreadsheets would run as formulas", () => {
+    expect(csvCell("=SUM(A1)")).toBe("'=SUM(A1)");
+    expect(csvCell("+49 151")).toBe("'+49 151");
+    expect(csvCell("-1")).toBe("'-1");
+    expect(csvCell("@cmd")).toBe("'@cmd");
+    expect(csvCell("plain")).toBe("plain");
+    expect(csvCell('say "hi", ok')).toBe('"say ""hi"", ok"');
+    expect(csvCell(["a", "b"])).toBe("a; b");
+    expect(csvCell(null)).toBe("");
+    expect(csvLine(["a", 1, null])).toBe("a,1,\r\n");
+  });
+
+  it("suggests a mapping from common header names and custom field labels", () => {
+    expect(suggestMapping(["E-mail", "Given Name", "Surname", "Plan Tier", "Old", "Email"], defs)).toEqual({
+      "0": "email",
+      "1": "first_name",
+      "2": "last_name",
+      "3": "attributes.plan",
+    });
+  });
+
+  it("validates mappings: real columns, known fields, no duplicates, one identifier", () => {
+    expect(validateMapping({ "0": "email" }, 2, defs)).toEqual([]);
+    const codes = (m: Record<string, string>) => validateMapping(m, 2, defs).map((e) => e.code);
+    expect(codes({ "0": "first_name" })).toEqual(["required"]);
+    expect(codes({ "5": "email" })).toContain("invalid");
+    expect(codes({ "0": "email", "1": "email" })).toContain("duplicate");
+    expect(codes({ "0": "email", "1": "attributes.old" })).toEqual(["unknown_field"]);
+    expect(codes({ "0": "email", "1": "password" })).toEqual(["invalid"]);
+  });
+
+  it("reads cell text as the custom field's type", () => {
+    expect(coerceCell("number", " 42.5 ")).toBe(42.5);
+    expect(coerceCell("boolean", "Yes")).toBe(true);
+    expect(coerceCell("boolean", "0")).toBe(false);
+    expect(coerceCell("multi_select", "a; b,c")).toEqual(["a", "b", "c"]);
+    expect(splitTags(" vip, events ;")).toEqual(["vip", "events"]);
   });
 });

@@ -25,13 +25,15 @@ Actor types: `user`, `system` (jobs, journeys), `api_key`, `contact` (preference
 |---|---|---|---|---|
 | `contact.created` | contact | A contact was created by any path | `contact_id`, `source`, `audience_type`, `lifecycle_stage`, `email_present`, `phone_present`, `country` | 2 |
 | `contact.updated` | contact | Standard or custom attributes changed | `contact_id`, `changed_fields[]` | 2 |
-| `contact.merged` | contact | Duplicates merged | `survivor_id`, `merged_ids[]` | 2 |
+| `contact.merged` | contact | Duplicates merged into the subject (the surviving contact) | `contact_id` (survivor), `merged_ids[]` (1–10; these ids no longer exist) | 2 |
+| `contact.merge_undone` | contact | A merge was undone; the merged contacts exist again with their old ids | `contact_id`, `restored_ids[]` | 2 |
 | `contact.deleted` | contact | Erased (DSR or user) | `contact_id`, `reason` (user_request, data_subject_request, retention) | 2 |
 | `contact.consent_changed` | contact | Consent granted or withdrawn | `contact_id`, `channel`, `topic_id`, `status`, `basis`, `source` | 2 |
 | `contact.unsubscribed` | contact | Unsubscribed from all marketing on a channel | `contact_id`, `channel`, `via` (link, one_click, preference_centre, api, manual) | 2 |
 | `contact.suppressed` | contact | Added to suppression (only when a contact uses the address) | `contact_id`, `channel`, `reason` | 2 |
 | `contact.lifecycle_stage_changed` | contact | Stage changed | `contact_id`, `from`, `to` | 2 |
 | `list.member_added` / `list.member_removed` | list | | `list_id`, `contact_id` | 2 |
+| `import.finished` | import | A contact import completed, failed or was cancelled | `import_id`, `status`, `created`, `updated`, `skipped`, `failed` | 2 |
 | `segment.entered` / `segment.exited` | segment | Membership changed at refresh | `segment_id`, `contact_id` | 2 |
 | `form.submitted` | form | Valid submission accepted | `form_id`, `submission_id`, `contact_id`, `created_contact`, `utm` | 2 |
 | `form.confirmed` | form | Double opt-in confirmed | `form_id`, `contact_id` | 2 |

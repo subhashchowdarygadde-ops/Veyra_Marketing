@@ -323,3 +323,99 @@ export const LIFECYCLE_STAGES: { value: string; label: string }[] = [
   { value: "other", label: "Other" },
 ];
 export const lifecycleLabel = (v: string) => LIFECYCLE_STAGES.find((s) => s.value === v)?.label ?? v;
+
+// ----------------------------------------------------------------- imports, exports and merges
+export interface ImportOptions {
+  mode: "upsert" | "create_only" | "update_only";
+  blank_values: "ignore" | "clear";
+  tag_names: string[];
+  list_id: string | null;
+  consent: { channel: Channel; status: "opted_in" | "opted_out"; basis: string | null } | null;
+}
+export interface ContactImport {
+  id: string;
+  filename: string;
+  status: "uploaded" | "queued" | "running" | "completed" | "failed" | "cancelled";
+  delimiter: string;
+  columns: string[];
+  mapping: Record<string, string>;
+  options: ImportOptions;
+  total_rows: number;
+  processed_rows: number;
+  created_count: number;
+  updated_count: number;
+  skipped_count: number;
+  failed_count: number;
+  consent_kept_count: number;
+  error: string | null;
+  created_at: string;
+  finished_at: string | null;
+  error_report_available: boolean;
+  preview?: string[][];
+}
+export interface ImportRowError {
+  row_number: number;
+  errors: ErrorDetail[];
+}
+export interface ContactExport {
+  id: string;
+  kind: "contacts" | "data_subject_access";
+  status: "queued" | "running" | "completed" | "failed" | "expired";
+  filters: Record<string, unknown>;
+  fields: string[];
+  contact_id: string | null;
+  row_count: number | null;
+  error: string | null;
+  created_at: string;
+  completed_at: string | null;
+  expires_at: string | null;
+  download_available: boolean;
+}
+export interface ContactMerge {
+  id: string;
+  merged_ids: string[];
+  undo_until: string;
+  undone_at: string | null;
+  created_at: string;
+  can_undo: boolean;
+}
+
+/**
+ * Uploads a file: registers it, sends the bytes (straight to object storage with a presigned URL, or
+ * through the API with local storage), then confirms it. Returns the file id.
+ */
+export async function uploadFile(file: File, purpose: "import" | "asset", brandId: string | null = null) {
+  const created = await post<{
+    file: { id: string };
+    upload: { method: "PUT"; url: string; headers: Record<string, string> };
+  }>("/files", {
+    filename: file.name,
+    // Spreadsheet programs label CSV files differently per system; imports are always read as CSV.
+    mime_type: purpose === "import" ? "text/csv" : file.type || "application/octet-stream",
+    size_bytes: file.size,
+    purpose,
+    brand_id: brandId,
+  });
+  const { id } = created.file;
+  // Through the API (local storage): same origin, so the session cookie and CSRF header apply.
+  const viaApi = created.upload.url.includes(`/api/v1/files/${id}/content`);
+  const headers: Record<string, string> = { ...created.upload.headers };
+  if (viaApi) {
+    const csrf = csrfToken();
+    if (csrf) headers["x-csrf-token"] = decodeURIComponent(csrf);
+  }
+  let res: Response;
+  try {
+    res = await fetch(viaApi ? `/api/v1/files/${id}/content` : created.upload.url, {
+      method: "PUT",
+      headers,
+      body: file,
+      credentials: viaApi ? "same-origin" : "omit",
+    });
+  } catch {
+    throw new ApiError(0, "network_error", "The upload failed. Check your connection and try again.");
+  }
+  if (!res.ok) throw new ApiError(res.status, "upload_failed", "The upload failed. Try again.");
+  await post(`/files/${id}/complete`);
+  return id;
+}

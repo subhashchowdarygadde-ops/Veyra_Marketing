@@ -47,7 +47,10 @@ import { ConsentService, SuppressionService, TopicService, consentRoutes } from 
 import {
   ContactService,
   CustomFieldService,
+  ExportService,
+  ImportService,
   ListService,
+  MergeService,
   TagService,
   ViewService,
   audienceRoutes,
@@ -148,6 +151,9 @@ export async function buildApp({ config, db, clock, breachCheck = noBreachCheck,
   const lists = new ListService(db, contacts);
   const customFields = new CustomFieldService(db);
   const views = new ViewService(db);
+  const imports = new ImportService(db, clock, contacts, consent, files);
+  const merges = new MergeService(db, clock, consent);
+  const exportsService = new ExportService(db, clock, contacts, consent, files);
 
   // ----- HTTP plumbing -----
   await app.register(helmet, {
@@ -271,7 +277,16 @@ export async function buildApp({ config, db, clock, breachCheck = noBreachCheck,
         setActiveOrganization: (sessionId, orgId) => identity.setActiveOrganization(sessionId, orgId),
       });
       platformRoutes(v1, { apiKeys, entitlements, files, audit: auditLog });
-      audienceRoutes(v1, { contacts, tags, lists, customFields, views });
+      audienceRoutes(v1, {
+        contacts,
+        tags,
+        lists,
+        customFields,
+        views,
+        imports,
+        merges,
+        exports: exportsService,
+      });
       consentRoutes(v1, { consent, topics, suppressions });
     },
     { prefix: "/api/v1" },
@@ -300,6 +315,9 @@ export async function buildApp({ config, db, clock, breachCheck = noBreachCheck,
       lists,
       customFields,
       views,
+      imports,
+      merges,
+      exports: exportsService,
     },
   };
 }
