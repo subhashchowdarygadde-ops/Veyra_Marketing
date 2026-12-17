@@ -34,6 +34,7 @@ test("build, publish and use a sign-up form, then manage preferences", async ({ 
   await expect(page.getByText("Version 1 is live")).toBeVisible();
   await page.getByRole("tab", { name: "Share" }).click();
   const hosted = await page.getByRole("link", { name: /\/f\// }).getAttribute("href");
+  await expect(page.getByLabel("Embed code")).toHaveValue(/src="http:\/\/localhost:3100\/embed\.js"/);
   const snippet = await page.getByLabel("Embed code").inputValue();
   expect(snippet).toContain("data-veyra-form=");
 

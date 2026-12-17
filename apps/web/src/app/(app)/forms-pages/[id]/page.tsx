@@ -148,6 +148,8 @@ function Share({ form }: { form: Form }) {
   useEffect(() => setOrigin(window.location.origin), []);
   const hosted = `${origin}/f/${form.public_key}`;
   const snippet = `<div data-veyra-form="${form.public_key}"></div>\n<script src="${origin}/embed.js" async></script>`;
+  // The address of this app, known only in the browser; nothing is shown until it is.
+  if (!origin) return null;
   if (!form.published_version)
     return (
       <EmptyState title="Publish the form to share it">
