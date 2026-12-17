@@ -167,6 +167,44 @@ describe("an API key limited to one brand", () => {
   });
 });
 
+describe("audience objects of a brand", () => {
+  it("lists and topics of other brands do not exist for a limited member", async () => {
+    const listX = data(await o.client.post("/lists", { name: "X list", brand_id: brandX })).id;
+    const listY = data(await o.client.post("/lists", { name: "Y list", brand_id: brandY })).id;
+    const shared = data(await o.client.post("/lists", { name: "Shared list", brand_id: null })).id;
+    const topicY = data(await o.client.post("/subscription-topics", { brand_id: brandY, name: "Y news" })).id;
+    const topicX = data(await o.client.post("/subscription-topics", { brand_id: brandX, name: "X news" })).id;
+
+    const lists = data<any[]>(await limited.client.get("/lists")).map((l) => l.id);
+    expect(lists).toContain(listX);
+    expect(lists).toContain(shared);
+    expect(lists).not.toContain(listY);
+    expectStatus(await limited.client.get(`/lists/${listY}`), 404);
+    expectStatus(await limited.client.get(`/contacts?list_id=${listY}`), 404);
+    const topics = data<any[]>(await limited.client.get("/subscription-topics")).map((t) => t.id);
+    expect(topics).toEqual([topicX]);
+    expectStatus(await limited.client.get(`/subscription-topics/${topicY}`), 404);
+
+    // Contacts are organization-wide, but memberships in hidden lists stay hidden.
+    const c = data(await o.client.post("/contacts", { email: "brands@example.test" }));
+    await o.client.post(`/contacts/${c.id}/lists`, { add: [listX, listY] });
+    expect(data(await limited.client.get(`/contacts/${c.id}`)).lists.map((l: any) => l.id)).toEqual([listX]);
+    expectStatus(await limited.client.post(`/contacts/${c.id}/lists`, { add: [listY] }), 404);
+    expectStatus(
+      await limited.client.post(`/contacts/${c.id}/consent`, {
+        channel: "email",
+        topic_id: topicY,
+        status: "opted_in",
+        basis: "consent",
+      }),
+      404,
+    );
+    // A shared list is visible to every brand, so a limited member cannot create one.
+    expectStatus(await limited.client.post("/lists", { name: "Mine shared", brand_id: null }), 422);
+    expectStatus(await limited.client.post("/lists", { name: "Y attempt", brand_id: brandY }), 404);
+  });
+});
+
 describe("database brand keys (composite foreign keys)", () => {
   it("refuse links between an organization's rows and another organization's brand, even for the owner role", async () => {
     const other = await ownerWithOrg(env, "Foreign Org");
@@ -185,6 +223,18 @@ describe("database brand keys (composite foreign keys)", () => {
         o.orgId,
       ]),
     ).rejects.toThrow(/foreign key|permission/);
+    await expect(
+      env.owner.query(
+        "INSERT INTO lists (id, organization_id, brand_id, name) VALUES (gen_random_uuid(), $1, $2, 'Foreign brand')",
+        [o.orgId, other.defaultBrandId],
+      ),
+    ).rejects.toThrow(/foreign key/);
+    await expect(
+      env.owner.query(
+        "INSERT INTO subscription_topics (id, organization_id, brand_id, name) VALUES (gen_random_uuid(), $1, $2, 'Foreign')",
+        [o.orgId, other.defaultBrandId],
+      ),
+    ).rejects.toThrow(/foreign key/);
   });
 
   it("allow at most one default brand per organization", async () => {

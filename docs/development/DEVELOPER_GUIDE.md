@@ -40,8 +40,8 @@ Sign up at http://localhost:3000/signup, open the confirmation email in Mailpit,
 
 | Suite | Where | Database |
 |---|---|---|
-| Unit (TOTP vectors, policies, plans, naming) | `apps/api/test/unit` | none |
-| API integration: identity, organizations, brands, platform | `apps/api/test/*.test.ts` | `veyra_marketing_test` (reset per run) |
+| Unit (TOTP vectors, policies, plans, naming, identifier normalisation, custom field values, marketability) | `apps/api/test/unit` | none |
+| API integration: identity, organizations, brands, platform, audience, consent | `apps/api/test/*.test.ts` | `veyra_marketing_test` (reset per run) |
 | Tenant isolation (every route, RLS catalogue, cross-tenant writes) | `apps/api/test/tenant-isolation.test.ts` | same |
 | Brand isolation (members and API keys limited to brands, composite keys) | `apps/api/test/brand-isolation.test.ts` | same |
 | Schema types (`db-schema.ts` matches the database) | `apps/api/test/schema-types.test.ts` | same |

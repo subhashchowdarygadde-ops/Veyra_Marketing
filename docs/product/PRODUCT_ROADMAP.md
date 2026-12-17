@@ -30,6 +30,15 @@ Monorepo, CI, lint boundaries; Docker Compose dev stack; database foundation (mi
 Contacts + identifiers, custom fields, tags, lists, CSV import (async, mapping, validation, attestation), dedupe + merge (exact), search + saved views, segments (builder, compiler, estimate, materialisation, entered/exited), consent ledger + topics + preference centre + suppression, tracking API (`/track`, `/identify`), contact timeline, export + DSR, **forms** (builder, hosted + embed, consent, double opt-in, spam protection, submissions).
 **Exit:** J3 and J5 pass end-to-end with 1M-contact load test for import and segment refresh.
 
+Delivered as four pull requests, each merged when CI passes:
+
+| Slice | Scope | Status |
+|---|---|---|
+| 2a | Contacts and identifiers, custom fields, tags, lists, search and saved views, consent ledger, subscription topics, suppressions, erasure; web screens | Implemented (this PR) |
+| 2b | CSV import (async, mapping, validation, consent attestation), exact dedupe and merge with undo, exports, data subject requests | Planned |
+| 2c | Segments: builder, compiler, live estimate, materialised membership, entered/exited events | Planned |
+| 2d | Tracking API (`/track`, `/identify`), contact timeline, forms (builder, hosted and embed, consent, double opt-in, spam protection), preference centre; 1M-contact load test | Planned |
+
 ## Phase 3 — Email campaigns (5–6 weeks)
 Content model + block email editor + templates + saved blocks (brand-scoped, using the brand kit basics: logo, colours, footer); Liquid personalization; sending domains + sender identities; messaging pipeline + eligibility + frequency caps + quiet hours; SES adapter + capture adapter + `SENDING_MODE` switch; tracking domain, click/open tracking, RFC 8058 unsubscribe; provider webhooks → events → suppression; campaigns (checklist, readiness, approvals, schedule incl. contact-local time, pause/cancel); campaign report + rollups; outbound webhooks; Home v1 (attention, KPIs, upcoming); reputation protection.
 **Exit:** J1 and J2 pass against the capture provider; one internal test send through SES to an allow-listed address **only after your explicit approval**.

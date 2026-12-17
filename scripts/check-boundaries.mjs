@@ -26,6 +26,17 @@ const OWNERSHIP = {
     "invitation_brands",
   ],
   platform: ["api_keys", "api_key_brands", "entitlements", "usage_counters", "files", "audit_logs"],
+  audience: [
+    "contacts",
+    "contact_identifiers",
+    "custom_field_definitions",
+    "tags",
+    "contact_tags",
+    "lists",
+    "list_memberships",
+    "contact_views",
+  ],
+  consent: ["subscription_topics", "consent_records", "contact_subscriptions", "suppressions"],
 };
 /** Reads of another module's tables that are allowed, with the reason. */
 const ALLOWED_READS = {
@@ -34,6 +45,12 @@ const ALLOWED_READS = {
     users: "audit log shows actor names",
     brands: "brand checks for files and API keys",
     organization_members: "usage counts members",
+  },
+  audience: { brands: "lists belong to a brand; archived brands take no new lists" },
+  consent: {
+    brands: "topics belong to a brand; archived brands take no new topics",
+    contacts: "eligibility and the consent ledger need the contact's addresses",
+    contact_identifiers: "a new suppression is linked to the contact that uses the address",
   },
 };
 

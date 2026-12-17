@@ -12,8 +12,8 @@ export const MODULES: ModuleDef[] = [
   {
     slug: "audience",
     label: "Audience",
-    phase: "Phase 2",
-    summary: "Contacts, segments, lists, imports, consent and suppression.",
+    phase: null,
+    summary: "Contacts, lists, tags, consent and suppression.",
   },
   {
     slug: "campaigns",
@@ -54,7 +54,17 @@ export const SETTINGS = [
   { slug: "members", label: "Members" },
   { slug: "roles", label: "Roles" },
   { slug: "api-keys", label: "API keys" },
+  { slug: "contact-fields", label: "Contact fields" },
+  { slug: "subscription-topics", label: "Subscription topics" },
   { slug: "usage", label: "Plan & usage" },
   { slug: "audit-log", label: "Audit log" },
   { slug: "security", label: "Your account" },
+];
+
+/** Sections of the Audience module. Segments, imports and exports arrive in later Phase 2 releases. */
+export const AUDIENCE = [
+  { slug: "contacts", label: "Contacts" },
+  { slug: "lists", label: "Lists" },
+  { slug: "tags", label: "Tags" },
+  { slug: "suppressions", label: "Suppressions" },
 ];

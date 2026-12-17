@@ -96,7 +96,28 @@ Columns shown are the essential ones; every tenant table also has `organization_
 
 **Roles.** The migration owner is a normal role (not a superuser, as on RDS). Because RLS is *forced*, the owner gets an explicit `owner_access` policy on each tenant table so the definer functions above work; the app role (`veyra_marketing_app`, `NOBYPASSRLS`) gets only the `tenant_isolation` policy. The Graphile Worker schema is installed by the owner, and the app role gets an `app_access` policy on its private tables (job queue rows are not tenant data).
 
-### Audience (`audience`, `consent`, `tracking`, `segmentation`)
+### Audience and consent as built — `database/migrations/0002_audience.up.sql` (Phase 2, slice 2a)
+
+| Table | Owner module | Key columns | Notes |
+|---|---|---|---|
+| `contacts` | audience | first_name, last_name, company_name, job_title, primary_email (citext), primary_phone (E.164 check), external_id, country (ISO 3166-1), region, city, locale, time_zone, audience_type, lifecycle_stage, source, source_ref, acquired_at, attributes jsonb, last_activity_at, version, created_by | At least one of email, phone or external id (check). Trigram indexes on email, full name and company; keyset index `(org, created_at desc, id desc)` |
+| `contact_identifiers` | audience | contact_id, type (email, phone, external_id), value_normalised, is_primary, verified_at | `UNIQUE (org, type, value_normalised)` is what de-duplication relies on. Anonymous ids and VEYRA Sales ids arrive with tracking (2d) and the Sales integration (Phase 7) |
+| `custom_field_definitions` | audience | key (`^[a-z][a-z0-9_]{0,49}$`), label, description, data_type (text, number, date, datetime, boolean, url, single_select, multi_select), options jsonb, segmentable, archived_at | Max 200 per org. Key and type never change; values live in `contacts.attributes` |
+| `tags`, `contact_tags` | audience | name, color; (contact_id, tag_id, source, added_at) | Unique `(org, lower(name))` |
+| `lists`, `list_memberships` | audience | brand_id (null = shared), name, description, archived_at; (list_id, contact_id, source, added_at) | Composite brand FK; unique active name per org |
+| `contact_views` | audience | owner_member_id, name, filters jsonb, shared | Saved contact-list filters |
+| `subscription_topics` | consent | brand_id (not null), channel, name, description, default_for_new, archived_at | Composite brand FK; unique active name per brand and channel |
+| `consent_records` | consent | contact_id (null after erasure), channel, topic_id (null = whole channel), status, basis (required for opt-in), source, source_ref, evidence jsonb, identifier_hash, actor_type, actor_id, occurred_at | **Append-only**: UPDATE and DELETE revoked from the app role. Erasure sets `contact_id` to null through `ON DELETE SET NULL (contact_id)` |
+| `contact_subscriptions` | consent | contact_id, channel, topic_id, status, basis, record_id | Current state; unique `(org, contact, channel, coalesce(topic, zero uuid))` |
+| `suppressions` | consent | channel, identifier_hash, identifier_hint (masked), contact_id (nullable), reason, note, source_ref, expires_at, created_by | Unique `(org, channel, identifier_hash)`; an expired row gives way to a new one |
+
+**Hashing.** `identifier_hash = sha256("<org id>:<channel>:<normalised address>")`, so the same address hashes differently in each organization and on each channel. Suppressions and consent proof are matched by this hash and keep working after a contact is erased. Normalisation (shared by both modules, `apps/api/src/shared/identifiers.ts`): email trimmed and lower-cased (no provider-specific rewriting), phone in E.164 (numbers without a country code are refused, never guessed), external ids trimmed.
+
+**Marketable** (email) = has an email address, channel-level status `opted_in`, and no active suppression. VEYRA Marketing is opt-in everywhere by default, so one rule works in every country. The plan gauge `marketable_contacts` counts exactly these.
+
+Not built yet from the design below: `accounts` (P1), `imports`/`import_errors`/`contact_merges` (2b), `event_definitions`, `contact_events`, `anonymous_profiles`, `identity_links` (2d), `segments`, `segment_versions`, `segment_memberships` (2c), `lists.double_opt_in` (with forms, 2d).
+
+### Audience (`audience`, `consent`, `tracking`, `segmentation`) — Phase 0 design
 | Table | Key columns | Indexes |
 |---|---|---|
 | `contacts` | id, first_name, last_name, company_name, job_title, country, region, locale, time_zone, audience_type, lifecycle_stage, source, acquired_at, account_id, attributes jsonb, primary_email, primary_phone, last_activity_at, engagement_score, status (active, merged, deleted) | (org, lower(primary_email)), trigram on name/email, (org, lifecycle_stage), (org, created_at), expression indexes per segmentable custom field |
@@ -180,7 +201,7 @@ Very large tenants can later move to a dedicated database in the same cell (same
 | files | nullable (null = shared across brands; implemented in Phase 1) |
 | campaigns, journeys, content_documents, saved_blocks, forms, landing_pages, sender_identities, sending_domains, subscription_topics, social_accounts, brand_kits | **not null** (defaults to the org's default brand) |
 | lists, segments, assets, asset_folders | nullable (null = shared across brands) |
-| contacts, consent_records, contact_subscriptions, suppressions, contact_events, messages | none (audience is organization-wide); messages record `brand_id` for reporting only |
+| contacts, contact_identifiers, tags, custom_field_definitions, contact_views, consent_records, contact_subscriptions, suppressions, contact_events, messages | none (audience is organization-wide); messages record `brand_id` for reporting only |
 
 Cross-brand references are prevented by composite foreign keys that include `brand_id` (e.g. `campaign_versions (organization_id, brand_id, sender_identity_id) → sender_identities (organization_id, brand_id, id)`), so isolation does not depend on application code alone.
 

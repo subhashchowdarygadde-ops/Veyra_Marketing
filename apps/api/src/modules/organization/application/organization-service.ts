@@ -8,7 +8,8 @@ import { AppError, validation } from "../../../shared/errors.js";
 import { newId } from "../../../shared/ids.js";
 import { enqueueEvent } from "../../../shared/outbox.js";
 import { SYSTEM_ROLES } from "../domain/default-roles.js";
-import { isCountry, isCurrency, isLocale, slugify } from "../domain/naming.js";
+import { isCountry, isCurrency, isLocale, isTimeZone } from "../../../shared/geo.js";
+import { slugify } from "../domain/naming.js";
 import type { PlanLimits } from "./ports.js";
 
 export interface OrganizationInput {
@@ -25,15 +26,6 @@ export interface OnboardingOptions {
   /** The hosting cell's region; every organization records where its data lives (ADR-0011). */
   dataRegion: string;
   defaultPlan: string;
-}
-
-function isTimeZone(tz: string) {
-  try {
-    new Intl.DateTimeFormat("en", { timeZone: tz });
-    return true;
-  } catch {
-    return false;
-  }
 }
 
 /** Validates the global-first settings: nothing defaults to a particular country (GLOBAL_READINESS.md). */

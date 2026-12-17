@@ -3,7 +3,7 @@
 Statuses: **Not Started** · **Planned** · **In Progress** · **Implemented** · **Testing** · **Verified** · **Blocked**
 "Verified" means the listed tests were executed in CI and passed. "Implemented" without tests is never shown as Verified.
 
-Last updated: 17 Dec 2026 (Phase 1 platform foundation implemented)
+Last updated: 17 Dec 2026 (Phase 2 slice 2a: audience and consent)
 
 ## How to update this tracker
 - One row per feature (requirement ids from `docs/product/PRODUCT_REQUIREMENTS.md`).
@@ -60,21 +60,26 @@ Test counts: unit/integration 88 (API 76, worker 5, database 4, contracts 3) and
 | i18n framework | — | Planned | — | — | GLOBAL_READINESS | UI strings are English; locale-aware dates, numbers, country and currency names already |
 | Tenant isolation suite (every route, RLS catalogue, cross-tenant writes) | — | Verified | all | 9 / 9 / 9 | SECURITY, ARCHITECTURE §16 | — |
 
-## Phase 2: Audience + basic forms — Planned
-| Feature | Req | Status |
-|---|---|---|
-| Contacts, identifiers | AUD-01, AUD-02 | Planned |
-| Custom fields | AUD-03 | Planned |
-| Tags, lists | AUD-04, AUD-05 | Planned |
-| CSV import | AUD-06 | Planned |
-| Dedupe and merge | AUD-07 | Planned |
-| Search and saved views | AUD-08 | Planned |
-| Segments | AUD-09, AUD-10 | Planned |
-| Consent ledger, topics, preference centre | AUD-11, AUD-12 | Planned |
-| Suppression | AUD-13 | Planned |
-| Timeline, tracking API | AUD-14, INT-02 | Planned |
-| Export, DSR | AUD-15, AUD-16 | Planned |
-| Forms | FRM-01 … FRM-06 | Planned |
+## Phase 2: Audience + basic forms — In Progress (slice 2a of 4)
+
+Slice 2a (PR #4) tests: 115 unit/integration (API 103, worker 5, database 4, contracts 3; API includes tenant isolation over every new route, brand isolation for lists and topics, unit rules) and end-to-end 5, all passing locally on 17 Dec 2026. Rows move to **Verified** once CI passes on the PR.
+
+| Feature | Req | Status | Modules | Tests (written / executed / passed) | Docs | Known limitations |
+|---|---|---|---|---|---|---|
+| Contacts, identifiers (email, phone E.164, external id), upsert, optimistic locking, erasure | AUD-01, AUD-02 | Testing | audience | audience suite 11 / 11 / 11 + isolation + E2E | API, DATABASE_SCHEMA, audience README | Anonymous and VEYRA Sales identifiers come with 2d / Phase 7; one email and one phone per contact for now |
+| Custom fields (8 types, options, archive) | AUD-03 | Testing | audience | in audience suite + unit rules + E2E | API | Validation rules beyond type (min/max, pattern) are planned |
+| Tags, lists, bulk tag/list changes | AUD-04, AUD-05 | Testing | audience | in audience suite + brand isolation + E2E | API | Bulk over a whole segment (async) comes with segments (2c) |
+| CSV import | AUD-06 | Planned (2b) | audience | — | — | — |
+| Dedupe and merge | AUD-07 | Planned (2b) | audience | Exact dedupe on create/upsert is in 2a | — | Merge and fuzzy suggestions in 2b |
+| Search and saved views | AUD-08 | Testing | audience | in audience suite + E2E | API | Sorting is newest first only; totals capped at 10,000 |
+| Segments | AUD-09, AUD-10 | Planned (2c) | segmentation | — | — | — |
+| Consent ledger (append-only), topics | AUD-11, AUD-12 | Testing | consent | consent suite 8 / 8 / 8 + E2E | API, DATABASE_SCHEMA, SECURITY | Hosted preference centre comes with forms (2d) |
+| Suppression (manual, legal, imported; expiry; survives erasure) | AUD-13 | Testing | consent | in consent suite + E2E | API | Bounces and complaints are added by providers in Phase 3 |
+| Marketable-contacts gauge on Plan & usage | PLT-08 | Testing | consent, platform | in consent suite | ARCHITECTURE §17 | Limit is shown, not enforced, until sending exists (Phase 3) |
+| Timeline, tracking API | AUD-14, INT-02 | Planned (2d) | tracking | — | — | — |
+| Export, DSR | AUD-15, AUD-16 | Planned (2b) | audience, consent | Erasure (hard delete, hashed proof kept) is in 2a | — | Access export and request log in 2b |
+| Forms | FRM-01 … FRM-06 | Planned (2d) | forms | — | — | — |
+| Audience web screens (contacts, contact detail with consent, lists, tags, suppressions, contact fields, topics) | — | Testing | apps/web | E2E 1 / 1 / 1 | — | — |
 
 ## Phase 3: Email campaigns — Planned
 | Feature | Req | Status |

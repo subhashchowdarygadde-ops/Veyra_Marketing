@@ -2,6 +2,7 @@ import { sql } from "kysely";
 import type { BrandScope, TenantContext } from "../../../shared/context.js";
 import { withTenant, withoutTenant, type Db } from "../../../shared/db.js";
 import { AppError } from "../../../shared/errors.js";
+import { systemRole } from "../domain/default-roles.js";
 
 export interface Membership {
   organization_id: string;
@@ -39,11 +40,20 @@ export class AccessService {
         .executeTakeFirst();
       if (!member || member.status !== "active")
         throw new AppError("forbidden", "You are not an active member of this organization");
-      const perms = await tx
-        .selectFrom("role_permissions")
-        .select("permission")
-        .where("role_id", "=", member.role_id)
-        .execute();
+      const role = await tx
+        .selectFrom("roles")
+        .select("system_key")
+        .where("id", "=", member.role_id)
+        .executeTakeFirst();
+      // System roles take their permissions from the code (see RoleService.list); custom roles from rows.
+      const system = role?.system_key ? systemRole(role.system_key) : undefined;
+      const perms = system
+        ? system.permissions.map((permission) => ({ permission }))
+        : await tx
+            .selectFrom("role_permissions")
+            .select("permission")
+            .where("role_id", "=", member.role_id)
+            .execute();
       let brands: BrandScope = { all: true };
       if (member.brand_access === "selected") {
         const rows = await tx
