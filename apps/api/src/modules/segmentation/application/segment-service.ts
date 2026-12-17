@@ -339,11 +339,14 @@ export class SegmentService {
         const where = await this.compileFor(tx, orgId, s.rules as unknown as Group);
         await sql`SET LOCAL statement_timeout = ${sql.lit(REFRESH_TIMEOUT)}`.execute(tx);
         const now = this.clock.now();
+        // ON CONFLICT rather than NOT EXISTS over segment_memberships: an anti-join against the
+        // table being inserted into was planned as a nested loop whenever the table looked empty
+        // (a new organization's first segment), and rescanned the growing table for every row.
         const entered = await sql<{ contact_id: string }>`
           INSERT INTO segment_memberships (organization_id, segment_id, contact_id, entered_at)
           SELECT ${orgId}::uuid, ${id}::uuid, contacts.id, ${now}::timestamptz FROM contacts
-          WHERE ${where} AND NOT EXISTS (
-            SELECT 1 FROM segment_memberships m WHERE m.segment_id = ${id}::uuid AND m.contact_id = contacts.id)
+          WHERE ${where}
+          ON CONFLICT (organization_id, segment_id, contact_id) DO NOTHING
           RETURNING contact_id`.execute(tx);
         const exited = await sql<{ contact_id: string }>`
           DELETE FROM segment_memberships m WHERE m.segment_id = ${id}::uuid AND NOT EXISTS (

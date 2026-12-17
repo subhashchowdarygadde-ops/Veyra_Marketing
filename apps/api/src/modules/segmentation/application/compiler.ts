@@ -153,6 +153,8 @@ function field(n: Extract<Condition, { type: "field" }>, c: CompileContext): Raw
       return dates(col, op, v, c, "instant");
     case "enum": {
       const values = n.field === "country" ? (v as string[]).map((x) => x.toUpperCase()) : (v as string[]);
+      // country is char(2): compare it as char so the planner uses its statistics.
+      if (n.field === "country") return members(col, op, values, "bpchar");
       return members(sql`(${col})::text`, op, values);
     }
     default:
@@ -178,8 +180,13 @@ function texts(col: RawBuilder<unknown>, op: string, v: string): RawBuilder<bool
   }
 }
 
-function members(col: RawBuilder<unknown>, op: string, v: string[]): RawBuilder<boolean> {
-  const arr = sql`${v}::text[]`;
+function members(
+  col: RawBuilder<unknown>,
+  op: string,
+  v: string[],
+  type: "text" | "bpchar" = "text",
+): RawBuilder<boolean> {
+  const arr = type === "bpchar" ? sql`${v}::bpchar[]` : sql`${v}::text[]`;
   return op === "in"
     ? sql<boolean>`(${col} = ANY(${arr}))`
     : sql<boolean>`(${col} IS NULL OR NOT (${col} = ANY(${arr})))`;

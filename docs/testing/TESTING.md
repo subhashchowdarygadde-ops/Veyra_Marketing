@@ -23,3 +23,7 @@ Testing is mandatory and a feature is **Verified** only when its tests have run 
 ## Implemented suites (Phase 1 and Phase 2 slice 2a)
 
 The suites that exist today, the databases they use and how to run them are listed in the [developer guide](../development/DEVELOPER_GUIDE.md) §4. CI runs them on every pull request (`.github/workflows/ci.yml`), together with the end-to-end tests and a smoke test of the production container images.
+
+## Load test
+
+The 1M-contact load test for import and segment refresh (the Phase 2 exit criterion), how to run it and its latest results are in [LOAD_TEST.md](LOAD_TEST.md).

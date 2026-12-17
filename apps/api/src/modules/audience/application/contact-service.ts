@@ -16,7 +16,7 @@ import type {
 } from "../../../shared/db-schema.js";
 import { conflict, notFound, validation, type ErrorDetail } from "../../../shared/errors.js";
 import { isCountry, isLocale, isTimeZone } from "../../../shared/geo.js";
-import { requireIdentifier, type IdentifierType } from "../../../shared/identifiers.js";
+import { normaliseEmail, requireIdentifier, type IdentifierType } from "../../../shared/identifiers.js";
 import { newId } from "../../../shared/ids.js";
 import { enqueueEvent, enqueueEvents } from "../../../shared/outbox.js";
 import { decodeCursor, encodeCursor } from "../../../shared/pagination.js";
@@ -925,7 +925,22 @@ export class ContactService {
   /** The contacts matching list filters (also used by exports). */
   filtered(tx: Tx, q: ContactFilters) {
     let query = tx.selectFrom("contacts");
-    if (q.q?.trim()) {
+    const email = q.q?.includes("@") ? normaliseEmail(q.q) : null;
+    if (email) {
+      // A whole address: an exact match on any of the contact's email addresses, through the
+      // identifier index. A pattern search cannot use the trigram index under row-level security
+      // (ILIKE is not leak-proof), so at a million contacts it scanned the table.
+      query = query.where(({ exists, selectFrom }) =>
+        exists(
+          selectFrom("contact_identifiers as ci")
+            .select(sql`1`.as("x"))
+            .whereRef("ci.organization_id", "=", "contacts.organization_id")
+            .whereRef("ci.contact_id", "=", "contacts.id")
+            .where("ci.type", "=", "email")
+            .where("ci.value_normalised", "=", email),
+        ),
+      );
+    } else if (q.q?.trim()) {
       const term = `%${escapeLike(q.q.trim())}%`;
       query = query.where((eb: ExpressionBuilder<Database, "contacts">) =>
         q.q!.includes("@")

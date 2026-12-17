@@ -4,6 +4,15 @@ All notable changes to VEYRA Marketing. Format: [Keep a Changelog](https://keepa
 
 ## [Unreleased]
 
+### Added (Phase 2, slice 2d part 3: 1M-contact load test)
+- Load test script (`pnpm --filter @veyra-marketing/api run load-test`): imports 1,000,000 contacts with consent, refreshes four segments and times the audience reads. Results in `docs/testing/LOAD_TEST.md`.
+- Migration `0007_load_indexes`: an index for a segment's members page.
+
+### Changed
+- Imports create new contacts in bulk (multi-row inserts for contacts, identifiers, consent, lists, tags, audit and events): about 2,000 rows per second instead of 165.
+- Searching contacts by a whole email address matches it exactly, on any of the contact's addresses; part of an address is still a substring search.
+- Segment refresh adds members with `ON CONFLICT DO NOTHING` and compares country as `char`, so the first refresh of a large segment no longer times out.
+
 ### Added (Phase 2, slice 2d part 2: forms, double opt-in, preference centre)
 - Migration `0006_forms`: forms, published versions, submissions and double opt-in tokens, with forced row-level security; contacts can be the actor of audit entries; system roles get the new `forms.read`.
 - New `forms` module: build a form (fields saved to contact or custom fields, consent boxes per channel and topic), publish versions, list and export submissions. Permissions `forms.read`, `forms.write` and `forms.publish` are now available.
