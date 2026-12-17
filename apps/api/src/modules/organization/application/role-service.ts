@@ -1,3 +1,4 @@
+import { systemRole } from "../domain/default-roles.js";
 import { audit } from "../../../shared/audit.js";
 import { requirePermission, type TenantContext } from "../../../shared/context.js";
 import { isUniqueViolation, withTenant, type Db } from "../../../shared/db.js";
@@ -29,10 +30,12 @@ export class RoleService {
       return roles.map((r) => ({
         ...r,
         is_system: r.system_key !== null,
-        permissions: perms
-          .filter((p) => p.role_id === r.id)
-          .map((p) => p.permission)
-          .sort(),
+        // System roles follow the code (default-roles.ts), so permissions added in later releases reach
+        // existing organizations without a data migration.
+        permissions: (r.system_key && systemRole(r.system_key)
+          ? [...systemRole(r.system_key)!.permissions]
+          : perms.filter((p) => p.role_id === r.id).map((p) => p.permission)
+        ).sort(),
         member_count: Number(counts.find((c) => c.role_id === r.id)?.n ?? 0),
       }));
     });

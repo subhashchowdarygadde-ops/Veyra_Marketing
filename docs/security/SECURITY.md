@@ -43,7 +43,7 @@ Permission codes (`module.action[.scope]`):
 
 | Permission group | Codes |
 |---|---|
-| Contacts | contacts.read, contacts.write, contacts.import, contacts.export, contacts.delete, contacts.merge |
+| Contacts | contacts.read, contacts.write, contacts.import, contacts.export, contacts.delete, contacts.merge, contact_fields.manage (custom field definitions; needs all-brand access) |
 | Segments & lists | segments.read, segments.write, lists.write, tags.write |
 | Campaigns | campaigns.read, campaigns.write, campaigns.send, campaigns.approve |
 | Journeys | journeys.read, journeys.write, journeys.publish |
@@ -64,6 +64,10 @@ Permission codes (`module.action[.scope]`):
 | Content Editor | Content, templates, assets, forms/pages write; no send/publish |
 | Analyst | Read everything, analytics export; no write |
 | Viewer | Read-only, no exports |
+
+**System roles follow the code.** The permissions of the seven system roles are read from `default-roles.ts` at request time (not from the rows written at onboarding), so a permission added in a later release reaches every existing organization without a data migration. Custom roles keep exactly the permissions stored for them.
+
+**Consent changes.** Recording an opt-in claims that a person agreed, so it needs `compliance.manage`; honouring an opt-out needs only `contacts.write`. Every change is appended to the consent ledger with its basis, source, actor and proof; the application role cannot update or delete ledger rows.
 
 Approval workflows (org policy): campaigns above N recipients, journey publishes, landing-page publishes, social posts → require `*.approve` by someone other than the author.
 

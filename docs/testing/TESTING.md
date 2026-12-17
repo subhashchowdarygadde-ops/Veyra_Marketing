@@ -20,6 +20,6 @@ Testing is mandatory and a feature is **Verified** only when its tests have run 
 
 **Reporting.** Each milestone handover lists tests written / executed / passed / failed and known limitations, linked from DEVELOPMENT_PROGRESS.md.
 
-## Implemented suites (Phase 1)
+## Implemented suites (Phase 1 and Phase 2 slice 2a)
 
 The suites that exist today, the databases they use and how to run them are listed in the [developer guide](../development/DEVELOPER_GUIDE.md) §4. CI runs them on every pull request (`.github/workflows/ci.yml`), together with the end-to-end tests and a smoke test of the production container images.

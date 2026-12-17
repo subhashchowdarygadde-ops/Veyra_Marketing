@@ -11,32 +11,4 @@ export function slugify(name: string, maxLength = 48): string {
   return base.length >= 3 ? base : `${base || "org"}-${Math.random().toString(36).slice(2, 7)}`;
 }
 
-/** ISO 4217 currency codes the runtime knows (no hard-coded list, no default currency). */
-export function isCurrency(code: string): boolean {
-  if (!/^[A-Z]{3}$/.test(code)) return false;
-  try {
-    return (Intl as unknown as { supportedValuesOf(k: string): string[] })
-      .supportedValuesOf("currency")
-      .includes(code);
-  } catch {
-    return true;
-  }
-}
-
-export function isCountry(code: string): boolean {
-  if (!/^[A-Z]{2}$/.test(code)) return false;
-  try {
-    const name = new Intl.DisplayNames(["en"], { type: "region" }).of(code);
-    return !!name && name !== code;
-  } catch {
-    return false;
-  }
-}
-
-export function isLocale(tag: string): boolean {
-  try {
-    return Intl.getCanonicalLocales(tag).length === 1;
-  } catch {
-    return false;
-  }
-}
+export { isCountry, isCurrency, isLocale } from "../../../shared/geo.js";

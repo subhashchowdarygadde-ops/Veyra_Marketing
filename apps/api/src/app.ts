@@ -43,6 +43,15 @@ import {
   platformRoutes,
   type ObjectStorage,
 } from "./modules/platform/index.js";
+import { ConsentService, SuppressionService, TopicService, consentRoutes } from "./modules/consent/index.js";
+import {
+  ContactService,
+  CustomFieldService,
+  ListService,
+  TagService,
+  ViewService,
+  audienceRoutes,
+} from "./modules/audience/index.js";
 
 export interface AppDeps {
   config: AppConfig;
@@ -130,6 +139,15 @@ export async function buildApp({ config, db, clock, breachCheck = noBreachCheck,
     apiPublicUrl: config.API_PUBLIC_URL,
   });
   const auditLog = new AuditService(db);
+  const consent = new ConsentService(db, clock);
+  const topics = new TopicService(db);
+  const suppressions = new SuppressionService(db, clock);
+  entitlements.registerGauge("marketable_contacts", (tx, orgId) => consent.countMarketable(tx, orgId));
+  const contacts = new ContactService(db, consent);
+  const tags = new TagService(db);
+  const lists = new ListService(db, contacts);
+  const customFields = new CustomFieldService(db);
+  const views = new ViewService(db);
 
   // ----- HTTP plumbing -----
   await app.register(helmet, {
@@ -253,6 +271,8 @@ export async function buildApp({ config, db, clock, breachCheck = noBreachCheck,
         setActiveOrganization: (sessionId, orgId) => identity.setActiveOrganization(sessionId, orgId),
       });
       platformRoutes(v1, { apiKeys, entitlements, files, audit: auditLog });
+      audienceRoutes(v1, { contacts, tags, lists, customFields, views });
+      consentRoutes(v1, { consent, topics, suppressions });
     },
     { prefix: "/api/v1" },
   );
@@ -272,6 +292,14 @@ export async function buildApp({ config, db, clock, breachCheck = noBreachCheck,
       entitlements,
       files,
       audit: auditLog,
+      consent,
+      topics,
+      suppressions,
+      contacts,
+      tags,
+      lists,
+      customFields,
+      views,
     },
   };
 }

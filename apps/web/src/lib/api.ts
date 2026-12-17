@@ -75,8 +75,10 @@ export async function api<T = unknown>(
 export const get = async <T>(path: string) => (await api<T>("GET", path)).data;
 export const post = async <T>(path: string, body?: unknown) => (await api<T>("POST", path, body ?? {})).data;
 export const patch = async <T>(path: string, body: unknown) => (await api<T>("PATCH", path, body)).data;
-export const del = async (path: string) => {
+/** Resolves to true, so `if (await action.run(() => del(...)))` can tell success from failure. */
+export const del = async (path: string): Promise<true> => {
   await api("DELETE", path);
+  return true;
 };
 
 // ----- API shapes used by the screens -----
@@ -196,3 +198,128 @@ export interface SessionInfo {
   last_seen_at: string;
   current: boolean;
 }
+
+// ----- audience and consent (Phase 2) -----
+
+export type Channel = "email" | "sms" | "whatsapp";
+export interface ChannelState {
+  status: "opted_in" | "opted_out" | "not_set";
+  basis: string | null;
+  reachable: boolean;
+  suppressed: boolean;
+  marketable: boolean;
+}
+export interface Contact {
+  id: string;
+  email: string | null;
+  phone: string | null;
+  external_id: string | null;
+  name: string | null;
+  first_name: string | null;
+  last_name: string | null;
+  company_name: string | null;
+  job_title: string | null;
+  country: string | null;
+  region: string | null;
+  city: string | null;
+  locale: string | null;
+  time_zone: string | null;
+  audience_type: "b2b" | "b2c" | null;
+  lifecycle_stage: string;
+  source: string;
+  attributes: Record<string, unknown>;
+  version: number;
+  created_at: string;
+  updated_at: string;
+  marketing: Record<Channel, ChannelState> | null;
+}
+export interface ContactDetail extends Contact {
+  tags: { id: string; name: string; color: string | null }[];
+  lists: { id: string; name: string; brand_id: string | null; archived_at: string | null }[];
+}
+export interface Tag {
+  id: string;
+  name: string;
+  color: string | null;
+  contact_count: number;
+}
+export interface ContactList {
+  id: string;
+  brand_id: string | null;
+  name: string;
+  description: string | null;
+  archived_at: string | null;
+  member_count: number;
+}
+export interface CustomField {
+  id: string;
+  key: string;
+  label: string;
+  description: string | null;
+  data_type: "text" | "number" | "date" | "datetime" | "boolean" | "url" | "single_select" | "multi_select";
+  options: { value: string; label: string }[];
+  segmentable: boolean;
+  archived_at: string | null;
+}
+export interface ContactView {
+  id: string;
+  name: string;
+  filters: Record<string, string>;
+  shared: boolean;
+  mine: boolean;
+}
+export interface Topic {
+  id: string;
+  brand_id: string;
+  channel: Channel;
+  name: string;
+  description: string | null;
+  default_for_new: boolean;
+  archived_at: string | null;
+}
+export interface ConsentState {
+  channels: Record<Channel, ChannelState>;
+  topics: {
+    topic_id: string;
+    name: string;
+    brand_id: string;
+    channel: Channel;
+    archived: boolean;
+    status: "opted_in" | "opted_out" | "not_set";
+    basis: string | null;
+  }[];
+  records?: {
+    id: string;
+    channel: Channel;
+    topic_id: string | null;
+    topic_name: string | null;
+    status: string;
+    basis: string | null;
+    source: string;
+    evidence: Record<string, unknown>;
+    actor_type: string;
+    occurred_at: string;
+  }[];
+}
+export interface Suppression {
+  id: string;
+  channel: Channel;
+  identifier_hint: string | null;
+  contact_id: string | null;
+  reason: string;
+  note: string | null;
+  expires_at: string | null;
+  created_at: string;
+}
+
+export const LIFECYCLE_STAGES: { value: string; label: string }[] = [
+  { value: "subscriber", label: "Subscriber" },
+  { value: "lead", label: "Lead" },
+  { value: "marketing_qualified", label: "Marketing qualified" },
+  { value: "sales_qualified", label: "Sales qualified" },
+  { value: "opportunity", label: "Opportunity" },
+  { value: "customer", label: "Customer" },
+  { value: "evangelist", label: "Evangelist" },
+  { value: "other", label: "Other" },
+];
+export const lifecycleLabel = (v: string) => LIFECYCLE_STAGES.find((s) => s.value === v)?.label ?? v;

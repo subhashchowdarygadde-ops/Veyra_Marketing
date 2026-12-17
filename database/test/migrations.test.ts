@@ -7,6 +7,7 @@ const OWNER_URL = (
   "postgres://veyra_marketing_owner:owner_dev@localhost:5432/veyra_marketing_test"
 ).replace(/\/[^/]+$/, "/veyra_marketing_migrations_test");
 const quiet = () => {};
+const ALL = ["0001_platform", "0002_audience"];
 
 async function query<T extends pg.QueryResultRow>(sql: string): Promise<T[]> {
   const c = new pg.Client({ connectionString: OWNER_URL });
@@ -22,14 +23,16 @@ describe("migrations", () => {
   beforeAll(() => resetDatabase(OWNER_URL));
 
   it("apply, roll back and re-apply cleanly", async () => {
-    expect(await migrateUp({ ownerUrl: OWNER_URL, appPassword: "x", log: quiet })).toEqual(["0001_platform"]);
+    expect(await migrateUp({ ownerUrl: OWNER_URL, appPassword: "x", log: quiet })).toEqual(ALL);
     expect(await migrateUp({ ownerUrl: OWNER_URL, log: quiet })).toEqual([]);
-    expect(await migrateDown({ ownerUrl: OWNER_URL, log: quiet })).toBe("0001_platform");
+    // Each down step reverts the latest migration only.
+    for (const id of [...ALL].reverse())
+      expect(await migrateDown({ ownerUrl: OWNER_URL, log: quiet })).toBe(id);
     const left = await query<{ n: number }>(
       "SELECT count(*)::int AS n FROM pg_tables WHERE schemaname = 'public' AND tablename <> 'schema_migrations'",
     );
     expect(left[0]!.n).toBe(0);
-    expect(await migrateUp({ ownerUrl: OWNER_URL, log: quiet })).toEqual(["0001_platform"]);
+    expect(await migrateUp({ ownerUrl: OWNER_URL, log: quiet })).toEqual(ALL);
   });
 
   it("refuses to run when an applied migration was edited", async () => {

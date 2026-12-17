@@ -46,6 +46,21 @@ beforeAll(async () => {
       brand_id: null,
     }),
   ).file.id;
+  ids.contact = data(
+    await b.client.post("/contacts", { email: "only.b@example.test", first_name: "Bee" }),
+  ).id;
+  ids.tag = data(await b.client.post("/tags", { name: "B tag" })).id;
+  ids.list = data(await b.client.post("/lists", { name: "B list", brand_id: null })).id;
+  ids.customField = data(
+    await b.client.post("/custom-fields", { key: "b_field", label: "B field", data_type: "text" }),
+  ).id;
+  ids.view = data(await b.client.post("/contact-views", { name: "B view", filters: {} })).id;
+  ids.topic = data(
+    await b.client.post("/subscription-topics", { brand_id: b.defaultBrandId, name: "B news" }),
+  ).id;
+  ids.suppression = data(
+    await b.client.post("/suppressions", { channel: "email", identifier: "blocked.b@example.test" }),
+  ).id;
 });
 afterAll(() => env.close());
 
@@ -85,6 +100,17 @@ describe("every route", () => {
       "/api/v1/api-keys/": ids.apiKey!,
       "/api/v1/files/": ids.file!,
       "/api/v1/me/sessions/": "00000000-0000-7000-8000-000000000000",
+      "/api/v1/contacts/": ids.contact!,
+      "/api/v1/tags/": ids.tag!,
+      "/api/v1/lists/": ids.list!,
+      "/api/v1/custom-fields/": ids.customField!,
+      "/api/v1/contact-views/": ids.view!,
+      "/api/v1/subscription-topics/": ids.topic!,
+      "/api/v1/suppressions/": ids.suppression!,
+    };
+    // Bodies that pass validation, so the answer shows what the route does with a foreign id.
+    const bodies: Record<string, unknown> = {
+      "POST /api/v1/contacts/:id/consent": { channel: "email", status: "opted_out" },
     };
     const idRoutes = env.routes.filter((r) => r.url.includes(":id"));
     expect(idRoutes.length).toBeGreaterThan(15);
@@ -93,7 +119,8 @@ describe("every route", () => {
       expect(prefix, `no fixture for ${r.url}`).toBeDefined();
       const url = r.url.replace("/api/v1", "").replace(":id", byPrefix[prefix!]!);
       const body =
-        r.method === "PATCH"
+        bodies[`${r.method} ${r.url}`] ??
+        (r.method === "PATCH"
           ? url.startsWith("/roles")
             ? { name: "x" }
             : url.startsWith("/brands")
@@ -101,7 +128,7 @@ describe("every route", () => {
               : {}
           : r.method === "GET" || r.method === "DELETE"
             ? undefined
-            : {};
+            : {});
       const res = await a.client.req(r.method, url, body);
       expect.soft(res.statusCode, `${r.method} ${r.url}: ${res.body}`).toBe(404);
     }
@@ -116,6 +143,13 @@ describe("every route", () => {
       "/api-keys",
       "/files",
       "/audit-logs",
+      "/contacts",
+      "/tags",
+      "/lists",
+      "/custom-fields",
+      "/contact-views",
+      "/subscription-topics",
+      "/suppressions",
     ]) {
       const body = JSON.stringify(data(await a.client.get(path)));
       for (const id of Object.values(ids)) expect.soft(body.includes(id), `${path} leaks ${id}`).toBe(false);
@@ -186,6 +220,12 @@ describe("database row-level security", () => {
         "audit_logs",
         "files",
         "api_keys",
+        "contacts",
+        "contact_identifiers",
+        "consent_records",
+        "suppressions",
+        "lists",
+        "tags",
       ])
         expect((await c.query(`SELECT count(*)::int AS n FROM ${t}`)).rows[0].n, t).toBe(0);
     });

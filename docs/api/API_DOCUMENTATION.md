@@ -70,24 +70,31 @@ Health (outside `/api/v1`, public): `GET /health/live`, `GET /health/ready` (che
 
 Planned for later phases: `/teams` (approvals), `/entitlements` admin, organization deletion (PLT-10).
 
-### Audience
-| Method | Path | Notes |
-|---|---|---|
-| GET/POST | `/contacts` | List with search/filter; create (upsert by identifier with `?upsert=true`) [contacts.read/write] |
-| GET/PATCH/DELETE | `/contacts/{id}` | DELETE = erase (DSR) [contacts.delete] |
-| POST | `/contacts/bulk` | ≤ 1,000 upserts, idempotent |
-| POST | `/contacts/{id}/merge` | body: `merge_ids[]` |
-| GET | `/contacts/{id}/timeline`, `/contacts/{id}/consents`, `/contacts/{id}/journeys`, `/contacts/{id}/messages` | |
-| POST | `/contacts/{id}/consents` | Record consent/withdrawal with basis and evidence |
-| POST | `/contacts/{id}/export` | DSR access export (job) |
-| GET/POST/PATCH | `/custom-fields`, `/tags`, `/lists`, `/lists/{id}/members` | |
-| POST | `/imports` → `/imports/{id}/mapping` → `/imports/{id}/start`; GET `/imports/{id}`, `/imports/{id}/errors` | Upload via presigned URL from `/files/uploads` |
-| GET/POST/PATCH | `/segments`, `/segments/{id}` | |
-| POST | `/segments/estimate` | Rule JSON → count + sample (no save) |
-| GET | `/segments/{id}/members` | |
-| GET/POST | `/suppressions`, `DELETE /suppressions/{id}` | [compliance.manage] |
-| GET/POST/PATCH | `/subscription-topics` | |
-| POST | `/exports` | Contacts/segment export job [contacts.export] |
+### Audience and consent — slice 2a implemented in Phase 2
+
+Contacts are organization-wide (shared by every brand). Lists and subscription topics belong to a brand (lists may be shared); those of brands the caller cannot access answer `404`. Lists use cursor pagination where noted; `GET /contacts` also returns `meta.total` (capped at 10,000, `meta.total_capped`).
+
+| Method | Path | Permission | Notes |
+|---|---|---|---|
+| GET | `/contacts` | contacts.read | `?q` (name, email, company, phone, exact external id), `lifecycle_stage`, `source`, `tag_id`, `list_id`, `created_from`, `created_to`; each item has `marketing.{email,sms,whatsapp}` |
+| POST | `/contacts` | contacts.write | Needs email, phone (E.164) or external id; `409 duplicate` names the field |
+| POST | `/contacts/upsert` | contacts.write | Matches email, then phone, then external id; changes only given fields; `meta.created` |
+| POST | `/contacts/bulk` | contacts.write (+ lists.write) | ≤ 1,000 contacts: add/remove tags and lists |
+| GET/PATCH/DELETE | `/contacts/{id}` | contacts.read / write / delete | PATCH takes optional `version` (409 when stale); DELETE erases the contact (consent proof and suppressions stay, hashed) |
+| POST | `/contacts/{id}/tags` | contacts.write (+ tags.write for `add_names`) | `add`, `add_names`, `remove` |
+| POST | `/contacts/{id}/lists` | contacts.write + lists.write | `add`, `remove` |
+| GET | `/contacts/{id}/consent` | contacts.read | Current state per channel and topic plus the ledger (newest first) |
+| POST | `/contacts/{id}/consent` | opt-in: compliance.manage; opt-out: contacts.write | `channel`, `topic_id?`, `status`, `basis` (required for opt-in), `note` (kept as proof) |
+| GET/POST | `/tags`; PATCH/DELETE `/tags/{id}` | contacts.read / tags.write | Deleting a tag removes it from every contact |
+| GET/POST | `/lists`; GET/PATCH `/lists/{id}`; POST `/lists/{id}/archive`, `/restore` | segments.read / lists.write | `brand_id: null` = shared (needs all-brand access) |
+| GET/POST | `/lists/{id}/members` | contacts.read / lists.write | POST `{ add, remove }` (≤ 1,000 each) |
+| GET/POST | `/custom-fields`; PATCH `/custom-fields/{id}`; POST `/archive`, `/restore` | contacts.read / contact_fields.manage (all brands) | Types: text, number, date, datetime, boolean, url, single_select, multi_select; type and key never change |
+| GET/POST | `/contact-views`; PATCH/DELETE `/contact-views/{id}` | contacts.read | Saved filters; private unless `shared`; only the owner changes them |
+| GET/POST | `/subscription-topics`; GET/PATCH `/subscription-topics/{id}`; POST `/archive`, `/restore` | contacts.read / compliance.manage | One brand and one channel each; `default_for_new` topics are subscribed on channel opt-in |
+| GET/POST | `/suppressions`; DELETE `/suppressions/{id}` | contacts.read / compliance.manage | Manual reasons: manual, legal, imported (bounces and complaints come from providers in Phase 3); shows a masked hint only |
+| POST | `/suppressions/check` | contacts.read | `{ channel, identifier }` in the body so addresses stay out of URLs and logs |
+
+Planned in later Phase 2 slices: `/imports` (2b), merge and exports including DSR access exports (2b), `/segments` with estimate and members (2c), timeline (2d).
 
 ### Tracking (public/integration)
 | Method | Path | Auth |

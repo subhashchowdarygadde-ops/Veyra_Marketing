@@ -4,6 +4,20 @@ All notable changes to VEYRA Marketing. Format: [Keep a Changelog](https://keepa
 
 ## [Unreleased]
 
+### Added (Phase 2, slice 2a: audience and consent)
+- Migration `0002_audience`: contacts, contact identifiers (unique per organization), custom field definitions, tags, lists (brand or shared), saved contact views, subscription topics (per brand), an append-only consent ledger, current subscription state and hashed suppressions, all with forced row-level security.
+- API: contacts with search, filters, totals, upsert by identifier, optimistic locking, bulk tag and list changes and erasure; custom fields with eight types; tags; lists and members; saved views; consent history and recording; subscription topics; suppressions with expiry and an address check.
+- Events: `contact.created`, `contact.updated`, `contact.lifecycle_stage_changed`, `contact.deleted`, `list.member_added`, `list.member_removed`, `contact.consent_changed`, `contact.unsubscribed`, `contact.suppressed`.
+- Web: Audience module (contacts, contact detail with consent and history, lists, tags, suppressions) and settings for contact fields and subscription topics.
+- New permission `contact_fields.manage`; audience and compliance permissions are now available to roles.
+
+### Changed
+- System roles take their permissions from the code at request time, so new permissions reach existing organizations.
+- Country, locale, currency and time-zone checks moved to one shared helper.
+
+### Fixed
+- The web app's delete helper now reports success, so screens refresh or navigate after a delete.
+
 ### Added (Phase 1: platform foundation)
 - pnpm monorepo: `apps/api` (Fastify, modular monolith), `apps/worker` (Graphile Worker), `apps/web` (Next.js), `packages/contracts` (event catalogue), `database` (migrations).
 - Migration `0001_platform`: global identity tables, organizations, brands with composite brand keys, roles, members and brand access, invitations, append-only audit log, API keys, entitlements, usage counters, files, outbox, idempotency keys; forced row-level security on every tenant table; narrow `SECURITY DEFINER` lookups.

@@ -1,6 +1,7 @@
 import type { FastifyInstance } from "fastify";
 import type { ZodTypeProvider } from "fastify-type-provider-zod";
 import { z } from "zod";
+import { isTimeZone } from "../../../shared/geo.js";
 import { AppError } from "../../../shared/errors.js";
 import {
   clearSessionCookies,
@@ -152,15 +153,6 @@ export function identityRoutes(
     await identity.disableMfa(requireUser(req).userId, req.body.password);
     return ok(req, { mfa_enabled: false });
   });
-}
-
-export function isTimeZone(tz: string): boolean {
-  try {
-    new Intl.DateTimeFormat("en", { timeZone: tz });
-    return true;
-  } catch {
-    return false;
-  }
 }
 
 declare module "fastify" {

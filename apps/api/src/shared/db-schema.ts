@@ -255,6 +255,194 @@ export interface IdempotencyKeysTable {
   created_at: Generated<Date>;
 }
 
+// ===================================================================== audience (0002)
+export type LifecycleStage =
+  | "subscriber"
+  | "lead"
+  | "marketing_qualified"
+  | "sales_qualified"
+  | "opportunity"
+  | "customer"
+  | "evangelist"
+  | "other";
+export type ContactSource = "manual" | "import" | "api" | "form" | "integration";
+export type MembershipSource = "manual" | "import" | "api" | "form" | "journey";
+export type Channel = "email" | "sms" | "whatsapp";
+export type ConsentStatus = "opted_in" | "opted_out";
+export type ConsentBasis = "consent" | "legitimate_interest" | "contract" | "legal_obligation";
+export type ConsentSource =
+  | "manual"
+  | "import"
+  | "api"
+  | "form"
+  | "preference_centre"
+  | "unsubscribe_link"
+  | "provider_complaint"
+  | "double_opt_in";
+export type SuppressionReason =
+  "hard_bounce" | "complaint" | "unsubscribe_all" | "manual" | "legal" | "imported";
+
+export interface ContactsTable {
+  id: string;
+  organization_id: string;
+  first_name: string | null;
+  last_name: string | null;
+  company_name: string | null;
+  job_title: string | null;
+  primary_email: string | null;
+  primary_phone: string | null;
+  external_id: string | null;
+  country: string | null;
+  region: string | null;
+  city: string | null;
+  locale: string | null;
+  time_zone: string | null;
+  audience_type: "b2b" | "b2c" | null;
+  lifecycle_stage: Generated<LifecycleStage>;
+  source: Generated<ContactSource>;
+  source_ref: string | null;
+  acquired_at: Generated<Date>;
+  attributes: ColumnType<Record<string, unknown>, string | undefined, string>;
+  last_activity_at: NullableTimestamp;
+  version: Generated<number>;
+  created_by: string | null;
+  created_at: Generated<Date>;
+  updated_at: Generated<Date>;
+}
+
+export interface ContactIdentifiersTable {
+  id: string;
+  organization_id: string;
+  contact_id: string;
+  type: "email" | "phone" | "external_id";
+  value_normalised: string;
+  is_primary: Generated<boolean>;
+  verified_at: NullableTimestamp;
+  created_at: Generated<Date>;
+}
+
+export type CustomFieldType =
+  "text" | "number" | "date" | "datetime" | "boolean" | "url" | "single_select" | "multi_select";
+
+export interface CustomFieldDefinitionsTable {
+  id: string;
+  organization_id: string;
+  key: string;
+  label: string;
+  description: string | null;
+  data_type: CustomFieldType;
+  options: ColumnType<{ value: string; label: string }[], string | undefined, string>;
+  segmentable: Generated<boolean>;
+  archived_at: NullableTimestamp;
+  created_at: Generated<Date>;
+  updated_at: Generated<Date>;
+}
+
+export interface TagsTable {
+  id: string;
+  organization_id: string;
+  name: string;
+  color: string | null;
+  created_at: Generated<Date>;
+}
+
+export interface ContactTagsTable {
+  organization_id: string;
+  contact_id: string;
+  tag_id: string;
+  source: Generated<MembershipSource>;
+  added_at: Generated<Date>;
+}
+
+export interface ListsTable {
+  id: string;
+  organization_id: string;
+  brand_id: string | null;
+  name: string;
+  description: string | null;
+  archived_at: NullableTimestamp;
+  created_by: string | null;
+  created_at: Generated<Date>;
+  updated_at: Generated<Date>;
+}
+
+export interface ListMembershipsTable {
+  organization_id: string;
+  list_id: string;
+  contact_id: string;
+  source: Generated<MembershipSource>;
+  added_at: Generated<Date>;
+}
+
+export interface ContactViewsTable {
+  id: string;
+  organization_id: string;
+  owner_member_id: string;
+  name: string;
+  filters: Json<Record<string, unknown>>;
+  shared: Generated<boolean>;
+  created_at: Generated<Date>;
+  updated_at: Generated<Date>;
+}
+
+// ===================================================================== consent (0002)
+export interface SubscriptionTopicsTable {
+  id: string;
+  organization_id: string;
+  brand_id: string;
+  channel: Generated<Channel>;
+  name: string;
+  description: string | null;
+  default_for_new: Generated<boolean>;
+  archived_at: NullableTimestamp;
+  created_at: Generated<Date>;
+  updated_at: Generated<Date>;
+}
+
+export interface ConsentRecordsTable {
+  id: string;
+  organization_id: string;
+  contact_id: string | null;
+  channel: Channel;
+  topic_id: string | null;
+  status: ConsentStatus;
+  basis: ConsentBasis | null;
+  source: ConsentSource;
+  source_ref: string | null;
+  evidence: Json<Record<string, unknown>>;
+  identifier_hash: Buffer | null;
+  actor_type: "user" | "api_key" | "system" | "contact";
+  actor_id: string | null;
+  occurred_at: Timestamp;
+}
+
+export interface ContactSubscriptionsTable {
+  id: string;
+  organization_id: string;
+  contact_id: string;
+  channel: Channel;
+  topic_id: string | null;
+  status: ConsentStatus;
+  basis: ConsentBasis | null;
+  record_id: string;
+  updated_at: Timestamp;
+}
+
+export interface SuppressionsTable {
+  id: string;
+  organization_id: string;
+  channel: Channel;
+  identifier_hash: Buffer;
+  identifier_hint: string | null;
+  contact_id: string | null;
+  reason: SuppressionReason;
+  note: string | null;
+  source_ref: string | null;
+  expires_at: NullableTimestamp;
+  created_by: string | null;
+  created_at: Generated<Date>;
+}
+
 export interface Database {
   users: UsersTable;
   user_tokens: UserTokensTable;
@@ -277,4 +465,16 @@ export interface Database {
   outbox_events: OutboxEventsTable;
   outbox_consumptions: OutboxConsumptionsTable;
   idempotency_keys: IdempotencyKeysTable;
+  contacts: ContactsTable;
+  contact_identifiers: ContactIdentifiersTable;
+  custom_field_definitions: CustomFieldDefinitionsTable;
+  tags: TagsTable;
+  contact_tags: ContactTagsTable;
+  lists: ListsTable;
+  list_memberships: ListMembershipsTable;
+  contact_views: ContactViewsTable;
+  subscription_topics: SubscriptionTopicsTable;
+  consent_records: ConsentRecordsTable;
+  contact_subscriptions: ContactSubscriptionsTable;
+  suppressions: SuppressionsTable;
 }

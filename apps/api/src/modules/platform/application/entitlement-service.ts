@@ -10,10 +10,17 @@ import { PLANS, periodStart, planLimits, type LimitKey, type PlanLimitsMap } fro
  * app.ts), so the organization module never imports this module.
  */
 export class EntitlementService {
+  /** Usage measured by other modules (for example marketable contacts, by consent), wired in app.ts. */
+  private readonly gauges = new Map<string, (tx: Tx, orgId: string) => Promise<number>>();
+
   constructor(
     private readonly db: Db,
     private readonly clock: Clock,
   ) {}
+
+  registerGauge(name: LimitKey, measure: (tx: Tx, orgId: string) => Promise<number>): void {
+    this.gauges.set(name, measure);
+  }
 
   async initialize(tx: Tx, orgId: string, planCode: string): Promise<void> {
     await tx
@@ -98,6 +105,11 @@ export class EntitlementService {
           api_keys: await count("api_keys"),
           storage_bytes: Number(storage.bytes),
           ...Object.fromEntries(meters.map((m) => [m.meter, Number(m.value)])),
+          ...Object.fromEntries(
+            await Promise.all(
+              [...this.gauges].map(async ([name, measure]) => [name, await measure(tx, ctx.orgId)]),
+            ),
+          ),
         },
       };
     });
