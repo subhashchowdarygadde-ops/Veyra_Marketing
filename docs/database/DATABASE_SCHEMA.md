@@ -16,6 +16,8 @@ PostgreSQL 16 is the system of record ([ADR-0002](../decisions/ADR-0002-technolo
 | JSONB | Only for documents (content, journey definitions, segment rules) and custom attribute values; always schema-validated in the app |
 | Naming | snake_case plural tables, `<table>_<cols>_idx`, `<table>_<cols>_key` |
 | Partitioning | Monthly range on `occurred_at`/`created_at` for high-volume tables, marked **(P)** |
+| Brand scope | Brand-scoped tables have `brand_id uuid not null` (FK `brands`, composite FK with `organization_id` so a brand can never point to another org), indexed `(organization_id, brand_id, …)`. Lists, segments and assets have nullable `brand_id` (null = shared) |
+| Region | `organizations.data_region` (default `ap-south-1`); no region-specific columns or values elsewhere |
 
 ## 2. Entity-relationship overview
 
@@ -75,12 +77,12 @@ Columns shown are the essential ones; every tenant table also has `organization_
 | `user_credentials` (global) | user_id, password_hash (argon2id), password_changed_at | |
 | `mfa_factors` (global) | user_id, type (totp), secret_encrypted, recovery_codes_hash[] | Encrypted with KMS data key |
 | `sessions` (global) | id (hash of token), user_id, organization_id (active), ip_hash, user_agent, created_at, last_seen_at, expires_at, revoked_at | |
-| `organizations` | id, slug, legal_name, display_name, country (ISO 3166-1), default_locale (BCP 47), time_zone (IANA), currency (ISO 4217), postal_address jsonb, data_region, status, plan_code | `org_id` same as Hub's when Hub exists |
+| `organizations` | id, slug, legal_name, display_name, country (ISO 3166-1), default_locale (BCP 47), time_zone (IANA), currency (ISO 4217), postal_address jsonb, data_region (default `ap-south-1`), status, plan_code | `org_id` same as Hub's when Hub exists; `data_region` pins the org to a hosting cell |
 | `memberships` | user_id, status, invited_by | unique (org, user) |
 | `roles`, `role_permissions` | role: name, is_system; permission: code, scope (all, own, team) | Permission catalogue in code |
 | `invitations` | email, role_ids, token_hash, expires_at, accepted_at | |
 | `teams`, `team_members` | | For "own team" scopes and approvals |
-| `brands` | name, brand_kit_id, default_sender_identity_id, footer_address jsonb | Multi-brand without workspaces |
+| `brands` | name, slug, is_default, brand_kit_id, default_sender_identity_id, footer_address jsonb, legal_footer_text, tracking_domain_id, archived_at | Multi-brand without workspaces ([ADR-0012](../decisions/ADR-0012-brands-now-workspaces-later.md)); exactly one `is_default` per org (partial unique index); created with the org |
 | `audit_logs` | actor_type, actor_id, action, subject_type, subject_id, changes jsonb (redacted), ip_hash, request_id, occurred_at | Append-only (no UPDATE/DELETE grant); retention 2 years default |
 | `api_keys` | name, prefix, key_hash, scopes[], last_used_at, revoked_at | |
 | `entitlements`, `usage_counters` | plan limits; (meter, period_start, value) | |
@@ -163,6 +165,16 @@ Columns shown are the essential ones; every tenant table also has `organization_
 Shared database, shared schema, `organization_id` + forced RLS ([ADR-0003](../decisions/ADR-0003-tenant-isolation.md)). Global tables (no RLS) are limited to: `users`, `user_credentials`, `mfa_factors`, `sessions`, `metric_definitions`, global `playbooks`, `provider_message_index` (holds only provider id → org id + message id). Access to global tables goes through `SECURITY DEFINER` functions with narrow purposes, as in VEYRA Sales.
 
 Very large tenants can later move to a dedicated database in the same cell (same schema) via org-level routing; no design element blocks this.
+
+### Brands and the path to workspaces (D-03, accepted)
+
+| Table | `brand_id` |
+|---|---|
+| campaigns, journeys, content_documents, saved_blocks, forms, landing_pages, sender_identities, sending_domains, subscription_topics, social_accounts, brand_kits | **not null** (defaults to the org's default brand) |
+| lists, segments, assets, asset_folders | nullable (null = shared across brands) |
+| contacts, consent_records, contact_subscriptions, suppressions, contact_events, messages | none (audience is organization-wide); messages record `brand_id` for reporting only |
+
+If workspace separation is required later: add `workspaces` (or promote brands), backfill one default workspace per org, add `workspace_id` to the brand-scoped tables above (or map brand → workspace), extend the central repository scope helper and the reserved permission scope, and add an extra RLS predicate only if hard isolation is required. Organization-level RLS and ids stay unchanged, so no existing foreign key or URL breaks.
 
 ## 5. Indexing approach
 

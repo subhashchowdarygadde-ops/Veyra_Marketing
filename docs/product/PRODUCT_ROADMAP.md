@@ -1,5 +1,7 @@
 # Development Roadmap
 
+**Status (17 Dec 2026):** Phase 0 merged; D-01 (Mumbai), D-02 (Sales stack) and D-03 (Brands, no workspaces) accepted. **Phase 1 is ready to start.**
+
 Each phase ends with a working, tested, documented vertical slice and a handover (features, files, DB changes, API changes, tests and results, known issues, next milestone) [§43]. Estimates are calendar weeks for one engineer working with Claude Code; they are planning figures with ±30% uncertainty.
 
 ```mermaid
@@ -21,15 +23,15 @@ gantt
 ```
 
 ## Phase 1 — Platform foundation (3–4 weeks)
-Monorepo, CI, lint boundaries; Docker Compose dev stack; database foundation (migrations, RLS helpers, partition tooling); identity (sign-up, verification, login, MFA, sessions, CSRF); organizations, members, invitations, roles + custom roles; audit log; worker app with Graphile Worker, cron, dead-letter view; files (S3/MinIO, presigned); outbox + relay skeleton; API conventions (errors, pagination, idempotency, OpenAPI generation); entitlements + usage meters; app shell, navigation with Planned badges, design-system v1 in Storybook; i18n framework; observability baseline.
-**Exit:** a user signs up, creates an org, invites a colleague with a role, sees an audited, tenant-isolated empty app; isolation test suite runs over the route table.
+Monorepo, CI, lint boundaries; Docker Compose dev stack; database foundation (migrations, RLS helpers, partition tooling); identity (sign-up, verification, login, MFA, sessions, CSRF); organizations, members, invitations, roles + custom roles; audit log; worker app with Graphile Worker, cron, dead-letter view; files (S3/MinIO, presigned); outbox + relay skeleton; API conventions (errors, pagination, idempotency, OpenAPI generation); entitlements + usage meters; **brands** (default brand per org, brand CRUD, brand switcher hidden for single-brand orgs); **cell/region configuration** (`CELL_ID`, `data_region`, region-literal lint) with `ap-south-1` defaults; app shell, navigation with Planned badges, design-system v1 in Storybook; i18n framework; observability baseline.
+**Exit:** a user signs up, creates an org (with its default brand, pinned to `ap-south-1`), invites a colleague with a role, sees an audited, tenant-isolated empty app; isolation test suite runs over the route table; CI proves no hard-coded regions and no imports from VEYRA Sales code.
 
 ## Phase 2 — Audience foundation + basic forms (5–6 weeks)
 Contacts + identifiers, custom fields, tags, lists, CSV import (async, mapping, validation, attestation), dedupe + merge (exact), search + saved views, segments (builder, compiler, estimate, materialisation, entered/exited), consent ledger + topics + preference centre + suppression, tracking API (`/track`, `/identify`), contact timeline, export + DSR, **forms** (builder, hosted + embed, consent, double opt-in, spam protection, submissions).
 **Exit:** J3 and J5 pass end-to-end with 1M-contact load test for import and segment refresh.
 
 ## Phase 3 — Email campaigns (5–6 weeks)
-Content model + block email editor + templates + saved blocks; Liquid personalization; sending domains + sender identities; messaging pipeline + eligibility + frequency caps + quiet hours; SES adapter + capture adapter + `SENDING_MODE` switch; tracking domain, click/open tracking, RFC 8058 unsubscribe; provider webhooks → events → suppression; campaigns (checklist, readiness, approvals, schedule incl. contact-local time, pause/cancel); campaign report + rollups; outbound webhooks; Home v1 (attention, KPIs, upcoming); reputation protection.
+Content model + block email editor + templates + saved blocks (brand-scoped, using the brand kit basics: logo, colours, footer); Liquid personalization; sending domains + sender identities; messaging pipeline + eligibility + frequency caps + quiet hours; SES adapter + capture adapter + `SENDING_MODE` switch; tracking domain, click/open tracking, RFC 8058 unsubscribe; provider webhooks → events → suppression; campaigns (checklist, readiness, approvals, schedule incl. contact-local time, pause/cancel); campaign report + rollups; outbound webhooks; Home v1 (attention, KPIs, upcoming); reputation protection.
 **Exit:** J1 and J2 pass against the capture provider; one internal test send through SES to an allow-listed address **only after your explicit approval**.
 
 ## Phase 4 — Journeys (5–6 weeks)
@@ -37,13 +39,13 @@ Canvas builder, definition validator, versions, triggers index, run engine, wait
 **Exit:** J4 passes (the brief's e-book journey) including version-change and failure scenarios.
 
 ## MVP launch hardening slice (2 weeks)
-Staging on AWS (after cost approval), backups + restore drill, alarms, runbooks for sending incidents, pen-test of auth and tenant isolation, legal pages (ToS, AUP, DPA — legal input required), production readiness review.
+Staging on AWS Mumbai `ap-south-1` (after cost approval), backups + restore drill, alarms, runbooks for sending incidents, pen-test of auth and tenant isolation, legal pages (ToS, AUP, DPA — legal input required), production readiness review.
 
 ## Phase 5 — Landing pages and web tracking (4 weeks)
 Page builder on the shared content model, templates, SEO, versions/publishing, VEYRA subdomain, custom domains + managed TLS, browser tracking snippet with consent mode, page analytics, multi-step/conditional forms.
 
 ## Phase 6 — Content Studio and Social (4–5 weeks)
-Asset library, folders, image optimisation, usage references, brand kits; social accounts (official OAuth), calendar, drafts, approvals, per-network validation; publishing on LinkedIn and Facebook/Instagram first (after app review), others by demand; AI assist v1 (subject lines, rewrite, translate) behind flags and metering; SMS adapter (one provider) and WhatsApp via an authorised BSP.
+Asset library, folders, image optimisation, usage references, full brand kits (fonts, social branding, signatures, per-brand templates); social accounts (official OAuth), calendar, drafts, approvals, per-network validation; publishing on LinkedIn and Facebook/Instagram first (after app review), others by demand; AI assist v1 (subject lines, rewrite, translate) behind flags and metering; SMS adapter (one provider) and WhatsApp via an authorised BSP.
 
 ## Phase 7 — Marketing intelligence (6+ weeks)
 A/B tests, attribution reports (first/last/linear), conversions, revenue with VEYRA Sales connector (lead hand-off, conversion events), marketing health score with explained inputs, AI assistant over org data (read-only answers, then drafts with confirmation), campaign brief → plan, lead scoring, accounts.
@@ -63,6 +65,13 @@ Load tests at launch scale targets, chaos/resilience tests, DR drill, full runbo
 | Content model (P3) | landing pages (P5), social (P6) |
 | Attribution touchpoints stored (P3) | attribution reports (P7) |
 | VEYRA Sales outbound events + lead endpoint (Sales repo) | Sales integration (P7) |
+
+## Deferred by decision (revisit only on real demand)
+
+| Item | Trigger to revisit |
+|---|---|
+| Workspaces (D-03) | Customers need separate users/permissions or separate audiences per brand that brands + a separate organization cannot cover |
+| EU (or other) hosting cell (D-01) | First customer contract requiring data residency, or measurable latency issues outside Asia |
 
 ## Risks
 

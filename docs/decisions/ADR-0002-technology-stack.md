@@ -1,6 +1,8 @@
 # ADR-0002: Technology stack
 
-Status: **Proposed** (17 Dec 2026). Needs product-owner confirmation ([Open] D-02).
+Status: **Accepted** (17 Dec 2026, product owner: D-02).
+
+> **Product-owner direction:** use the same TypeScript stack as VEYRA Sales wherever practical; reuse its proven architectural patterns and development conventions; keep VEYRA Marketing independently deployable with no direct dependency on VEYRA Sales code.
 
 **Context.** The brief asks to inspect existing VEYRA code and not to copy it blindly [§20]. VEYRA Desk is not available. VEYRA Sales (inspected read-only at `4453e64`) uses TypeScript, pnpm workspaces, Next.js 16, Fastify 5 + Zod, node-postgres with hand-written SQL, PostgreSQL 16 with forced RLS, Vitest, Playwright, GitHub Actions, AWS ECS Fargate + RDS (design). Its ADR-0002 already anticipates a typed query builder "later".
 
@@ -37,3 +39,20 @@ Status: **Proposed** (17 Dec 2026). Needs product-owner confirmation ([Open] D-0
 **Trade-offs.** Graphile Worker on the primary database adds load to it; thresholds for moving to SQS are recorded in ARCHITECTURE §6. Kysely is a new dependency relative to Sales.
 
 **Consequences.** Revisit when Desk is inspected; differences go into the integration guidelines, not a rewrite.
+
+## Reuse from VEYRA Sales without a code dependency
+
+Patterns are re-implemented in this repository (copied and adapted, with attribution in the module README), never imported from Sales packages or linked as a submodule. Nothing in the build, runtime or tests requires the Sales repository.
+
+| Sales pattern (inspected at `4453e64`) | Reused in Marketing as |
+|---|---|
+| pnpm workspaces, Node 22, TypeScript strict, ESLint + Prettier, Vitest, Playwright, GitHub Actions with a Postgres service | Same tooling and versions at Phase 1 start |
+| `withTenant` / `withoutTenant` transactions with `SET LOCAL app.org_id`; `app_current_org()`; forced RLS policy loop in migrations | Same functions and migration pattern (Kysely wraps the transaction client) |
+| Plain SQL migrations `NNNN_name.up/down.sql` with a small migrator; backup drill role | Same layout under `database/` |
+| Fastify + Zod type provider, OpenAPI generation, error envelope and codes, cursor pagination, idempotency keys | Same API conventions (API_DOCUMENTATION.md) |
+| Transactional outbox, checked event catalogue, `outbox_consumptions` | Same envelope and mechanism (ADR-0004) |
+| Argon2id local auth, cookie sessions, CSRF, rate limits; permission catalogue with scopes; default + custom roles | Same approach in `identity` and `organization` |
+| Design tokens and v1 components | Same tokens with the Marketing accent (DESIGN_SYSTEM.md) |
+| Docker images: one image for api/worker, separate migrate target, non-root user | Same, with a dedicated `worker` command |
+
+Where Marketing differs (Kysely, Graphile Worker, a separate worker process, partitioned event tables) it is because Sales has no equivalent workload; each difference is listed in the table above under "Decision". These are additions on the same stack, not a different stack.

@@ -2,6 +2,8 @@
 
 Status: **design for approval only.** No AWS resources are provisioned, no paid services are created, and no production credentials are used [§41]. All prices are on-demand USD estimates from public price lists and third-party price trackers (Dec 2026) and must be confirmed in the AWS Pricing Calculator before approval. Taxes not included.
 
+**Region (accepted, D-01): AWS Mumbai `ap-south-1`** for staging and initial production, with a region-independent design so EU and other cells can be added later.
+
 ## 1. Target topology (per region cell) — [ADR-0011](../decisions/ADR-0011-hosting.md)
 
 ```mermaid

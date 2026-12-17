@@ -38,9 +38,10 @@ Gmail/Yahoo bulk-sender rules (SPF+DKIM aligned, DMARC, RFC 8058 one-click unsub
 - Every send path (campaigns, journeys, tests to non-members, API sends) calls the same eligibility function.
 - Preference centre: per topic and channel; localized; tokenised links valid without login; changes recorded with evidence.
 
-## 4. Data residency [Open] D-01
+## 4. Data residency (D-01 accepted: initial cell AWS Mumbai `ap-south-1`)
 
-- Launch: one region; every resource region-parameterised.
+- Launch: one cell in **AWS Mumbai (`ap-south-1`)**, chosen for cost efficiency; every resource region-parameterised (rules in [ADR-0011](../decisions/ADR-0011-hosting.md)).
+- Customers are told where their data is hosted (Settings → Organization shows the data region), and the sub-processor list names the region.
 - Model: **regional cells** (complete stack per region); each org pinned to a cell at sign-up (`organizations.data_region`); no cross-region replication of customer data except encrypted backups within the same jurisdiction.
 - Global services kept minimal: sign-up router (directs to cell), status page, marketing site. Hub's identity layer will need the same treatment (ecosystem topic).
 - Candidate cells: ap-south-1 (India/APAC), eu-central-1 (EU), us-east-1 (Americas), me-central-1 (UAE, later).
