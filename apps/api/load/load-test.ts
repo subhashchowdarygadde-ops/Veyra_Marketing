@@ -303,7 +303,7 @@ async function main() {
   ];
   let firstSegment = "";
   for (const [name, rules] of SEGMENTS) {
-    const [est, estMs] = await timed(() => c.post("/segments/estimate", { rules, brand_id: null }));
+    const [, estMs] = await timed(() => c.post("/segments/estimate", { rules, brand_id: null }));
     const seg = await c.post("/segments", { name, brand_id: null, rules });
     firstSegment ||= seg.id;
     const [, refreshMs] = await timed(() => services.segments.refresh(org.id, seg.id, "manual"));
