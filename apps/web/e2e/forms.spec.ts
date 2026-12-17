@@ -26,7 +26,7 @@ test("build, publish and use a sign-up form, then manage preferences", async ({ 
   await builder.getByLabel("Save to contact field").selectOption("first_name");
   await builder.getByLabel("Field type").selectOption("consent");
   await builder.getByRole("button", { name: "Add field" }).click();
-  await builder.getByLabel("Sites that may embed this form").fill("http://127.0.0.1:3101");
+  await builder.getByLabel("Sites that may embed this form").fill("http://localhost:3101");
   await builder.getByRole("button", { name: "Save changes" }).click();
   await expect(builder.getByRole("status")).toContainText("Saved");
 
@@ -37,8 +37,8 @@ test("build, publish and use a sign-up form, then manage preferences", async ({ 
   const snippet = await page.getByLabel("Embed code").inputValue();
   expect(snippet).toContain("data-veyra-form=");
 
-  // Embedded on the customer's own site (another origin, served here on 127.0.0.1:3101), and
-  // refused on a site that is not listed (127.0.0.1:3102).
+  // Embedded on the customer's own site (another origin, served here on localhost:3101), and
+  // refused on a site that is not listed (localhost:3102).
   for (const [port, works] of [
     [3101, true],
     [3102, false],
@@ -47,10 +47,13 @@ test("build, publish and use a sign-up form, then manage preferences", async ({ 
       res.setHeader("content-type", "text/html");
       res.end(`<!doctype html><title>Shop</title><main>${snippet}</main>`);
     });
-    await new Promise<void>((resolve) => site.listen(port, "127.0.0.1", resolve));
+    // All interfaces, so "localhost" works whether it resolves to IPv4 or IPv6.
+    await new Promise<void>((resolve) => site.listen(port, resolve));
     const ctx = await browser.newContext();
     const shop = await ctx.newPage();
-    await shop.goto(`http://127.0.0.1:${(site.address() as AddressInfo).port}/`);
+    // Browser messages (such as a refused CORS request) show in the test output if this step fails.
+    shop.on("console", (m) => console.log(`[shop ${port}] ${m.text()}`));
+    await shop.goto(`http://localhost:${(site.address() as AddressInfo).port}/`);
     if (works) {
       await shop.getByLabel("Email *").fill("embed@chennai.test");
       await shop.waitForTimeout(1600);
