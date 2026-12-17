@@ -44,6 +44,12 @@ const EnvSchema = z.object({
     .int()
     .positive()
     .default(25 * 1024 * 1024),
+  /** Contact import CSVs (read as a stream in batches): a 1M-row file is about 60 MB. */
+  MAX_IMPORT_UPLOAD_BYTES: z.coerce
+    .number()
+    .int()
+    .positive()
+    .default(100 * 1024 * 1024),
   TRUST_PROXY: bool.default(false),
   /** Plan for new organizations (trial = Pro limits until billing exists, D-09). */
   DEFAULT_PLAN: z.enum(["free", "growth", "pro", "business", "trial"]).default("trial"),

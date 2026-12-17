@@ -27,8 +27,8 @@ numbers are service and database time without a network):
 5. Creates four segments, and times the estimate, the first refresh and a repeat refresh of each.
 6. Times the reads the audience screens make (median, 95th percentile and maximum).
 
-The upload limit is raised to 512 MB for the test: the 1M-row CSV is 60 MB, above the default 25 MB
-limit (`MAX_UPLOAD_BYTES`). See "Known limitations".
+The upload limit is raised to 512 MB for the test. The 1M-row CSV is 60 MB, within the default 100 MB
+limit for import files (`MAX_IMPORT_UPLOAD_BYTES`, raised from 25 MB after this test).
 
 ## Results (17 Dec 2026)
 
@@ -78,8 +78,9 @@ Refreshes run in the worker, never in a request, and stop after 5 minutes.
 
 ## Known limitations
 
-- **Upload size.** The default upload limit is 25 MB, about 400,000 rows of a file like the test's.
-  A larger file needs a higher `MAX_UPLOAD_BYTES` or must be split.
+- **Upload size.** Import files can be up to 100 MB by default (`MAX_IMPORT_UPLOAD_BYTES`), which holds
+  1M rows of a file like the test's. Wider files with many custom columns may need splitting. Other
+  files keep the 25 MB limit (`MAX_UPLOAD_BYTES`).
 - **Pattern searches** (part of a name, company or address) read the whole contacts table: 254 ms
   at 1M. They stay usable, but grow with the organization. A search service, or a search function that
   applies the tenant filter itself so the trigram indexes can be used, is the next step if this

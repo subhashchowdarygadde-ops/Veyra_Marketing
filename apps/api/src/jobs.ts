@@ -72,7 +72,11 @@ export function createStorage(s: StorageSettings): ObjectStorage {
 export function createJobHandlers({ db, clock, storage }: JobDeps) {
   const entitlements = new EntitlementService(db, clock);
   // Jobs only store and read files; upload limits and public URLs do not apply.
-  const files = new FileService(db, clock, storage, entitlements, { maxUploadBytes: 0, apiPublicUrl: "" });
+  const files = new FileService(db, clock, storage, entitlements, {
+    maxUploadBytes: 0,
+    maxImportUploadBytes: 0,
+    apiPublicUrl: "",
+  });
   const consent = new ConsentService(db, clock);
   const contacts = new ContactService(db, consent);
   const tracking = new TrackingService(db, clock, contacts);

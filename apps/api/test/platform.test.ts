@@ -152,6 +152,19 @@ describe("files", () => {
       }),
       422,
     );
+    // Contact import CSVs have their own, higher limit (100 MB by default).
+    const importFile = (size: number) =>
+      o.client.post("/files", {
+        filename: "contacts.csv",
+        mime_type: "text/csv",
+        size_bytes: size,
+        brand_id: null,
+        purpose: "import",
+      });
+    expectStatus(await importFile(60 * 1024 * 1024), 201);
+    const tooBig = await importFile(101 * 1024 * 1024);
+    expectStatus(tooBig, 422);
+    expect(JSON.stringify(tooBig.body)).toContain("Files can be up to 100 MB");
     expectStatus(
       await o.client.post("/files", {
         filename: "../etc/passwd",
