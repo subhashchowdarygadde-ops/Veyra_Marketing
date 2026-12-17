@@ -35,8 +35,8 @@ Actor types: `user`, `system` (jobs, journeys), `api_key`, `contact` (preference
 | `list.member_added` / `list.member_removed` | list | | `list_id`, `contact_id` | 2 |
 | `import.finished` | import | A contact import completed, failed or was cancelled | `import_id`, `status`, `created`, `updated`, `skipped`, `failed` | 2 |
 | `segment.entered` / `segment.exited` | segment | Membership changed at refresh | `segment_id`, `contact_id` | 2 |
-| `form.submitted` | form | Valid submission accepted | `form_id`, `submission_id`, `contact_id`, `created_contact`, `utm` | 2 |
-| `form.confirmed` | form | Double opt-in confirmed | `form_id`, `contact_id` | 2 |
+| `form.submitted` | form | Valid submission accepted (built) | `form_id`, `submission_id`, `contact_id`, `form_version`, `status` (accepted, pending_confirmation), `created` | 2 |
+| `form.confirmed` | form | Double opt-in confirmed (built) | `form_id`, `submission_id`, `contact_id` | 2 |
 | `campaign.scheduled` | campaign | | `campaign_id`, `channel`, `scheduled_at`, `estimated_recipients` | 3 |
 | `campaign.started` | campaign | Dispatch began | `campaign_id`, `recipients`, `excluded` | 3 |
 | `campaign.completed` | campaign | All intents resolved | `campaign_id`, `recipients`, `accepted`, `failed` | 3 |
