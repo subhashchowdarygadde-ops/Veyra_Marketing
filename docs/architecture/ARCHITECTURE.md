@@ -259,3 +259,10 @@ What the platform foundation actually does, where it refines the design above:
 - **Estimates are live and bounded.** `POST /segments/estimate` counts with a 10 s statement timeout and returns 10 sample contacts; nothing is saved.
 - **Brands.** A segment is shared (all-brand members only) or belongs to one brand and may then use only shared lists and topics and those of its brand. Members follow the same 404 rules as lists.
 
+## 20. Phase 2 implementation notes (slice 2d part 1: tracking and timeline)
+
+- **One activity store.** `contact_events` (owned by `tracking`) holds both events sent with the tracking API and activity recorded by other modules, so the timeline is one indexed query. It is partitioned by month: retention drops whole months (13 kept), and the hourly maintenance creates partitions three months ahead. Events may be dated at most 30 days back, so they always land in an existing partition.
+- **First outbox consumer.** Modules keep writing only their own tables and the outbox. Every minute the worker reads outbox events the `timeline` consumer has not processed (`app_outbox_pending`), and per organization, in one transaction, records the ones about a contact and marks all of them in `outbox_consumptions`. The outbox event id is the dedupe key, so a retry never duplicates an entry. The same mechanism will deliver events to webhooks and drive event-driven segment refreshes.
+- **Anonymous visitors.** Events can carry an `anonymous_id` without a contact. `/identify` finds or creates the contact through the audience module (same rules as `/contacts/upsert`), links the anonymous id and gives it the visitor's earlier events; later events of that visitor go straight to the contact.
+- **Audience reaches tracking only through `ActivityPort`** (merge moves activity to the survivor, the data subject export includes it), wired in `app.ts` like `ConsentPort`. Tracking uses `ContactService` (match, upsert, last activity) and never writes audience tables itself.
+

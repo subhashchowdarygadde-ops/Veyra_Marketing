@@ -3,7 +3,7 @@
 Statuses: **Not Started** · **Planned** · **In Progress** · **Implemented** · **Testing** · **Verified** · **Blocked**
 "Verified" means the listed tests were executed in CI and passed. "Implemented" without tests is never shown as Verified.
 
-Last updated: 17 Dec 2026 (Phase 2 slice 2c: segments)
+Last updated: 17 Dec 2026 (Phase 2 slice 2d, part 1: tracking and timeline)
 
 ## How to update this tracker
 - One row per feature (requirement ids from `docs/product/PRODUCT_REQUIREMENTS.md`).
@@ -60,13 +60,15 @@ Test counts: unit/integration 88 (API 76, worker 5, database 4, contracts 3) and
 | i18n framework | — | Planned | — | — | GLOBAL_READINESS | UI strings are English; locale-aware dates, numbers, country and currency names already |
 | Tenant isolation suite (every route, RLS catalogue, cross-tenant writes) | — | Verified | all | 9 / 9 / 9 | SECURITY, ARCHITECTURE §16 | — |
 
-## Phase 2: Audience + basic forms — In Progress (slice 2c of 4)
+## Phase 2: Audience + basic forms — In Progress (slice 2d of 4)
 
 Slice 2a (PR #4) passed CI and was merged: its rows are **Verified**.
 
 Slice 2b (PR #5) passed CI and was merged: its rows are **Verified**.
 
-Slice 2c (segments) tests: 149 unit/integration (API 134, worker 8, database 4, contracts 3; new: segments 10, segment rules 5, worker refresh run, tenant isolation over every new route, brand isolation for segments) and end-to-end 7 (the segment test uses the real worker), all passing locally on 17 Dec 2026. Its rows move to **Verified** once CI passes on the PR.
+Slice 2c (PR #6) passed CI and was merged: its rows are **Verified**.
+
+Slice 2d is delivered in three pull requests: tracking and timeline, then forms with double opt-in and the preference centre, then the 1M-contact load test. Part 1 (tracking and timeline) tests: 162 unit/integration (API 146, worker 9, database 4, contracts 3; new: tracking 8, tracking rules 4, worker projection run, tenant isolation over the new routes) and end-to-end 8, all passing locally on 17 Dec 2026. Its rows move to **Verified** once CI passes on the PR.
 
 | Feature | Req | Status | Modules | Tests (written / executed / passed) | Docs | Known limitations |
 |---|---|---|---|---|---|---|
@@ -76,12 +78,12 @@ Slice 2c (segments) tests: 149 unit/integration (API 134, worker 8, database 4, 
 | CSV import (upload, header detection, suggested mapping, modes, tags, list, attested consent, resumable batches, row errors and error report) | AUD-06 | Verified | audience, consent, worker | import suite 6 / 6 / 6 + worker + isolation + E2E | API, DATABASE_SCHEMA, SECURITY, audience README | UTF-8 CSV only (no Excel files); up to 1,000,000 rows and the 25 MB upload limit; an imported opt-in never overrides an opt-out |
 | Dedupe and merge (exact identifier dedupe; manual merge of up to 10 contacts; most restrictive consent wins; undo for 30 days) | AUD-07 | Verified | audience, consent | merge suite 3 / 3 / 3 + isolation + E2E | API, audience README | No automatic duplicate suggestions yet (search to find them); undo is refused once the surviving contact has changed |
 | Search and saved views | AUD-08 | Verified | audience | in audience suite + E2E | API | Sorting is newest first only; totals capped at 10,000 |
-| Segments: rules over fields, custom fields, tags, lists and consent; nested all/any groups (3 levels, 50 conditions); live estimate with a sample; versions; materialised membership with entered/exited events; refresh on save, on request and hourly for date rules; contacts and exports filtered by segment | AUD-09, AUD-10 | Testing | segmentation, consent, audience, worker | segments 10 / 10 / 10 + rule unit 5 / 5 / 5 + worker + isolation + E2E | API, DATABASE_SCHEMA, EVENT_CATALOG, segmentation README | Conditions on messages, form submissions and custom events come with 2d and Phase 3; refresh is periodic (hourly) rather than on every contact change until outbox delivery exists; estimates stop after 10 s |
-| Segment web screens (list, rule builder with nested groups, estimate, members, refresh history) | — | Testing | apps/web | E2E 1 / 1 / 1 (with the real worker) | — | — |
+| Segments: rules over fields, custom fields, tags, lists and consent; nested all/any groups (3 levels, 50 conditions); live estimate with a sample; versions; materialised membership with entered/exited events; refresh on save, on request and hourly for date rules; contacts and exports filtered by segment | AUD-09, AUD-10 | Verified | segmentation, consent, audience, worker | segments 10 / 10 / 10 + rule unit 5 / 5 / 5 + worker + isolation + E2E | API, DATABASE_SCHEMA, EVENT_CATALOG, segmentation README | Conditions on messages, form submissions and custom events come with 2d and Phase 3; refresh is periodic (hourly) rather than on every contact change until outbox delivery exists; estimates stop after 10 s |
+| Segment web screens (list, rule builder with nested groups, estimate, members, refresh history) | — | Verified | apps/web | E2E 1 / 1 / 1 (with the real worker) | — | — |
 | Consent ledger (append-only), topics | AUD-11, AUD-12 | Verified | consent | consent suite 8 / 8 / 8 + E2E | API, DATABASE_SCHEMA, SECURITY | Hosted preference centre comes with forms (2d) |
 | Suppression (manual, legal, imported; expiry; survives erasure) | AUD-13 | Verified | consent | in consent suite + E2E | API | Bounces and complaints are added by providers in Phase 3 |
 | Marketable-contacts gauge on Plan & usage | PLT-08 | Verified | consent, platform | in consent suite | ARCHITECTURE §17 | Limit is shown, not enforced, until sending exists (Phase 3) |
-| Timeline, tracking API | AUD-14, INT-02 | Planned (2d) | tracking | — | — | — |
+| Tracking API (`/track` single and batch, `/identify` with anonymous visitors), contact activity timeline (tracked events plus activity projected from other modules), event names, monthly partitions with 13-month retention | AUD-14, INT-02 | Testing | tracking, audience, worker | tracking 8 / 8 / 8 + rule unit 4 / 4 / 4 + worker + isolation + E2E | API, DATABASE_SCHEMA, ARCHITECTURE §20, tracking README | Server-side only (browser key P1); projected activity appears within a minute; after a merge undo, activity stays with the surviving contact; segment conditions on events come later |
 | Export (CSV, filters, formula-safe, private to the requester, 7-day expiry), data subject access export (JSON), erasure | AUD-15, AUD-16 | Verified | audience, consent, worker | export suite 2 / 2 / 2 + brand isolation + E2E | API, SECURITY | Column choice is API-only in the web app (all columns); a request log for data subject requests is planned with the compliance centre |
 | Forms | FRM-01 … FRM-06 | Planned (2d) | forms | — | — | — |
 | Audience web screens (contacts, contact detail with consent, lists, tags, suppressions, contact fields, topics) | — | Verified | apps/web | E2E 1 / 1 / 1 | — | — |

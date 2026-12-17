@@ -36,7 +36,9 @@ function typedTables(): Map<string, Set<string>> {
 it("db-schema.ts matches the migrated database", async () => {
   const { rows } = await owner.query<{ table_name: string; column_name: string }>(
     `SELECT table_name, column_name FROM information_schema.columns
-      WHERE table_schema = 'public' AND table_name <> 'schema_migrations'`,
+      WHERE table_schema = 'public' AND table_name <> 'schema_migrations'
+        -- Monthly partitions share their parent's type (contact_events).
+        AND table_name !~ '^contact_events_[0-9]{6}$'`,
   );
   const actual = new Map<string, Set<string>>();
   for (const r of rows) {

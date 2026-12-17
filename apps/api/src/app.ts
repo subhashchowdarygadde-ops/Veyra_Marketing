@@ -56,6 +56,7 @@ import {
   audienceRoutes,
 } from "./modules/audience/index.js";
 import { SegmentService, segmentationRoutes } from "./modules/segmentation/index.js";
+import { TrackingService, trackingRoutes } from "./modules/tracking/index.js";
 
 export interface AppDeps {
   config: AppConfig;
@@ -148,13 +149,14 @@ export async function buildApp({ config, db, clock, breachCheck = noBreachCheck,
   const suppressions = new SuppressionService(db, clock);
   entitlements.registerGauge("marketable_contacts", (tx, orgId) => consent.countMarketable(tx, orgId));
   const contacts = new ContactService(db, consent);
+  const tracking = new TrackingService(db, clock, contacts);
   const tags = new TagService(db);
   const lists = new ListService(db, contacts);
   const customFields = new CustomFieldService(db);
   const views = new ViewService(db);
   const imports = new ImportService(db, clock, contacts, consent, files);
-  const merges = new MergeService(db, clock, consent);
-  const exportsService = new ExportService(db, clock, contacts, consent, files);
+  const merges = new MergeService(db, clock, consent, tracking);
+  const exportsService = new ExportService(db, clock, contacts, consent, files, tracking);
   const segments = new SegmentService(db, clock);
 
   // ----- HTTP plumbing -----
@@ -291,6 +293,7 @@ export async function buildApp({ config, db, clock, breachCheck = noBreachCheck,
       });
       consentRoutes(v1, { consent, topics, suppressions });
       segmentationRoutes(v1, { segments });
+      trackingRoutes(v1, { tracking });
     },
     { prefix: "/api/v1" },
   );
@@ -320,6 +323,7 @@ export async function buildApp({ config, db, clock, breachCheck = noBreachCheck,
       views,
       imports,
       segments,
+      tracking,
       merges,
       exports: exportsService,
     },

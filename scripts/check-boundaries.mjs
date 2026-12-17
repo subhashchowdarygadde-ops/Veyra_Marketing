@@ -42,6 +42,7 @@ const OWNERSHIP = {
   ],
   consent: ["subscription_topics", "consent_records", "contact_subscriptions", "suppressions"],
   segmentation: ["segments", "segment_versions", "segment_memberships", "segment_refreshes"],
+  tracking: ["contact_events", "anonymous_profiles", "event_definitions"],
 };
 /** Reads of another module's tables that are allowed, with the reason. */
 const ALLOWED_READS = {
@@ -71,6 +72,9 @@ const ALLOWED_READS = {
     custom_field_definitions: "custom field conditions are typed by their definition",
     organizations: "date conditions use the organization's time zone",
     brands: "segments belong to a brand; archived brands take no new segments",
+  },
+  tracking: {
+    contacts: "projected events are recorded only for contacts that still exist",
   },
 };
 

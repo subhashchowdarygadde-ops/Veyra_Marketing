@@ -8,7 +8,7 @@ import type { ContactIdentifiersTable, ContactsTable } from "../../../shared/db-
 import { AppError, notFound, validation } from "../../../shared/errors.js";
 import { newId } from "../../../shared/ids.js";
 import { enqueueEvent } from "../../../shared/outbox.js";
-import type { ConsentPort } from "./ports.js";
+import type { ActivityPort, ConsentPort } from "./ports.js";
 
 /** How long a merge can be undone; the snapshot (personal data) is cleared afterwards. */
 export const UNDO_DAYS = 30;
@@ -67,6 +67,7 @@ export class MergeService {
     private readonly db: Db,
     private readonly clock: Clock,
     private readonly consent: ConsentPort,
+    private readonly activity: ActivityPort,
   ) {}
 
   async merge(ctx: TenantContext, survivorId: string, input: { contact_ids: string[] }) {
@@ -154,6 +155,8 @@ export class MergeService {
 
       // Consent moves before the merged contacts are deleted (deleting them would drop their state).
       await this.consent.mergeInto(tx, ctx.orgId, mergedIds, survivorId, consentBefore);
+      // Activity (timeline events, anonymous visitors) stays with the survivor, also after an undo.
+      await this.activity.mergeInto(tx, mergedIds, survivorId);
 
       // Identifiers: the merged contacts' identifiers become the survivor's. A primary the survivor
       // lacks is taken over as primary; the rest are kept as secondary identifiers for matching.
