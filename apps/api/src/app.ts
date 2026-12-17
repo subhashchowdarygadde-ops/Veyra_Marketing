@@ -153,6 +153,7 @@ export async function buildApp({ config, db, clock, breachCheck = noBreachCheck,
       : new LocalStorage(config.STORAGE_LOCAL_DIR));
   const files = new FileService(db, clock, objectStorage, entitlements, {
     maxUploadBytes: config.MAX_UPLOAD_BYTES,
+    maxImportUploadBytes: config.MAX_IMPORT_UPLOAD_BYTES,
     apiPublicUrl: config.API_PUBLIC_URL,
   });
   const auditLog = new AuditService(db);

@@ -68,6 +68,8 @@ const COLUMNS = [
 
 export interface FileServiceConfig {
   maxUploadBytes: number;
+  /** Contact import CSVs have their own, higher limit. */
+  maxImportUploadBytes: number;
   apiPublicUrl: string;
 }
 
@@ -101,11 +103,12 @@ export class FileService {
     const details = [];
     if (!ALLOWED_MIME_TYPES.has(input.mime_type))
       details.push({ field: "mime_type", code: "unsupported", message: "This file type is not supported" });
-    if (input.size_bytes > this.config.maxUploadBytes)
+    const max = input.purpose === "import" ? this.config.maxImportUploadBytes : this.config.maxUploadBytes;
+    if (input.size_bytes > max)
       details.push({
         field: "size_bytes",
         code: "too_large",
-        message: `Files can be up to ${this.config.maxUploadBytes} bytes`,
+        message: `Files can be up to ${formatMb(max)}`,
       });
     if (details.length) throw validation("Check the file", details);
 
@@ -381,4 +384,10 @@ export class FileService {
     );
     if (f) await this.storage.delete(f.storage_key);
   }
+}
+
+/** 26214400 -> "25 MB". */
+function formatMb(bytes: number): string {
+  const mb = bytes / (1024 * 1024);
+  return `${Number.isInteger(mb) ? mb : mb.toFixed(1)} MB`;
 }

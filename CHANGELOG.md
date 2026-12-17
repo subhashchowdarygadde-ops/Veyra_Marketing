@@ -4,6 +4,9 @@ All notable changes to VEYRA Marketing. Format: [Keep a Changelog](https://keepa
 
 ## [Unreleased]
 
+### Changed (after the load test)
+- Contact import CSVs can be up to 100 MB (`MAX_IMPORT_UPLOAD_BYTES`); other uploads keep the 25 MB limit (`MAX_UPLOAD_BYTES`). Size errors now say the limit in MB.
+
 ### Added (Phase 2, slice 2d part 3: 1M-contact load test)
 - Load test script (`pnpm --filter @veyra-marketing/api run load-test`): imports 1,000,000 contacts with consent, refreshes four segments and times the audience reads. Results in `docs/testing/LOAD_TEST.md`.
 - Migration `0007_load_indexes`: an index for a segment's members page.
