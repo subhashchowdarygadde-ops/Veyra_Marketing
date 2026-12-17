@@ -22,6 +22,13 @@ export interface ConsentPort {
     contact: ContactAddresses,
     change: ConsentChange,
   ): Promise<{ changed: boolean; kept_opt_out?: boolean }>;
+  /** Imports: one change for many contacts created in this transaction (no consent yet). */
+  recordForNewContactsInTx(
+    tx: Tx,
+    ctx: TenantContext,
+    contacts: ContactAddresses[],
+    change: Omit<ConsentChange, "keep_opt_out">,
+  ): Promise<void>;
   /** Merge and undo of merge. */
   snapshot(tx: Tx, contactIds: string[]): Promise<ConsentSnapshot>;
   mergeInto(tx: Tx, orgId: string, fromIds: string[], toId: string, before: ConsentSnapshot): Promise<void>;

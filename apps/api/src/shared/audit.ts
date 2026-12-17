@@ -47,3 +47,26 @@ export async function audit(tx: Tx, ctx: TenantContext, entry: AuditEntry): Prom
     })
     .execute();
 }
+
+/** Several entries in one statement (bulk work such as imports); same rules as `audit`. */
+export async function auditMany(tx: Tx, ctx: TenantContext, entries: AuditEntry[]): Promise<void> {
+  for (let i = 0; i < entries.length; i += 1000)
+    await tx
+      .insertInto("audit_logs")
+      .values(
+        entries.slice(i, i + 1000).map((entry) => ({
+          id: newId(),
+          organization_id: ctx.orgId,
+          brand_id: entry.brandId ?? null,
+          actor_type: ctx.actor.type,
+          actor_id: ctx.actor.id,
+          action: entry.action,
+          subject_type: entry.subjectType,
+          subject_id: entry.subjectId,
+          changes: JSON.stringify(redact(entry.changes ?? {})),
+          request_id: ctx.requestId,
+          ip: ctx.ip,
+        })),
+      )
+      .execute();
+}
