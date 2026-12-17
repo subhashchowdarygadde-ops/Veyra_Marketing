@@ -2,7 +2,7 @@
 
 ## 1. Surfaces and their boundaries [Confirmed: browser SaaS only]
 
-| Surface | Host (proposed, [Open] D-10) | Who | Auth | Layout |
+| Surface | Host (accepted, D-10) | Who | Auth | Layout |
 |---|---|---|---|---|
 | Public marketing website | `veyra.com/marketing` (owned by VEYRA web team; out of this repo for v1, a minimal page in `apps/web` route group `(public)` until then) | Prospects | None | Public layout |
 | Authenticated app | `marketing.veyra.com` | Customer staff | Session cookie | App shell |

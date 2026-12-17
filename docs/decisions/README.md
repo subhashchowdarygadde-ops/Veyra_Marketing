@@ -12,7 +12,7 @@ Format: Context · Options · Decision · Reasoning · Trade-offs · Consequence
 | [0006](ADR-0006-audience-and-consent.md) | Unified audience model and consent ledger | Proposed |
 | [0007](ADR-0007-messaging-pipeline.md) | One messaging pipeline with channel adapters | Proposed |
 | [0008](ADR-0008-journey-engine.md) | Journey engine as a durable state machine on Postgres | Proposed |
-| [0009](ADR-0009-content-model-and-rendering.md) | Block content model, MJML and Liquid | Proposed |
-| [0010](ADR-0010-email-provider.md) | Email provider: Amazon SES behind an adapter | Proposed |
+| [0009](ADR-0009-content-model-and-rendering.md) | Block content model, MJML and Liquid | **Accepted** (D-06) |
+| [0010](ADR-0010-email-provider.md) | Email provider: Amazon SES behind an adapter | **Accepted** (D-05) |
 | [0011](ADR-0011-hosting.md) | Hosting on AWS ECS Fargate + RDS | **Accepted** (D-01, ap-south-1) |
 | [0012](ADR-0012-brands-now-workspaces-later.md) | Brands now, workspaces later | **Accepted** (D-03) |

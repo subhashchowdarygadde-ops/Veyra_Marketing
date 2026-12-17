@@ -27,7 +27,7 @@ Last updated: 17 Dec 2026 (Phase 1 decisions accepted)
 | Security and global readiness | Implemented | docs/security/ |
 | Hosting and cost estimates | Implemented (estimates to confirm in AWS calculator) | docs/deployment/DEPLOYMENT.md |
 | Roadmap | Implemented | docs/product/PRODUCT_ROADMAP.md |
-| Open decisions | Implemented; D-01, D-02, D-03 accepted 17 Dec 2026; 8 open | docs/OPEN_DECISIONS.md |
+| Open decisions | Implemented; all 11 accepted 17 Dec 2026 | docs/OPEN_DECISIONS.md |
 | Decisions recorded in ADRs (0002, 0003, 0011 accepted; 0012 added) | Implemented | docs/decisions/ |
 | Progress framework | Implemented | this file |
 
@@ -41,7 +41,7 @@ Last updated: 17 Dec 2026 (Phase 1 decisions accepted)
 | Sign-up, verification, login, sessions, CSRF | PLT-01, PLT-03 | Planned | identity | — | API, SECURITY | — |
 | MFA (TOTP) | PLT-02 | Planned | identity | — | SECURITY | — |
 | Organizations and settings | PLT-04 | Planned | organization | — | API | — |
-| Brands (default brand, CRUD, scope helper) | ADR-0012 | Planned | organization | — | DATABASE_SCHEMA | Brand permission scope reserved, not enforced |
+| Brands (default brand on onboarding, management, brand access, isolation) | PLT-11, PLT-12, ADR-0012 | Planned | organization | — | DATABASE_SCHEMA | Brand permission scope reserved, not enforced |
 | Cell/region configuration (`ap-south-1` default, region-literal lint) | ADR-0011 | Planned | platform, infrastructure | — | DEPLOYMENT | Single cell only |
 | Members, invitations, roles, custom roles | PLT-05, PLT-06 | Planned | organization | — | SECURITY | — |
 | Audit log | PLT-07 | Planned | audit | — | DATABASE_SCHEMA | — |

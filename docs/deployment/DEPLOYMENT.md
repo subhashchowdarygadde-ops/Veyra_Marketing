@@ -59,7 +59,7 @@ Unit assumptions: Fargate ARM ≈ $0.034/vCPU-h and $0.0037/GB-h (Mumbai x86 ≈
 | S3 + data transfer | — | ≈ $2 | ≈ $15 | ≈ $120 |
 | CloudWatch logs/metrics/alarms | — | ≈ $10 | ≈ $40 | ≈ $200 |
 | Secrets Manager, KMS, ECR | — | ≈ $5 | ≈ $10 | ≈ $25 |
-| Error tracking (SaaS, D-07) | free tier | free tier | ≈ $0–30 | ≈ $100 |
+| Error tracking (Sentry SaaS, D-07) | free tier | free tier | ≈ $0–30 | ≈ $100 |
 | **AWS infrastructure total** | **≈ $0** | **≈ $85–100** (≈ $50 if scheduled) | **≈ $400–450** | **≈ $2,200–2,500** |
 
 Compute savings plans (1-year) cut Fargate/RDS costs ~20–30% once usage is steady.

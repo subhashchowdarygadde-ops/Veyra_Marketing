@@ -29,7 +29,7 @@ Researched 17 Dec 2026 from vendor pricing pages and recent reviews (sources at 
 | **Social** | Buffer's calendar, queue and approvals; clear "reminder only" formats | Calendar, drafts, approvals, per-network constraints | Link social posts to campaigns for unified reporting | Scraping or unofficial APIs, simulated publishing | Social as a channel of the same campaign |
 | **Analytics** | HubSpot attribution (Enterprise only) | Campaign, audience, journey and form reports with definitions | Metric definitions visible in-product (hover) | Vanity charts | Attribution model data from day one; revenue when VEYRA Sales connects |
 | **Developer experience** | Customer.io APIs, Segment-style track/identify | REST + OpenAPI, track/identify endpoints, signed webhooks | Sandbox org and test provider out of the box | Undocumented rate limits | Same envelope and contracts across VEYRA apps |
-| **Pricing** | Brevo's unlimited contacts; Customer.io usage pricing | Transparent tiers, usage-based channels | Plans that don't cliff (no $800 jump) | Billing unsubscribed/duplicate contacts; mandatory onboarding fees | "Pay for marketable contacts" principle ([Open] D-08) |
+| **Pricing** | Brevo's unlimited contacts; Customer.io usage pricing | Transparent tiers, usage-based channels | Plans that don't cliff (no $800 jump) | Billing unsubscribed/duplicate contacts; mandatory onboarding fees | "Pay for marketable contacts" principle (accepted, D-08) |
 
 ## 3. Pricing and packaging implications for VEYRA [Recommendation]
 

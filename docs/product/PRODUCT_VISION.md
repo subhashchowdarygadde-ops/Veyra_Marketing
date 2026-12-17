@@ -2,7 +2,7 @@
 
 ## What it is
 
-**VEYRA Marketing** is the marketing and customer engagement application of the VEYRA suite. It is a browser-based, multi-tenant SaaS product at `marketing.veyra.com` (domain [Open] D-10) where a business plans, creates, sends, automates and measures its marketing from one place, on one audience record.
+**VEYRA Marketing** is the marketing and customer engagement application of the VEYRA suite. It is a browser-based, multi-tenant SaaS product at `marketing.veyra.com` (accepted, D-10) where a business plans, creates, sends, automates and measures its marketing from one place, on one audience record.
 
 **Promise [Confirmed]:** *One platform to plan marketing, engage audiences, generate leads and measure growth.*
 
@@ -28,7 +28,7 @@ Secondary users: content editors (write, cannot send), analysts (read reports), 
 3. **Unclear results.** Open rates are unreliable and revenue is invisible. → Clicks, conversions and goals as primary metrics; revenue attribution once VEYRA Sales (or another CRM) sends conversion events.
 4. **Compliance anxiety across countries.** → A consent ledger per channel and purpose, preference centre, suppression that every send path respects, and data-subject request tooling. (The product supports compliance; it does not certify it.)
 5. **Deliverability surprises.** → Guided domain authentication, pre-send checks and automatic protection on bounce and complaint spikes.
-6. **Price cliffs.** → Transparent packaging that does not bill for unsubscribed contacts ([Open] D-08).
+6. **Price cliffs.** → Transparent packaging that does not bill for unsubscribed contacts (accepted, D-08).
 
 ## Core differentiators
 

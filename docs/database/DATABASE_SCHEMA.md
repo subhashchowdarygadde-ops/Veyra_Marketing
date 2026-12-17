@@ -170,9 +170,12 @@ Very large tenants can later move to a dedicated database in the same cell (same
 
 | Table | `brand_id` |
 |---|---|
+| membership_brands | (membership_id, brand_id): brand access for members limited to specific brands; no rows = all brands |
 | campaigns, journeys, content_documents, saved_blocks, forms, landing_pages, sender_identities, sending_domains, subscription_topics, social_accounts, brand_kits | **not null** (defaults to the org's default brand) |
 | lists, segments, assets, asset_folders | nullable (null = shared across brands) |
 | contacts, consent_records, contact_subscriptions, suppressions, contact_events, messages | none (audience is organization-wide); messages record `brand_id` for reporting only |
+
+Cross-brand references are prevented by composite foreign keys that include `brand_id` (e.g. `campaign_versions (organization_id, brand_id, sender_identity_id) → sender_identities (organization_id, brand_id, id)`), so isolation does not depend on application code alone.
 
 If workspace separation is required later: add `workspaces` (or promote brands), backfill one default workspace per org, add `workspace_id` to the brand-scoped tables above (or map brand → workspace), extend the central repository scope helper and the reserved permission scope, and add an extra RLS predicate only if hard isolation is required. Organization-level RLS and ids stay unchanged, so no existing foreign key or URL breaks.
 

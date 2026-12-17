@@ -4,7 +4,7 @@
 
 Status: **Reviewed; Phase 1 decisions accepted**, 17 Dec 2026. Nothing in this repository is implemented yet; every item below is at status **Planned** (see [DEVELOPMENT_PROGRESS.md](../DEVELOPMENT_PROGRESS.md)).
 
-> **Accepted 17 Dec 2026 (product owner):** D-01 hosting in **AWS Mumbai (`ap-south-1`)** with a region-independent architecture; D-02 the **VEYRA Sales TypeScript stack** wherever practical, with no dependency on Sales code; D-03 **no workspaces in v1, Brands** for multi-brand organizations with a data model that can add workspaces later. Details in [OPEN_DECISIONS.md](OPEN_DECISIONS.md#accepted-decisions).
+> **Accepted 17 Dec 2026 (product owner):** all recommendations in [OPEN_DECISIONS.md](OPEN_DECISIONS.md), including D-01 hosting in **AWS Mumbai (`ap-south-1`)** with a region-independent architecture; D-02 the **VEYRA Sales TypeScript stack** wherever practical, with no dependency on Sales code; D-03 **no workspaces in v1, Brands** for multi-brand organizations with a data model that can add workspaces later. Details in [OPEN_DECISIONS.md](OPEN_DECISIONS.md#accepted-decisions).
 
 Legend used across these documents: **[Confirmed]** stated in the master brief; **[Recommendation]** my proposal, change it if wrong; **[Open]** needs a product-owner decision ([OPEN_DECISIONS.md](OPEN_DECISIONS.md)).
 
@@ -24,7 +24,7 @@ Legend used across these documents: **[Confirmed]** stated in the master brief; 
 | 10 | Development roadmap | [product/PRODUCT_ROADMAP.md](product/PRODUCT_ROADMAP.md) |
 | 11 | Open decisions | [OPEN_DECISIONS.md](OPEN_DECISIONS.md) |
 | 12 | Progress framework | [../DEVELOPMENT_PROGRESS.md](../DEVELOPMENT_PROGRESS.md) |
-| + | Hosting and cost estimates | [deployment/DEPLOYMENT.md](deployment/DEPLOYMENT.md) |
+| + | Hosting and cost estimates | [deployment/DEPLOYMENT.md](deployment/DEPLOYMENT.md), [deployment/EU_REGION_PLAN.md](deployment/EU_REGION_PLAN.md) |
 | + | Testing strategy | [testing/TESTING.md](testing/TESTING.md) |
 
 ## Discovery: what I inspected
@@ -81,4 +81,4 @@ Estimates are calendar weeks for one engineer working with Claude Code at the pa
 
 ## Decisions I need from you
 
-Listed with a recommendation each in [OPEN_DECISIONS.md](OPEN_DECISIONS.md). D-01, D-02 and D-03 are accepted, so nothing blocks Phase 1. The remaining eight (D-04 to D-11) can wait until their phase.
+Listed with a recommendation each in [OPEN_DECISIONS.md](OPEN_DECISIONS.md). All 11 decisions (D-01 to D-11) are accepted as recommended, so nothing blocks Phase 1. Two actions fall to the product owner later: apply for SES production access at the start of Phase 3 (D-05) and register the tracking and pages domains before Phases 3 and 5 (D-10).

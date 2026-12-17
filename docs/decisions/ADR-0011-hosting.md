@@ -19,3 +19,5 @@ Status: **Accepted** (17 Dec 2026, product owner: D-01). Initial region **AWS Mu
 5. **Region-aware integrations.** SES, S3 and KMS clients are created per configured region; provider webhooks point at the cell's own hostname (`{cell}.api.marketing.veyra.com`, aliased for the first cell).
 6. **Backups stay in-jurisdiction.** Cross-region backup copies go to a region in the same jurisdiction as the cell (for Mumbai: Hyderabad `ap-south-2`, subject to cost approval).
 7. **Time and locale never derive from the server region.** Everything is stored in UTC and displayed in the user/org/contact time zone.
+
+The infrastructure changes needed to add an EU cell are listed in [EU_REGION_PLAN.md](../deployment/EU_REGION_PLAN.md).

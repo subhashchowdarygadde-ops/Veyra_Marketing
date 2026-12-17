@@ -48,6 +48,8 @@ Each journey is an end-to-end test (see [TESTING.md](../testing/TESTING.md)).
 - PLT-03 Sessions: HTTP-only, Secure, SameSite=Lax cookies, CSRF tokens, idle (30 min, configurable) and absolute (12 h) timeouts, list and revoke sessions. (P0)
 - PLT-04 Organization create with country, default language, time zone (IANA), currency (ISO 4217), postal address (required for commercial email footers). (P0)
 - PLT-05 Invitations, member list, role assignment, owner protection (≥ 1 owner). (P0)
+- PLT-11 Every new organization gets a default brand during onboarding; organizations create, rename and archive further brands (the default brand cannot be archived); brand settings hold name, footer address and legal text. (P0)
+- PLT-12 Brand isolation: brand-scoped objects (campaigns, journeys, templates, assets, forms, pages, senders, domains, topics) belong to one brand and cannot reference another brand's objects; members and API keys can be limited to specific brands and see nothing of the others. (P0)
 - PLT-06 Default roles: Owner, Admin, Marketing Manager, Campaign Manager, Content Editor, Analyst, Viewer; custom roles from the permission catalogue. (P0)
 - PLT-07 Audit log of security- and send-relevant actions; filter and export. (P0)
 - PLT-08 Entitlements and usage meters (contacts, sends, AI credits); soft and hard limits with clear UI. (P0)

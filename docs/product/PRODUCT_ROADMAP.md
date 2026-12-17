@@ -1,6 +1,6 @@
 # Development Roadmap
 
-**Status (17 Dec 2026):** Phase 0 merged; D-01 (Mumbai), D-02 (Sales stack) and D-03 (Brands, no workspaces) accepted. **Phase 1 is ready to start.**
+**Status (17 Dec 2026):** Phase 0 merged; D-01 (Mumbai), D-02 (Sales stack) and D-03 (Brands, no workspaces) accepted. **Phase 1 is ready to start.** All other decisions (D-04 to D-11) were accepted the same day: commercial launch after Phase 4, SES, own editor (4-week time-box), Sentry, billing by marketable contacts, metering before billing, separate tracking/pages domains, Sales changes requested at Phase 7.
 
 Each phase ends with a working, tested, documented vertical slice and a handover (features, files, DB changes, API changes, tests and results, known issues, next milestone) [§43]. Estimates are calendar weeks for one engineer working with Claude Code; they are planning figures with ±30% uncertainty.
 
@@ -23,7 +23,7 @@ gantt
 ```
 
 ## Phase 1 — Platform foundation (3–4 weeks)
-Monorepo, CI, lint boundaries; Docker Compose dev stack; database foundation (migrations, RLS helpers, partition tooling); identity (sign-up, verification, login, MFA, sessions, CSRF); organizations, members, invitations, roles + custom roles; audit log; worker app with Graphile Worker, cron, dead-letter view; files (S3/MinIO, presigned); outbox + relay skeleton; API conventions (errors, pagination, idempotency, OpenAPI generation); entitlements + usage meters; **brands** (default brand per org, brand CRUD, brand switcher hidden for single-brand orgs); **cell/region configuration** (`CELL_ID`, `data_region`, region-literal lint) with `ap-south-1` defaults; app shell, navigation with Planned badges, design-system v1 in Storybook; i18n framework; observability baseline.
+Monorepo, CI, lint boundaries; Docker Compose dev stack; database foundation (migrations, RLS helpers, partition tooling); identity (sign-up, verification, login, MFA, sessions, CSRF); organizations, members, invitations, roles + custom roles; audit log; worker app with Graphile Worker, cron, dead-letter view; files (S3/MinIO, presigned); outbox + relay skeleton; API conventions (errors, pagination, idempotency, OpenAPI generation); entitlements + usage meters; **brands** (default brand created during onboarding, brand management, brand access on memberships, brand-scope helper and composite-FK pattern, brand isolation tests; brand switcher hidden for single-brand orgs); **cell/region configuration** (`CELL_ID`, `data_region`, region-literal lint) with `ap-south-1` defaults; app shell, navigation with Planned badges, design-system v1 in Storybook; i18n framework; observability baseline.
 **Exit:** a user signs up, creates an org (with its default brand, pinned to `ap-south-1`), invites a colleague with a role, sees an audited, tenant-isolated empty app; isolation test suite runs over the route table; CI proves no hard-coded regions and no imports from VEYRA Sales code.
 
 ## Phase 2 — Audience foundation + basic forms (5–6 weeks)
