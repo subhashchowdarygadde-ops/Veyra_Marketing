@@ -159,7 +159,7 @@ export interface AuditLogsTable {
   id: string;
   organization_id: string;
   brand_id: string | null;
-  actor_type: "user" | "api_key" | "system";
+  actor_type: "user" | "api_key" | "system" | "contact";
   actor_id: string | null;
   action: string;
   subject_type: string;
@@ -593,6 +593,64 @@ export interface EventDefinitionsTable {
   last_seen_at: Generated<Date>;
 }
 
+export interface FormsTable {
+  id: string;
+  organization_id: string;
+  brand_id: string;
+  name: string;
+  status: Generated<"draft" | "published" | "archived">;
+  public_key: string;
+  definition: Json;
+  settings: Json;
+  version: Generated<number>;
+  published_version: number | null;
+  has_changes: Generated<boolean>;
+  submission_count: Generated<number>;
+  view_count: Generated<number>;
+  created_by: string | null;
+  created_at: Generated<Date>;
+  updated_at: Generated<Date>;
+}
+
+export interface FormVersionsTable {
+  organization_id: string;
+  form_id: string;
+  version: number;
+  definition: Json;
+  settings: Json;
+  published_by: string | null;
+  published_at: Generated<Date>;
+}
+
+export interface FormSubmissionsTable {
+  id: string;
+  organization_id: string;
+  form_id: string;
+  form_version: number;
+  contact_id: string | null;
+  status: "accepted" | "pending_confirmation" | "confirmed" | "spam";
+  data: Json | null;
+  utm: Json;
+  page_url: string | null;
+  ip_hash: Buffer | null;
+  user_agent: string | null;
+  spam_reason: string | null;
+  created_at: Generated<Date>;
+  confirmed_at: Date | null;
+}
+
+export interface DoubleOptInTokensTable {
+  id: string;
+  organization_id: string;
+  submission_id: string;
+  contact_id: string;
+  token_hash: Buffer;
+  consents: Json;
+  expires_at: Date;
+  confirmed_at: Date | null;
+  created_at: Generated<Date>;
+}
+
 export interface Database {
   users: UsersTable;
   user_tokens: UserTokensTable;
@@ -638,4 +696,8 @@ export interface Database {
   contact_events: ContactEventsTable;
   anonymous_profiles: AnonymousProfilesTable;
   event_definitions: EventDefinitionsTable;
+  forms: FormsTable;
+  form_versions: FormVersionsTable;
+  form_submissions: FormSubmissionsTable;
+  double_opt_in_tokens: DoubleOptInTokensTable;
 }

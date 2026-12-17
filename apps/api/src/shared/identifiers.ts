@@ -83,3 +83,11 @@ export function identifierHint(channel: IdentifierChannel, normalised: string): 
 /** The identifier type a channel is addressed by. */
 export const channelIdentifier = (channel: IdentifierChannel): IdentifierType =>
   channel === "email" ? "email" : "phone";
+
+/**
+ * Hash of a visitor's IP address, scoped to one organization (proof on consent records and form
+ * submissions without keeping the address itself).
+ */
+export function hashIp(orgId: string, ip: string): string {
+  return createHash("sha256").update(`${orgId}:ip:${ip}`).digest("hex");
+}

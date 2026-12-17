@@ -306,7 +306,7 @@ export class ExportService {
           filters: JSON.stringify(spec.filters),
           fields: spec.fields,
           contact_id: spec.contact_id,
-          requested_by_type: ctx.actor.type,
+          requested_by_type: ctx.actor.type as "user" | "api_key" | "system",
           requested_by: ctx.actor.id,
         })
         .execute();
@@ -453,7 +453,7 @@ export class ExportService {
   private mine(tx: Tx, ctx: TenantContext) {
     return tx
       .selectFrom("exports")
-      .where("requested_by_type", "=", ctx.actor.type)
+      .where("requested_by_type", "=", ctx.actor.type as "user" | "api_key" | "system")
       .where((eb) => (ctx.actor.id ? eb("requested_by", "=", ctx.actor.id) : eb("requested_by", "is", null)));
   }
 

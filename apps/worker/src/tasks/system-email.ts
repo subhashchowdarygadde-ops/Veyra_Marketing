@@ -12,7 +12,7 @@ export const SystemEmailPayload = z.object({
   to: z.string().email(),
   subject: z.string().min(1).max(200),
   text: z.string().min(1).max(20_000),
-  template: z.enum(["email_verification", "password_reset", "invitation"]),
+  template: z.enum(["email_verification", "password_reset", "invitation", "double_opt_in"]),
 });
 export type SystemEmail = z.infer<typeof SystemEmailPayload>;
 

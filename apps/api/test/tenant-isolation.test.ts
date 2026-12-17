@@ -81,6 +81,7 @@ beforeAll(async () => {
       },
     }),
   ).id;
+  ids.form = data(await b.client.post("/forms", { name: "B form", brand_id: b.defaultBrandId })).id;
 });
 afterAll(() => env.close());
 
@@ -93,6 +94,14 @@ describe("every route", () => {
     "POST /api/v1/auth/password/forgot",
     "POST /api/v1/auth/password/reset",
     "GET /api/v1/invitations/preview/:token",
+    // Public forms and the preference centre: anonymous by design (forms module).
+    "GET /api/v1/public/forms/:key",
+    "OPTIONS /api/v1/public/forms/:key",
+    "POST /api/v1/public/forms/:key/submit",
+    "OPTIONS /api/v1/public/forms/:key/submit",
+    "POST /api/v1/public/double-opt-in",
+    "POST /api/v1/public/preferences/view",
+    "POST /api/v1/public/preferences",
   ]);
 
   it("needs authentication unless it is explicitly public", async () => {
@@ -131,12 +140,15 @@ describe("every route", () => {
       "/api/v1/exports/": ids.export!,
       "/api/v1/merges/": ids.merge!,
       "/api/v1/segments/": ids.segment!,
+      "/api/v1/forms/": ids.form!,
     };
     // Bodies that pass validation, so the answer shows what the route does with a foreign id.
     const bodies: Record<string, unknown> = {
       "POST /api/v1/contacts/:id/consent": { channel: "email", status: "opted_out" },
       "POST /api/v1/contacts/:id/merge": { contact_ids: ["00000000-0000-7000-8000-000000000000"] },
       "PATCH /api/v1/segments/:id": { name: "x" },
+      "PATCH /api/v1/forms/:id": { name: "x" },
+      "POST /api/v1/contacts/:id/preference-link": { brand_id: null },
     };
     const idRoutes = env.routes.filter((r) => r.url.includes(":id"));
     expect(idRoutes.length).toBeGreaterThan(15);
@@ -173,6 +185,7 @@ describe("every route", () => {
       "/tags",
       "/lists",
       "/custom-fields",
+      "/forms",
       "/contact-views",
       "/subscription-topics",
       "/suppressions",

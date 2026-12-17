@@ -117,6 +117,17 @@ describe("a member limited to one brand", () => {
     expectStatus(await limited.client.post("/api-keys", { name: "k", permissions: ["content.read"] }), 403);
   });
 
+  it("sees and builds forms only in its brand", async () => {
+    const inX = data(await o.client.post("/forms", { name: "X form", brand_id: brandX })).id;
+    const inY = data(await o.client.post("/forms", { name: "Y form", brand_id: brandY })).id;
+    const listed = data<any[]>(await limited.client.get("/forms")).map((f) => f.id);
+    expect(listed).toContain(inX);
+    expect(listed).not.toContain(inY);
+    expectStatus(await limited.client.get(`/forms/${inY}`), 404);
+    expectStatus(await limited.client.get(`/forms/${inY}/submissions`), 404);
+    expectStatus(await limited.client.post("/forms", { name: "Sneaky", brand_id: brandY }), 404);
+  });
+
   it("sees only audit entries of its brand or of the whole organization", async () => {
     const entries = data<any[]>(await limited.client.get("/audit-logs?limit=100"));
     expect(entries.length).toBeGreaterThan(0);
@@ -291,6 +302,12 @@ describe("database brand keys (composite foreign keys)", () => {
     await expect(
       env.owner.query(
         "INSERT INTO subscription_topics (id, organization_id, brand_id, name) VALUES (gen_random_uuid(), $1, $2, 'Foreign')",
+        [o.orgId, other.defaultBrandId],
+      ),
+    ).rejects.toThrow(/foreign key/);
+    await expect(
+      env.owner.query(
+        "INSERT INTO forms (id, organization_id, brand_id, name, public_key, definition, settings) VALUES (gen_random_uuid(), $1, $2, 'Foreign', 'abcdefghijklmnopqrstuv', '{}', '{}')",
         [o.orgId, other.defaultBrandId],
       ),
     ).rejects.toThrow(/foreign key/);

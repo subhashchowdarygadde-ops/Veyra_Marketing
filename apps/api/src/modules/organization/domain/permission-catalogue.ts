@@ -42,8 +42,9 @@ export const PERMISSIONS: readonly PermissionDef[] = [
   p("lists.write", "Segments and lists", "Create and edit lists", true),
   p("tags.write", "Segments and lists", "Manage tags", true),
   p("compliance.manage", "Compliance", "Manage consent, suppression and data requests", true),
-  p("forms.write", "Forms and pages", "Create and edit forms"),
-  p("forms.publish", "Forms and pages", "Publish forms"),
+  p("forms.read", "Forms and pages", "View forms and their submissions", true),
+  p("forms.write", "Forms and pages", "Create and edit forms", true),
+  p("forms.publish", "Forms and pages", "Publish forms", true),
   // Campaigns, content, journeys (Phases 3–4)
   p("campaigns.read", "Campaigns", "View campaigns"),
   p("campaigns.write", "Campaigns", "Create and edit campaigns"),

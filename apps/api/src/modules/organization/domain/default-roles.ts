@@ -84,6 +84,7 @@ export const SYSTEM_ROLES: readonly SystemRole[] = [
       "content.write",
       "assets.write",
       "brand_kit.manage",
+      "forms.read",
       "forms.write",
       "pages.write",
       "social.read",

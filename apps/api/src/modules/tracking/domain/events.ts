@@ -88,6 +88,7 @@ export const TIMELINE_EVENTS = new Set([
   "segment.entered",
   "segment.exited",
   "form.submitted",
+  "form.confirmed",
 ]);
 
 /** The timeline entry for a domain event, or null when it is not about one contact. */

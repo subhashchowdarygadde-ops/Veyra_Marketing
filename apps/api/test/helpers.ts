@@ -34,6 +34,7 @@ export async function createTestEnv(overrides: Record<string, string> = {}): Pro
     LOG_LEVEL: process.env.TEST_LOG_LEVEL ?? "silent",
     RATE_LIMIT_PER_MINUTE: "100000",
     AUTH_RATE_LIMIT_PER_MINUTE: "100000",
+    PUBLIC_RATE_LIMIT_PER_MINUTE: "100000",
     ...overrides,
   });
   const { db } = createDb(config.DATABASE_URL, 5);

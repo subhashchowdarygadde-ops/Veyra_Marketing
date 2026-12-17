@@ -38,7 +38,7 @@ export interface SystemEmailPayload {
   subject: string;
   text: string;
   /** Lets tests and the dev mailbox tell messages apart without parsing text. */
-  template: "email_verification" | "password_reset" | "invitation";
+  template: "email_verification" | "password_reset" | "invitation" | "double_opt_in";
 }
 
 export async function enqueueSystemEmail(tx: Tx, email: SystemEmailPayload): Promise<void> {

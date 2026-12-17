@@ -1,0 +1,234 @@
+import { createHmac, timingSafeEqual } from "node:crypto";
+import type { Clock } from "../../../shared/clock.js";
+import { contactContext, requirePermission, type TenantContext } from "../../../shared/context.js";
+import type { Channel } from "../../../shared/db-schema.js";
+import { withTenant, type Db } from "../../../shared/db.js";
+import { AppError, notFound, validation } from "../../../shared/errors.js";
+import { audit } from "../../../shared/audit.js";
+import { hashIp, identifierHint } from "../../../shared/identifiers.js";
+import type { ConsentService } from "./consent-service.js";
+
+const CHANNELS: Channel[] = ["email", "sms", "whatsapp"];
+const LINK_DAYS = 30;
+
+interface LinkClaims {
+  /** organization, contact, brand (null = every brand's topics), expiry (unix seconds) */
+  o: string;
+  c: string;
+  b: string | null;
+  e: number;
+}
+
+export interface PublicRequest {
+  requestId: string;
+  ip: string | null;
+  userAgent: string | null;
+}
+
+/**
+ * Hosted preference centre (consent module). A contact opens it with a signed link (no account):
+ * the link names the organization, the contact, optionally a brand whose topics are shown, and an
+ * expiry. Every change goes into the consent ledger with source preference_centre.
+ */
+export class PreferenceService {
+  private readonly key: Buffer;
+
+  constructor(
+    private readonly db: Db,
+    private readonly clock: Clock,
+    private readonly consent: ConsentService,
+    secret: string,
+  ) {
+    // A key of its own, derived from the server secret, so links cannot be mistaken for sessions.
+    this.key = createHmac("sha256", secret).update("veyra-marketing:preference-links:v1").digest();
+  }
+
+  /** A link to the preference centre for one contact (valid 30 days). */
+  link(
+    orgId: string,
+    contactId: string,
+    brandId: string | null,
+    webPublicUrl: string,
+  ): { url: string; token: string; expires_at: Date } {
+    const exp = Math.floor(this.clock.now().getTime() / 1000) + LINK_DAYS * 86_400;
+    const payload = Buffer.from(
+      JSON.stringify({ o: orgId, c: contactId, b: brandId, e: exp } satisfies LinkClaims),
+    ).toString("base64url");
+    const token = `${payload}.${this.sign(payload)}`;
+    return {
+      token,
+      url: `${webPublicUrl.replace(/\/$/, "")}/preferences?token=${token}`,
+      expires_at: new Date(exp * 1000),
+    };
+  }
+
+  /** Support: a member with compliance.manage gets a link to send to the contact. */
+  async linkForMember(ctx: TenantContext, contactId: string, brandId: string | null, webPublicUrl: string) {
+    requirePermission(ctx, "compliance.manage");
+    await withTenant(this.db, ctx.orgId, async (tx) => {
+      const c = await tx.selectFrom("contacts").select("id").where("id", "=", contactId).executeTakeFirst();
+      if (!c) throw notFound("Contact");
+      if (brandId) {
+        const b = await tx.selectFrom("brands").select("id").where("id", "=", brandId).executeTakeFirst();
+        if (!b || (!ctx.brands.all && !ctx.brands.brandIds.includes(brandId))) throw notFound("Brand");
+      }
+      await audit(tx, ctx, {
+        action: "contact.preference_link_created",
+        subjectType: "contact",
+        subjectId: contactId,
+      });
+    });
+    return this.link(ctx.orgId, contactId, brandId, webPublicUrl);
+  }
+
+  /** What the person sees: their channels and the topics they can choose. */
+  async view(token: string) {
+    const claims = this.verify(token);
+    return withTenant(this.db, claims.o, async (tx) => {
+      const contact = await tx
+        .selectFrom("contacts")
+        .select(["id", "first_name", "primary_email", "primary_phone"])
+        .where("id", "=", claims.c)
+        .executeTakeFirst();
+      if (!contact) throw new AppError("not_found", "This link is no longer valid");
+      const org = await tx
+        .selectFrom("organizations")
+        .select(["display_name"])
+        .where("id", "=", claims.o)
+        .executeTakeFirstOrThrow();
+      const brand = claims.b
+        ? await tx.selectFrom("brands").select(["name"]).where("id", "=", claims.b).executeTakeFirst()
+        : null;
+      const summary = (await this.consent.summaries(tx, claims.o, [contact])).get(contact.id)!;
+      let topicsQuery = tx
+        .selectFrom("subscription_topics")
+        .select(["id", "name", "description", "channel", "brand_id"])
+        .where("archived_at", "is", null);
+      if (claims.b) topicsQuery = topicsQuery.where("brand_id", "=", claims.b);
+      const topics = await topicsQuery.orderBy("name").execute();
+      const subs = await tx
+        .selectFrom("contact_subscriptions")
+        .select(["topic_id", "status"])
+        .where("contact_id", "=", contact.id)
+        .where("topic_id", "is not", null)
+        .execute();
+      return {
+        organization: org.display_name,
+        brand: brand?.name ?? null,
+        first_name: contact.first_name,
+        email: contact.primary_email ? identifierHint("email", contact.primary_email.toLowerCase()) : null,
+        phone: contact.primary_phone ? identifierHint("sms", contact.primary_phone) : null,
+        channels: Object.fromEntries(
+          CHANNELS.filter((ch) => summary[ch].reachable).map((ch) => [
+            ch,
+            { status: summary[ch].status, suppressed: summary[ch].suppressed },
+          ]),
+        ),
+        topics: topics
+          .filter((t) => summary[t.channel].reachable)
+          .map((t) => ({
+            id: t.id,
+            name: t.name,
+            description: t.description,
+            channel: t.channel,
+            status: subs.find((s) => s.topic_id === t.id)?.status ?? "not_set",
+          })),
+      };
+    });
+  }
+
+  /**
+   * Applies the person's choices. Unsubscribing from a channel opts out of it as a whole;
+   * subscribing records consent with the preference centre as proof.
+   */
+  async update(
+    token: string,
+    input: {
+      channels?: Partial<Record<Channel, "opted_in" | "opted_out">>;
+      topics?: Record<string, "opted_in" | "opted_out">;
+    },
+    req: PublicRequest,
+  ) {
+    const claims = this.verify(token);
+    const ctx = contactContext(claims.o, claims.c, req);
+    await withTenant(this.db, claims.o, async (tx) => {
+      const contact = await tx
+        .selectFrom("contacts")
+        .select(["id", "primary_email", "primary_phone"])
+        .where("id", "=", claims.c)
+        .executeTakeFirst();
+      if (!contact) throw new AppError("not_found", "This link is no longer valid");
+      const evidence = {
+        via: "preference_centre",
+        ip_hash: req.ip ? hashIp(claims.o, req.ip) : null,
+        user_agent: req.userAgent?.slice(0, 300) ?? null,
+      };
+      if (input.topics) {
+        const ids = Object.keys(input.topics);
+        if (ids.length) {
+          let q = tx
+            .selectFrom("subscription_topics")
+            .select(["id", "channel"])
+            .where("id", "in", ids)
+            .where("archived_at", "is", null);
+          if (claims.b) q = q.where("brand_id", "=", claims.b);
+          const found = await q.execute();
+          if (found.length !== ids.length)
+            throw validation("Check your choices", [
+              { field: "topics", code: "not_found", message: "A topic is no longer available" },
+            ]);
+        }
+      }
+      for (const [channel, status] of Object.entries(input.channels ?? {}) as [
+        Channel,
+        "opted_in" | "opted_out",
+      ][])
+        await this.consent.recordInTx(tx, ctx, contact, {
+          channel,
+          status,
+          basis: status === "opted_in" ? "consent" : null,
+          source: "preference_centre",
+          evidence,
+        });
+      for (const [topicId, status] of Object.entries(input.topics ?? {})) {
+        const t = await tx
+          .selectFrom("subscription_topics")
+          .select("channel")
+          .where("id", "=", topicId)
+          .executeTakeFirstOrThrow();
+        await this.consent.recordInTx(tx, ctx, contact, {
+          channel: t.channel,
+          topic_id: topicId,
+          status,
+          basis: status === "opted_in" ? "consent" : null,
+          source: "preference_centre",
+          evidence,
+        });
+      }
+    });
+    return this.view(token);
+  }
+
+  private sign(payload: string) {
+    return createHmac("sha256", this.key).update(payload).digest("base64url");
+  }
+
+  private verify(token: string): LinkClaims {
+    const invalid = () =>
+      new AppError("not_found", "This link is not valid. Use the newest link you received.");
+    const [payload, sig] = token.split(".");
+    if (!payload || !sig) throw invalid();
+    const expected = Buffer.from(this.sign(payload));
+    const given = Buffer.from(sig);
+    if (expected.length !== given.length || !timingSafeEqual(expected, given)) throw invalid();
+    let claims: LinkClaims;
+    try {
+      claims = JSON.parse(Buffer.from(payload, "base64url").toString("utf8")) as LinkClaims;
+    } catch {
+      throw invalid();
+    }
+    if (claims.e * 1000 < this.clock.now().getTime())
+      throw new AppError("not_found", "This link has expired. Use the link in a newer email.");
+    return claims;
+  }
+}

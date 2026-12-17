@@ -11,6 +11,7 @@ export {
 } from "./application/consent-service.js";
 export { consentCondition, type ConsentConditionState } from "./application/segment-conditions.js";
 export { TopicService } from "./application/topic-service.js";
+export { PreferenceService, type PublicRequest } from "./application/preference-service.js";
 export { SuppressionService, type SuppressionInput } from "./application/suppression-service.js";
 export { channelState, CHANNELS, type ChannelState } from "./domain/marketability.js";
 export { consentRoutes, type ConsentServices } from "./presentation/routes.js";

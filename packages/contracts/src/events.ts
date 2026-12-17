@@ -143,6 +143,28 @@ export const EVENT_CATALOGUE = {
       "A contact stopped matching a segment (recorded when the segment's membership is refreshed).",
     data: z.strictObject({ segment_id: uuid, contact_id: uuid }),
   },
+  "form.submitted": {
+    version: 1,
+    subject: "form",
+    module: "forms",
+    description:
+      "Someone submitted a published form and the contact was created or updated (spam is not reported). `pending_confirmation` means a double opt-in email was sent.",
+    data: z.strictObject({
+      form_id: uuid,
+      submission_id: uuid,
+      contact_id: uuid,
+      form_version: z.number().int().positive(),
+      status: z.enum(["accepted", "pending_confirmation"]),
+      created: z.boolean(),
+    }),
+  },
+  "form.confirmed": {
+    version: 1,
+    subject: "form",
+    module: "forms",
+    description: "A contact confirmed a form submission with the double opt-in link; their consent is now recorded.",
+    data: z.strictObject({ form_id: uuid, submission_id: uuid, contact_id: uuid }),
+  },
   "contact.consent_changed": {
     version: 1,
     subject: "contact",
