@@ -1,0 +1,70 @@
+# Event Catalogue (v0.1, proposed)
+
+Envelope and rules: VEYRA **Event Standards v0.2** (as implemented by VEYRA Sales). `source` is always `veyra-marketing`. Names are `entity.verb_past`. All payloads are closed objects defined in `packages/contracts/src/events.ts` and published as JSON Schema; the outbox writer rejects anything that does not match. Payloads carry ids and business facts, not full PII dumps: consumers fetch details through the API with their own authorisation.
+
+```json
+{
+  "event_id": "0193f3d0-7c1e-7a40-9f6e-2b1d4b0c9a11",
+  "event_type": "lead.qualified",
+  "event_version": 1,
+  "source": "veyra-marketing",
+  "org_id": "0193a1b2-…",
+  "occurred_at": "2026-12-17T09:30:00Z",
+  "actor": { "type": "system", "id": "journey:0193…" },
+  "subject": { "type": "contact", "id": "0193…" },
+  "correlation_id": "req_01…",
+  "data": { }
+}
+```
+
+Actor types: `user`, `system` (jobs, journeys), `api_key`, `contact` (preference centre, form, unsubscribe), `integration` (inbound VEYRA event).
+
+## 1. Integration events (published to the outbox; available to webhooks and VEYRA apps)
+
+| Event | Subject | When | `data` (v1) | Phase |
+|---|---|---|---|---|
+| `contact.created` | contact | A contact was created by any path | `contact_id`, `source`, `audience_type`, `lifecycle_stage`, `email_present`, `phone_present`, `country` | 2 |
+| `contact.updated` | contact | Standard or custom attributes changed | `contact_id`, `changed_fields[]` | 2 |
+| `contact.merged` | contact | Duplicates merged | `survivor_id`, `merged_ids[]` | 2 |
+| `contact.deleted` | contact | Erased (DSR or user) | `contact_id`, `reason` | 2 |
+| `contact.consent_changed` | contact | Consent granted or withdrawn | `contact_id`, `channel`, `topic_id`, `status`, `basis`, `source` | 2 |
+| `contact.unsubscribed` | contact | Unsubscribed from all marketing on a channel | `contact_id`, `channel`, `via` (link, one_click, preference_centre, api) | 2 |
+| `contact.suppressed` | contact | Added to suppression | `contact_id`, `channel`, `reason` | 3 |
+| `contact.lifecycle_stage_changed` | contact | Stage changed | `contact_id`, `from`, `to` | 2 |
+| `list.member_added` / `list.member_removed` | list | | `list_id`, `contact_id` | 2 |
+| `segment.entered` / `segment.exited` | segment | Membership changed at refresh | `segment_id`, `contact_id` | 2 |
+| `form.submitted` | form | Valid submission accepted | `form_id`, `submission_id`, `contact_id`, `created_contact`, `utm` | 2 |
+| `form.confirmed` | form | Double opt-in confirmed | `form_id`, `contact_id` | 2 |
+| `campaign.scheduled` | campaign | | `campaign_id`, `channel`, `scheduled_at`, `estimated_recipients` | 3 |
+| `campaign.started` | campaign | Dispatch began | `campaign_id`, `recipients`, `excluded` | 3 |
+| `campaign.completed` | campaign | All intents resolved | `campaign_id`, `recipients`, `accepted`, `failed` | 3 |
+| `campaign.cancelled` | campaign | | `campaign_id`, `stage` (scheduled, sending), `sent_before_cancel` | 3 |
+| `message.delivered` / `message.bounced` / `message.complained` / `message.clicked` / `message.unsubscribed` | message | Normalised provider/tracking events | `message_id`, `contact_id`, `channel`, `campaign_id?`, `journey_id?`, plus `bounce_type` / `url_id` where relevant | 3 |
+| `journey.published` | journey | New version published | `journey_id`, `version` | 4 |
+| `journey.entered` / `journey.exited` / `journey.goal_reached` | journey_run | | `journey_id`, `version`, `run_id`, `contact_id`, `reason?` | 4 |
+| `journey.step_failed` | journey_run | Step exhausted retries | `journey_id`, `run_id`, `node_id`, `error_code` | 4 |
+| `lead.qualified` | contact | Contact met qualification rule or was handed off | `contact_id`, `qualification` (rule, score, manual, form), `score?`, `first_touch` and `last_touch` (`campaign_id`, `channel`, `utm`) | 7 (contract now) |
+| `conversion.recorded` | contact | A conversion was recorded (form goal, event, or from Sales) | `contact_id`, `conversion_id`, `type`, `value?`, `currency?`, `source` | 7 |
+| `page.published` | landing_page | | `page_id`, `version`, `url` | 5 |
+| `social_post.published` / `social_post.failed` | social_post | Network confirmed / gave up | `post_id`, `network`, `external_post_id?`, `error_code?` | 6 |
+
+## 2. Mapping from the brief's proposed names [§31]
+
+| Brief | Ecosystem name |
+|---|---|
+| `marketing.contact.created` | `contact.created` (source `veyra-marketing`) |
+| `marketing.contact.updated` | `contact.updated` |
+| `marketing.lead.qualified` | `lead.qualified` |
+| `marketing.campaign.completed` | `campaign.completed` |
+| `marketing.contact.converted` | `conversion.recorded` (a contact can convert many times) |
+| `sales.lead.created` | `lead.created` (source `veyra-sales`) — exists in Sales catalogue |
+| `sales.opportunity.won` | `deal.won` (source `veyra-sales`) — exists |
+| `sales.customer.created` | `company.created` / `contact.created` (source `veyra-sales`) — exist; `lead.converted` also useful |
+
+## 3. Internal activity events (contact timeline, not published by default)
+
+Stored in `contact_events` with a `type` from this list or a custom event name: `contact.created`, `form.submitted`, `page.viewed`, `message.sent`, `message.delivered`, `message.opened` (estimated), `message.clicked`, `message.bounced`, `message.unsubscribed`, `journey.entered`, `journey.exited`, `segment.entered`, `segment.exited`, `consent.changed`, `lead.qualified`, `sales.lead_created`, `sales.deal_won`, and customer custom events (`order_completed`, `trial_started`, …) defined in `event_definitions`.
+
+## 4. Versioning and delivery
+
+Additive fields keep `event_version`; removing or renaming bumps it and both versions are published during migration. Delivery is at-least-once; ordering is not guaranteed; consumers dedupe on `event_id` and use `occurred_at`.

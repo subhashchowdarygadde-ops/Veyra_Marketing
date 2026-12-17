@@ -1,0 +1,209 @@
+# Technical Architecture
+
+Status: Phase 0 design. Decisions are recorded as ADRs in [../decisions/](../decisions/).
+
+## 1. System context
+
+```mermaid
+flowchart LR
+  subgraph Users
+    Staff[Customer staff<br/>browser]
+    Contacts[Our customers' contacts<br/>email / browser]
+    Dev[Customer developers<br/>servers]
+  end
+  subgraph VEYRA_Marketing[VEYRA Marketing]
+    Web[apps/web<br/>Next.js]
+    API[apps/api<br/>Fastify]
+    Worker[apps/worker<br/>jobs + schedulers]
+    DB[(PostgreSQL 16<br/>RLS)]
+    S3[(S3<br/>assets, exports)]
+  end
+  Staff --> Web --> API
+  Contacts -- clicks, forms, pages, preference centre --> Web
+  Contacts -- tracking, form submit --> API
+  Dev -- REST, track/identify --> API
+  API <--> DB
+  Worker <--> DB
+  API --> S3
+  Worker --> S3
+  Worker -- send --> ESP[Email provider<br/>Amazon SES]
+  ESP -- delivery/bounce/complaint webhooks --> API
+  Worker -- SMS/WhatsApp (P1) --> MsgProv[Messaging providers]
+  Worker -- publish (P1) --> Social[Social network APIs]
+  Worker -- outbound webhooks / events --> Sales[VEYRA Sales<br/>other apps]
+  Sales -- conversion events --> API
+  Hub[VEYRA Hub<br/>future OIDC + entitlements] -. SSO, org identity .-> API
+```
+
+VEYRA Marketing never reads another VEYRA application's database and runs fully without VEYRA Sales or Hub being present [Confirmed §3].
+
+## 2. Deployables (one repository, three processes)
+
+| Deployable | Responsibility | Scales on |
+|---|---|---|
+| `apps/web` | Next.js (App Router). Authenticated app (`(app)` routes), auth pages, and the public runtime pages (`(runtime)`: hosted forms, landing pages, preference centre, unsubscribe confirmations). Server components call the API; no direct DB access. | Requests |
+| `apps/api` | Fastify HTTP API: app API (`/api/v1`), public API for integrations, public runtime endpoints (click redirect, pixel, form submit, track), provider webhooks. Writes to DB and enqueues jobs transactionally. | Requests |
+| `apps/worker` | Graphile Worker job runners and cron: audience preparation, dispatch, rendering, provider calls, webhook processing, journey steps, segment refresh, imports/exports, rollups, outbox relay, retention. | Queue depth |
+
+All three share the same `packages/*` and module code; the worker imports module application services, never HTTP routes. The same container image runs `api` or `worker` by command, as in VEYRA Sales.
+
+## 3. Layers [Confirmed §21]
+
+| Layer | Lives in | May depend on | Never |
+|---|---|---|---|
+| Presentation (web) | `apps/web/src/modules/<module>` | `packages/ui`, `packages/api-client`, `packages/validation` | Import API module code or SQL |
+| Presentation (API) | `apps/api/src/modules/<module>/presentation` (routes, DTO schemas) | Its module's application layer | Contain business rules or SQL |
+| Application | `.../<module>/application` (commands, queries, services, ports) | Its domain, other modules' **public interface** (`index.ts`), shared kernel | Import another module's internals |
+| Domain | `.../<module>/domain` (entities, value objects, rules, state machines, domain events) | Nothing but the shared kernel | I/O of any kind |
+| Infrastructure | `.../<module>/infrastructure` (repositories, provider adapters, queue adapters) | Kysely, SDKs | Leak SDK types upward |
+
+Trace for every feature: **UI page → api-client → route → command/query → domain rule → repository → table**. Each module README lists these paths.
+
+## 4. Backend modules and dependency rules
+
+Full catalogue: [MODULE_CATALOG.md](MODULE_CATALOG.md).
+
+```mermaid
+flowchart TB
+  identity --> organization
+  organization --> audit
+  subgraph Core
+    audience[audience<br/>contacts, fields, tags, lists]
+    consent
+    segmentation
+    events[tracking & events]
+  end
+  organization --> audience
+  audience --> consent
+  audience --> segmentation
+  events --> audience
+  segmentation --> events
+  content[content<br/>templates, blocks, assets, brands]
+  messaging[messaging<br/>pipeline + channel adapters]
+  messaging --> consent
+  messaging --> content
+  campaigns --> segmentation
+  campaigns --> messaging
+  journeys --> messaging
+  journeys --> segmentation
+  forms[forms & pages] --> audience
+  forms --> consent
+  social --> content
+  analytics -. reads rollups .-> events
+  integrations -. subscribes to outbox .-> Core
+```
+
+Rules (checked in CI by `eslint-plugin-boundaries` / dependency-cruiser):
+1. A module imports another module only through its `index.ts` public interface.
+2. No cycles. Where two modules need each other, the lower one publishes a **domain event** and the higher one reacts (e.g. `messaging` emits `message.clicked`; `journeys` and `segmentation` consume it).
+3. Each table has exactly one owning module; only that module's repositories write it. Reads across modules go through the owner's query service or a read model built from events.
+4. `analytics` reads only rollup/read-model tables, never transactional tables directly.
+
+## 5. Data access and query architecture
+
+- **Kysely** typed query builder over `pg`, with types generated from the migrated schema (`kysely-codegen`) in CI. Raw SQL allowed in repositories through Kysely's `sql` tag (parameterised) for CTEs, partitions and `FOR UPDATE SKIP LOCKED`.
+- **Tenant context:** every request/job opens a transaction with `SET LOCAL app.org_id` (same `withTenant` pattern as VEYRA Sales). The application role is subject to `FORCE ROW LEVEL SECURITY`. Repositories also filter by `organization_id` explicitly (belt and braces, and index use).
+- **Commands vs queries:** command handlers load aggregates through repositories and write in one transaction with outbox events and job enqueues; query services return DTOs with selected columns only, cursor pagination (`(sort_key, id)` keyset), server-side filter/sort.
+- **Segment compiler:** segment rule JSON (validated by Zod) → typed AST → Kysely query. Only whitelisted fields/operators; custom fields map to typed JSONB paths with expression indexes created when a field is flagged "usable in segments". Never string-concatenated SQL.
+- **Large sets:** never loaded into memory. Audience preparation streams with `INSERT … SELECT` into `campaign_recipients` in batches of 10k keyed by contact id ranges; exports stream with a server-side cursor to S3 multipart upload.
+- **Search:** PostgreSQL `pg_trgm` GIN indexes on name/email and `tsvector` for content titles; a unified `/search` query fans out to modules' search ports with per-module limits. An external search engine is deferred until p95 search > 500 ms at the launch scale target ([ADR-0005](../decisions/ADR-0005-events-and-analytics-storage.md)).
+- **Reporting:** rollup tables (`campaign_metrics_daily`, `journey_node_metrics_daily`, `audience_metrics_daily`, `form_metrics_daily`) updated incrementally by jobs from message/contact events; dashboards read only rollups.
+
+## 6. Background processing
+
+**Graphile Worker** on the same PostgreSQL ([ADR-0002](../decisions/ADR-0002-technology-stack.md)): transactional enqueue (a job commits with the business write), `job_key` de-duplication, run-at scheduling for waits, cron, exponential backoff, named queues for serialisation.
+
+| Queue / task family | Examples | Concurrency control |
+|---|---|---|
+| `dispatch:*` | `campaign.prepare_audience`, `campaign.dispatch_batch`, `message.send` | Per-org token bucket + per-provider rate limit stored in `rate_limits` table; batch size adapts to provider throttling |
+| `journey:*` | `journey.enter`, `journey.step` | `job_key = run_id:step_seq` makes each step idempotent |
+| `ingest:*` | `provider_webhook.process`, `event.ingest_batch` | Raw payload stored first (`inbound_webhooks`), processing is retryable |
+| `audience:*` | `import.process_chunk`, `segment.refresh`, `bulk.tag` | Chunked; progress rows for UI |
+| `analytics:*` | `rollup.campaign`, `rollup.daily` | Cron + event-driven |
+| `platform:*` | `outbox.relay`, `webhook.deliver`, `retention.purge`, `export.build` | Per-subscription ordering where needed |
+
+Failures after max attempts move to a **dead-letter** status visible in Settings → Operations (internal ops view for VEYRA staff in Phase 8) with retry/discard actions. Backpressure: dispatchers check provider and org buckets and re-schedule with delay instead of failing.
+
+Thresholds to revisit (documented, not built): move queueing to SQS if job throughput > 2,000 jobs/s sustained or Postgres CPU from queue > 30%.
+
+## 7. Messaging pipeline ([ADR-0007](../decisions/ADR-0007-messaging-pipeline.md))
+
+```mermaid
+sequenceDiagram
+  participant C as Campaign / Journey
+  participant M as messaging.Pipeline
+  participant E as Eligibility (consent, suppression, caps, quiet hours)
+  participant R as Renderer (Liquid + MJML)
+  participant L as Rate limiter
+  participant A as Channel adapter (SES)
+  participant P as Provider
+  C->>M: createIntents(recipients, content ref, category)
+  M->>E: check(contact, channel, purpose)
+  E-->>M: eligible / skipped(reason)
+  M->>R: render(content version, contact context)
+  M->>L: acquire(org, provider)
+  M->>A: send(normalised message, idempotency key)
+  A->>P: provider API
+  P-->>A: accepted (provider message id)
+  A-->>M: ProviderResult{accepted|rejected|retryable}
+  P-->>M: webhook → normalised MessageEvent (delivered, bounced, complained…)
+```
+
+Channel-specific logic stays in adapters: `EmailAdapter`, `SmsAdapter`, `WhatsAppAdapter`, `PushAdapter`, each implementing `send()`, `parseWebhook()`, `verifyWebhook()`, `capabilities()`. The campaign engine and journey engine only know `MessageIntent` and `MessageEvent`.
+
+## 8. Journey engine ([ADR-0008](../decisions/ADR-0008-journey-engine.md))
+
+- Definition (`journey_versions.definition` JSONB: nodes, edges, settings) is validated by a domain validator before publish and becomes immutable.
+- Entry: trigger events are matched by a `journey_triggers` index (event type + org) → `journey.enter` job → `journey_runs` row (unique per journey version + contact unless re-entry allowed).
+- Each step executes one node, writes a `journey_run_steps` row, and schedules the next job (immediately, or `run_at` for waits). Wait-for-event nodes register a `journey_waits` row consumed by the event router, with a timeout job.
+- Goals and exit conditions are checked on every relevant event and before every step.
+- Idempotency: `job_key` per step; actions with side effects pass an idempotency key down (`run_id:node_id:attempt-agnostic`).
+
+## 9. Events: three kinds, three tables
+
+| Kind | Purpose | Table | Retention default |
+|---|---|---|---|
+| **Domain/integration events** | Cross-module and cross-app facts (`contact.created`, `campaign.completed`) | `outbox_events` (+ `outbox_consumptions`) | 30 days after published |
+| **Contact activity events** | Timeline, segmentation, journeys (`message.clicked`, `form.submitted`, custom `track` events, page views) | `contact_events` partitioned monthly by `occurred_at` | 13 months raw (configurable 3–25), rollups kept |
+| **Message delivery events** | Provider lifecycle per message | `message_events` partitioned monthly | 13 months |
+
+Ecosystem envelope and catalogue: [EVENT_CATALOG.md](../integration-contracts/EVENT_CATALOG.md).
+
+## 10. Content rendering ([ADR-0009](../decisions/ADR-0009-content-model-and-rendering.md))
+
+Block document (JSON, versioned schema in `packages/content-model`) → email: MJML → HTML + plain-text part; landing pages: React server render to static HTML cached at CDN. Personalization: **LiquidJS** in strict mode with a whitelisted context (`contact`, `org`, `campaign`, `unsubscribe_url`…), no custom tags, output auto-escaped, render timeout and size limits. HTML blocks are sanitised with an allow-list (no scripts, no event handlers).
+
+## 11. Integration model
+
+- Inbound: REST API with API keys (scoped), track/identify, provider webhooks (signature-verified, stored raw, processed async), VEYRA events (signed webhooks per ecosystem contract).
+- Outbound: transactional outbox → relay → signed webhooks to subscriptions (customer endpoints, VEYRA Sales). Retries with exponential backoff for 72 h, delivery log, manual replay.
+- Identity: local auth behind the `AuthProvider` interface from the VEYRA authentication contract; Hub OIDC becomes another provider without changing modules.
+
+## 12. Observability
+
+OpenTelemetry SDK in api and worker (traces + metrics), pino JSON logs with `request_id`, `job_id`, `org_id` (no PII; email addresses hashed in logs), CloudWatch as sink in AWS, error tracking via Sentry-compatible adapter ([Open] D-07 vendor). Key SLOs/alerts: API 5xx rate, p95 latency, queue lag per family, dead-letter count, provider error rate, bounce/complaint rate per org, webhook processing lag, DB CPU/connections, partition creation job.
+
+## 13. Repository structure [Recommendation, adapted from brief §23]
+
+```text
+veyra-marketing/
+├── apps/
+│   ├── web/                  Next.js; src/app/(auth|app|runtime), src/modules/<module>/{pages,components,hooks,state,services,types,tests}
+│   ├── api/                  Fastify; src/modules/<module>/{domain,application,infrastructure,presentation,tests,README.md}, src/shared, src/bootstrap
+│   └── worker/               src/bootstrap, src/tasks (thin: each task calls a module application service), src/cron
+├── packages/
+│   ├── ui/                   Design-system components + tokens (Storybook)
+│   ├── api-client/           Typed client generated from OpenAPI
+│   ├── contracts/            Zod schemas for API DTOs and event payloads; generates OpenAPI + event JSON Schemas
+│   ├── content-model/        Block document schema, MJML + HTML renderers, Liquid context
+│   ├── segment-model/        Segment rule schema + validator (compiler lives in api module)
+│   ├── i18n/                 Locale utilities, message catalogues
+│   ├── config/               eslint, tsconfig, boundaries rules
+│   └── testing/              Factories, tenant fixtures, fake providers
+├── database/                 migrations/ (SQL), seeds/, scripts/ (migrate, partition maintenance), tests/ (RLS, schema)
+├── infrastructure/           docker/ (images, compose for local), aws/ (IaC later, after approval)
+├── docs/                     This blueprint and living docs
+└── scripts/
+```
+
+Folders are created only when a module needs them [Confirmed §23].
