@@ -55,6 +55,7 @@ import {
   ViewService,
   audienceRoutes,
 } from "./modules/audience/index.js";
+import { SegmentService, segmentationRoutes } from "./modules/segmentation/index.js";
 
 export interface AppDeps {
   config: AppConfig;
@@ -154,6 +155,7 @@ export async function buildApp({ config, db, clock, breachCheck = noBreachCheck,
   const imports = new ImportService(db, clock, contacts, consent, files);
   const merges = new MergeService(db, clock, consent);
   const exportsService = new ExportService(db, clock, contacts, consent, files);
+  const segments = new SegmentService(db, clock);
 
   // ----- HTTP plumbing -----
   await app.register(helmet, {
@@ -288,6 +290,7 @@ export async function buildApp({ config, db, clock, breachCheck = noBreachCheck,
         exports: exportsService,
       });
       consentRoutes(v1, { consent, topics, suppressions });
+      segmentationRoutes(v1, { segments });
     },
     { prefix: "/api/v1" },
   );
@@ -316,6 +319,7 @@ export async function buildApp({ config, db, clock, breachCheck = noBreachCheck,
       customFields,
       views,
       imports,
+      segments,
       merges,
       exports: exportsService,
     },

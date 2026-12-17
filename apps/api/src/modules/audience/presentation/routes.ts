@@ -55,6 +55,7 @@ const ContactFilters = z
     q: z.string().trim().max(200).optional(),
     tag_id: z.uuid().optional(),
     list_id: z.uuid().optional(),
+    segment_id: z.uuid().optional(),
     lifecycle_stage: Lifecycle.optional(),
     source: z.enum(["manual", "import", "api", "form", "integration"]).optional(),
     created_from: z.coerce.date().optional(),

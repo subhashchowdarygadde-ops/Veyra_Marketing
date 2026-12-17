@@ -473,3 +473,40 @@ table.table {
   font-size: 1.4rem;
   font-weight: 600;
 }
+
+/* Segment rule builder: nested groups of conditions. */
+.rule-builder {
+  border: 0;
+  padding: 0;
+  margin: 16px 0 0;
+}
+.rule-group {
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--accent-600);
+  border-radius: 8px;
+  padding: 12px;
+  margin: 8px 0;
+  display: grid;
+  gap: 8px;
+}
+.rule {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+.rule select,
+.rule input {
+  width: auto;
+}
+.rule-error {
+  flex-basis: 100%;
+}
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}

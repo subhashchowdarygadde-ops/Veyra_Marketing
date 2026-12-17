@@ -4,6 +4,17 @@ All notable changes to VEYRA Marketing. Format: [Keep a Changelog](https://keepa
 
 ## [Unreleased]
 
+### Added (Phase 2, slice 2c: segments)
+- Migration `0004_segments`: segments (shared or of one brand), their rule versions, materialised memberships and a refresh log, with forced row-level security, and a narrow function that lists segments due for the hourly refresh.
+- New `segmentation` module. Rules are a tree of all/any groups (up to 3 levels and 50 conditions) over contact fields, custom fields marked segmentable, tags, lists and consent (marketable, subscribed, unsubscribed, no consent, suppressed; per channel or topic). Rules compile to SQL with bound values only; dates use the organization's time zone.
+- API: `/segments` (list, create, get with the last 10 refreshes, update with versions, archive, restore, refresh, members) and `/segments/estimate` (count and a sample of 10, without saving). Contacts and exports take a `segment_id` filter.
+- Worker: `segments:refresh` recomputes one segment in a transaction and emits `segment.entered` / `segment.exited`; `segments:schedule` runs hourly and queues segments whose rules depend on dates or that are an hour old.
+- Web: Audience › Segments with a rule builder (nested groups, per-condition errors), a count before saving, members, refresh history, and segment filters on Contacts and Exports.
+- Permission `segments.write` is now available.
+
+### Changed
+- End-to-end tests raise the API's per-address rate limit, since every browser in the suite shares one address.
+
 ### Added (Phase 2, slice 2b: imports, merge, exports)
 - Migration `0003_imports_exports`: imports, import row errors, contact merges (with an undo snapshot) and exports, with forced row-level security, plus narrow functions to move consent proof between contacts of one organization and for the hourly clean-up.
 - CSV import: upload, delimiter detection, suggested column mapping (standard and custom fields, tags), modes (upsert, create only, update only), tags and a list for every row, consent with an attestation, batches of 500 with resume and cancel, row errors and a downloadable report of the failed rows.

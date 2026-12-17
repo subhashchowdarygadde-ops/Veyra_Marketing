@@ -4,7 +4,15 @@ import Link from "next/link";
 import { useEffect, useState, type FormEvent } from "react";
 import { ImportStatusBadge } from "@/components/audience";
 import { DateTime, EmptyState, ErrorAlert, Field, Notice, PageHeader } from "@/components/ui";
-import { LIFECYCLE_STAGES, get, post, type ContactExport, type ContactList, type Tag } from "@/lib/api";
+import {
+  LIFECYCLE_STAGES,
+  get,
+  post,
+  type ContactExport,
+  type ContactList,
+  type Segment,
+  type Tag,
+} from "@/lib/api";
 import { useSession } from "@/lib/session";
 import { useAction, useLoad } from "@/lib/use-async";
 
@@ -14,8 +22,11 @@ export default function ExportsPage() {
   const exports = useLoad(() => get<ContactExport[]>("/exports"));
   const lists = useLoad(() => get<ContactList[]>("/lists"));
   const tags = useLoad(() => get<Tag[]>("/tags"));
+  const segments = useLoad(() =>
+    permissions.has("segments.read") ? get<Segment[]>("/segments") : Promise.resolve([] as Segment[]),
+  );
   const action = useAction();
-  const [filters, setFilters] = useState({ list_id: "", tag_id: "", lifecycle_stage: "" });
+  const [filters, setFilters] = useState({ list_id: "", tag_id: "", lifecycle_stage: "", segment_id: "" });
   const [requested, setRequested] = useState(false);
 
   const busy = exports.data?.some((e) => e.status === "queued" || e.status === "running");
@@ -57,6 +68,20 @@ export default function ExportsPage() {
                 {lists.data?.map((l) => (
                   <option key={l.id} value={l.id}>
                     {l.name}
+                  </option>
+                ))}
+              </select>
+            </Field>
+            <Field label="Segment" name="exp-segment">
+              <select
+                id="exp-segment"
+                value={filters.segment_id}
+                onChange={(e) => setFilters({ ...filters, segment_id: e.target.value })}
+              >
+                <option value="">Any segment</option>
+                {segments.data?.map((sg) => (
+                  <option key={sg.id} value={sg.id}>
+                    {sg.name}
                   </option>
                 ))}
               </select>

@@ -41,6 +41,7 @@ const OWNERSHIP = {
     "exports",
   ],
   consent: ["subscription_topics", "consent_records", "contact_subscriptions", "suppressions"],
+  segmentation: ["segments", "segment_versions", "segment_memberships", "segment_refreshes"],
 };
 /** Reads of another module's tables that are allowed, with the reason. */
 const ALLOWED_READS = {
@@ -50,11 +51,26 @@ const ALLOWED_READS = {
     brands: "brand checks for files and API keys",
     organization_members: "usage counts members",
   },
-  audience: { brands: "lists belong to a brand; archived brands take no new lists" },
+  audience: {
+    brands: "lists belong to a brand; archived brands take no new lists",
+    segment_memberships: "contacts and exports can be filtered by segment",
+    segments: "a segment filter checks that the caller may see the segment",
+  },
   consent: {
     brands: "topics belong to a brand; archived brands take no new topics",
     contacts: "eligibility and the consent ledger need the contact's addresses",
     contact_identifiers: "a new suppression is linked to the contact that uses the address",
+  },
+  segmentation: {
+    contacts: "rules are evaluated over contacts; members are shown with their names",
+    contact_tags: "tag conditions",
+    list_memberships: "list conditions",
+    tags: "rules may only name existing tags",
+    lists: "rules may only name lists of the segment's brand or shared ones",
+    subscription_topics: "consent conditions may name a topic of the segment's brand or a shared one",
+    custom_field_definitions: "custom field conditions are typed by their definition",
+    organizations: "date conditions use the organization's time zone",
+    brands: "segments belong to a brand; archived brands take no new segments",
   },
 };
 

@@ -250,3 +250,12 @@ What the platform foundation actually does, where it refines the design above:
 - **No second copy of contact data.** The uploaded file stays in object storage; the error report is rebuilt from it on request. Import and export files are private to the person who made them; exports expire after 7 days.
 - **Merge keeps an undo snapshot.** A merge stores the survivor and merged contacts (row, identifiers, memberships, consent state) for 30 days. The consent ledger moves through a narrow `SECURITY DEFINER` function, so the ledger stays append-only for the application role. Undo is allowed only while the survivor is unchanged, so it can never overwrite later edits or consent changes.
 - **Files are owned by `platform`, used by `audience` through `FilesPort`** (open, store, download, remove), wired in `app.ts` like `ConsentPort`.
+
+## 19. Phase 2 implementation notes (slice 2c: segments)
+
+- **The `segmentation` module owns segments, never contacts.** Rules are validated in `domain/rules.ts` (pure) and compiled in `application/compiler.ts` into one SQL condition over `contacts`, with column names from a fixed allow-list and every value bound. Consent conditions come from the consent module (`consentCondition`), so what "marketable" means is defined in one place. Reads of audience tables (contacts, tags, lists, custom field definitions) are declared in `scripts/check-boundaries.mjs`.
+- **Membership is materialised.** A refresh runs in one transaction: `INSERT … SELECT … RETURNING` for contacts that now match and `DELETE … RETURNING` for those that no longer do, then one `segment.entered` / `segment.exited` event per change through the outbox (`enqueueEvents`, chunks of 1000). A refresh that times out (300 s) or names a field that no longer exists keeps the previous membership and is logged as failed.
+- **When segments refresh.** On save and on request (job key `segment:<id>` collapses repeats), and hourly (`segments:schedule`) for rules that depend on the date and for segments older than an hour. Refreshing on every contact change waits for outbox delivery (later phase); campaigns will refresh a segment right before sending.
+- **Estimates are live and bounded.** `POST /segments/estimate` counts with a 10 s statement timeout and returns 10 sample contacts; nothing is saved.
+- **Brands.** A segment is shared (all-brand members only) or belongs to one brand and may then use only shared lists and topics and those of its brand. Members follow the same 404 rules as lists.
+

@@ -16,10 +16,15 @@ import {
   S3Storage,
   type ObjectStorage,
 } from "./modules/platform/index.js";
+import {
+  SEGMENT_REFRESH_TASK,
+  SEGMENTS_SCHEDULE_TASK,
+  SegmentService,
+} from "./modules/segmentation/index.js";
 
 export { createDb } from "./shared/db.js";
 export { systemClock } from "./shared/clock.js";
-export { IMPORT_TASK, EXPORT_TASK };
+export { IMPORT_TASK, EXPORT_TASK, SEGMENT_REFRESH_TASK, SEGMENTS_SCHEDULE_TASK };
 
 /** Hourly clean-up of audience data that expires: export files and merge snapshots. */
 export const AUDIENCE_CLEANUP_TASK = "audience:cleanup";
@@ -61,6 +66,7 @@ export function createJobHandlers({ db, clock, storage }: JobDeps) {
   const imports = new ImportService(db, clock, contacts, consent, files);
   const exports = new ExportService(db, clock, contacts, consent, files);
   const merges = new MergeService(db, clock, consent);
+  const segments = new SegmentService(db, clock);
 
   const ids = (payload: unknown, key: string): { org: string; id: string } | null => {
     const p = payload as Record<string, unknown> | null;
@@ -84,6 +90,15 @@ export function createJobHandlers({ db, clock, storage }: JobDeps) {
       await exports.run(p.org, p.id);
       return true;
     },
+    [SEGMENT_REFRESH_TASK]: async (payload: unknown): Promise<boolean> => {
+      const p = ids(payload, "segment_id");
+      const trigger = (payload as { trigger?: unknown }).trigger;
+      if (!p || (trigger !== "saved" && trigger !== "manual" && trigger !== "scheduled")) return false;
+      await segments.refresh(p.org, p.id, trigger);
+      return true;
+    },
+    /** Queues refreshes of segments that are due; returns how many. */
+    [SEGMENTS_SCHEDULE_TASK]: async (): Promise<number> => segments.scheduleDue(),
     [AUDIENCE_CLEANUP_TASK]: async (): Promise<{
       exports_expired: number;
       merge_snapshots_cleared: number;

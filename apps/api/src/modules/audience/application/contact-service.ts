@@ -56,6 +56,8 @@ export interface ContactFilters {
   q?: string;
   tag_id?: string;
   list_id?: string;
+  /** Members of a segment as of its last refresh. */
+  segment_id?: string;
   lifecycle_stage?: LifecycleStage;
   source?: ContactSource;
   created_from?: Date;
@@ -128,6 +130,7 @@ export class ContactService {
     const cursor = decodeCursor(q.cursor);
     return withTenant(this.db, ctx.orgId, async (tx) => {
       if (q.list_id) await this.assertListVisible(tx, ctx, q.list_id);
+      if (q.segment_id) await this.assertSegmentVisible(tx, ctx, q.segment_id);
       const base = this.filtered(tx, q);
       let page = base.select(COLUMNS.map((c) => `contacts.${c}` as const));
       if (cursor)
@@ -760,6 +763,15 @@ export class ContactService {
             .where("list_memberships.list_id", "=", q.list_id!),
         ),
       );
+    if (q.segment_id)
+      query = query.where(({ exists, selectFrom }) =>
+        exists(
+          selectFrom("segment_memberships")
+            .select(sql`1`.as("x"))
+            .whereRef("segment_memberships.contact_id", "=", "contacts.id")
+            .where("segment_memberships.segment_id", "=", q.segment_id!),
+        ),
+      );
     return query;
   }
 
@@ -805,6 +817,17 @@ export class ContactService {
     const { primary_email, primary_phone, ...rest } = c;
     const name = [c.first_name, c.last_name].filter(Boolean).join(" ") || null;
     return { ...rest, email: primary_email, phone: primary_phone, name, marketing: marketing ?? null };
+  }
+
+  /** A segment filter names a segment the caller may see (segments are owned by segmentation). */
+  async assertSegmentVisible(tx: Tx, ctx: TenantContext, segmentId: string) {
+    const segment = await tx
+      .selectFrom("segments")
+      .select("brand_id")
+      .where("id", "=", segmentId)
+      .executeTakeFirst();
+    if (!segment) throw notFound("Segment");
+    assertBrandAccess(ctx, segment.brand_id, "Segment");
   }
 
   private async assertListVisible(tx: Tx, ctx: TenantContext, listId: string) {

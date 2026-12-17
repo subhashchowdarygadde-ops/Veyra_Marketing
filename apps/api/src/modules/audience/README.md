@@ -10,7 +10,7 @@
 | Jobs | `audience_import:run`, `audience_export:run`, hourly `audience:cleanup`; handlers in `apps/api/src/jobs.ts`, run by `apps/worker` |
 | Tests | `apps/api/test/audience.test.ts`, `imports.test.ts`, `brand-isolation.test.ts`, `tenant-isolation.test.ts`, `unit/audience-rules.test.ts`, `apps/worker/test/tasks.test.ts`, `apps/web/e2e/audience.spec.ts`, `imports.spec.ts` |
 
-**Owns tables:** `contacts`, `contact_identifiers`, `custom_field_definitions`, `tags`, `contact_tags`, `lists`, `list_memberships`, `contact_views`, `imports`, `import_errors`, `contact_merges`, `exports`. Reads `brands` (a list's brand must be active).
+**Owns tables:** `contacts`, `contact_identifiers`, `custom_field_definitions`, `tags`, `contact_tags`, `lists`, `list_memberships`, `contact_views`, `imports`, `import_errors`, `contact_merges`, `exports`. Reads `brands` (a list's brand must be active) and `segments` / `segment_memberships` (the contacts list and exports filter by segment).
 
 **Depends on:** `consent` through `ConsentPort` (marketing state, consent on import, merge and undo, data subject records) and `platform` files through `FilesPort`. Identifier normalisation is in the shared kernel (`shared/identifiers.ts`) so consent matches suppressions with the same rules.
 
@@ -22,4 +22,4 @@
 
 **Events:** `contact.created`, `contact.updated`, `contact.lifecycle_stage_changed`, `contact.deleted`, `contact.merged`, `contact.merge_undone`, `list.member_added`, `list.member_removed`, `import.finished`.
 
-Known limitations (slice 2b): one primary email and phone per contact (others are kept as secondary identifiers after a merge); CSV only (no Excel files); no automatic duplicate suggestions; segments arrive in slice 2c; sorting is newest first only.
+Known limitations (slice 2c): one primary email and phone per contact (others are kept as secondary identifiers after a merge); CSV only (no Excel files); no automatic duplicate suggestions; sorting is newest first only.

@@ -20,9 +20,6 @@ export default function AudienceLayout({ children }: { children: ReactNode }) {
             {s.label}
           </Link>
         ))}
-        <p className="small muted" style={{ padding: "12px 8px" }}>
-          Segments arrive in the next Phase 2 release.
-        </p>
       </nav>
       <div>{children}</div>
     </div>

@@ -46,6 +46,9 @@ export default defineConfig({
         MFA_ENCRYPTION_KEY: Buffer.alloc(32, 9).toString("base64"),
         STORAGE_LOCAL_DIR: "/tmp/veyra-marketing-e2e-files",
         LOG_LEVEL: "warn",
+        // Every browser in the suite shares one address; the per-address limit is meant for real
+        // clients (rate limiting itself is covered by the API tests).
+        RATE_LIMIT_PER_MINUTE: "3000",
       },
     },
     // The worker runs imports and exports. System emails are left queued (no mail server), so the
