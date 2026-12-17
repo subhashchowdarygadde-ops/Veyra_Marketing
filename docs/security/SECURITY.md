@@ -1,0 +1,85 @@
+# Security Architecture
+
+Target checklist: OWASP ASVS 4.0 Level 2. Passing tests is not a security certification [§47]; an external penetration test is planned before general availability (Phase 8).
+
+## 1. Threat model (top risks)
+
+| # | Threat | Impact | Primary controls |
+|---|---|---|---|
+| T1 | Cross-tenant data access (IDOR, missing filter, job without context) | Critical: contact lists leak | App authorization + forced RLS, 404 on cross-org ids, route-table-driven isolation tests, jobs carry org |
+| T2 | **Platform abused for spam/phishing** by a tenant | Critical: shared IP/domain reputation, legal exposure | Sign-up verification, new-tenant caps, domain authentication before bulk, content and link scanning, auto-pause on bounce/complaint thresholds, acceptable-use policy, ops review queue |
+| T3 | Account takeover | High | Argon2id, breached-password check, MFA (required for owners/admins by policy), rate limiting, session revocation, login alerts |
+| T4 | Stored XSS via templates, landing pages, form definitions | High | Content model (no raw HTML by default), sanitised HTML blocks, Liquid autoescape, strict CSP on app and runtime origins, runtime on a separate origin from app |
+| T5 | Template injection / code execution | High | LiquidJS strict mode, no custom tags, whitelisted context, render time/size limits |
+| T6 | SSRF via webhooks, link checks, image fetch | High | Outbound HTTP through an egress client that blocks private/link-local/metadata IPs, DNS-rebinding safe, timeouts |
+| T7 | Forged provider webhooks (fake bounces/unsubscribes) | Medium | Signature verification, org resolved from our own message index |
+| T8 | Leaked API keys | High | Hashed at rest, prefix shown, scoped, IP allow-list option, last-used, rotation, secret scanning partner prefix (`vm_live_`) |
+| T9 | Form spam / contact pollution / list bombing | Medium | Honeypot, timing, rate limits, optional CAPTCHA adapter, double opt-in |
+| T10 | Malicious uploads | Medium | Type sniffing, size limits, image re-encode, malware scan (ClamAV task or S3 scanning service), served from separate asset domain with `Content-Disposition` |
+| T11 | Data exfiltration by insider/over-privileged user | Medium | Granular permissions (export separate from read), export audit, watermarking export metadata, notifications to owners on large exports |
+| T12 | Secrets exposure | High | AWS Secrets Manager + KMS; provider and social tokens stored as secret refs; no secrets in logs, env dumps or error messages |
+
+## 2. Controls
+
+**Authentication and sessions.** Argon2id (memory ≥ 19 MiB), HIBP k-anonymity check, lockout with exponential backoff per account and IP, uniform responses, email verification, TOTP MFA + recovery codes, session cookies HTTP-only/Secure/SameSite=Lax, CSRF double-submit token on state-changing requests, idle 30 min / absolute 12 h (configurable), session list and revoke, re-authentication for sensitive actions (API keys, domain changes, role changes, org deletion, enabling live sending). Password reset tokens single-use, 30 min, hashed.
+
+**Authorization.** Permission catalogue in code; roles map to permissions with scopes (`all`, `team`, `own`). Checked in application services (not only routes). Public runtime endpoints have their own narrow capability tokens.
+
+**Input and output.** Zod validation at every boundary (API, jobs, webhooks, imports); parameterised queries only (Kysely); output encoding by React; HTML sanitisation allow-list; CSV export formula-injection escaping (`=`, `+`, `-`, `@` prefixed).
+
+**Transport and storage.** TLS 1.2+ everywhere (HSTS preload on app domains), RDS and S3 encryption at rest with KMS, field-level encryption for MFA secrets and channel credentials, private S3 buckets with presigned URLs (≤ 15 min).
+
+**Rate limiting.** Per IP and per principal at the edge (WAF) and in the app (Postgres-backed token buckets; Redis only if measured contention requires it).
+
+**Audit.** Security-relevant and send-relevant actions logged with actor, subject, request id, redacted diffs: logins, MFA changes, role/permission changes, API keys, exports, imports, deletions, consent overrides, campaign launches, journey publishes, domain/sender changes, sending mode changes.
+
+**Logging.** Structured JSON; PII minimised (emails hashed with a per-environment key; no message bodies; no tokens); logs retained 30 days hot.
+
+**Supply chain.** Lockfile, `pnpm audit` in CI (fail on high/critical), Dependabot, pinned base images, SBOM per image, signed images (later).
+
+## 3. Roles and permissions [Confirmed §37]
+
+Permission codes (`module.action[.scope]`):
+
+| Permission group | Codes |
+|---|---|
+| Contacts | contacts.read, contacts.write, contacts.import, contacts.export, contacts.delete, contacts.merge |
+| Segments & lists | segments.read, segments.write, lists.write, tags.write |
+| Campaigns | campaigns.read, campaigns.write, campaigns.send, campaigns.approve |
+| Journeys | journeys.read, journeys.write, journeys.publish |
+| Content | content.read, content.write, assets.write, brand.manage |
+| Forms & pages | forms.write, forms.publish, pages.write, pages.publish |
+| Social | social.read, social.write, social.publish, social.accounts.manage |
+| Analytics | analytics.read, analytics.export |
+| Integrations | developers.manage (API keys, webhooks), integrations.manage |
+| Compliance | compliance.manage (suppression, consent policies, DSR, retention) |
+| Organization | org.settings.manage, org.members.manage, org.roles.manage, org.audit.read, org.billing.manage, channels.manage, domains.manage |
+
+| Role | Summary |
+|---|---|
+| Owner | Everything, including org deletion and live-sending enablement; at least one owner always |
+| Admin | Everything except org deletion and ownership transfer |
+| Marketing Manager | All marketing modules incl. send/publish/approve, compliance; no member/role management |
+| Campaign Manager | Campaigns and journeys write + send/publish, segments, content; no approve when approvals are on; no export |
+| Content Editor | Content, templates, assets, forms/pages write; no send/publish |
+| Analyst | Read everything, analytics export; no write |
+| Viewer | Read-only, no exports |
+
+Approval workflows (org policy): campaigns above N recipients, journey publishes, landing-page publishes, social posts → require `*.approve` by someone other than the author.
+
+## 4. Sending abuse prevention (multi-tenant ESP risk)
+
+- New org: verified email, business details, sending limit tier 0 (e.g. 500/day), cannot bulk-send from free-mail From addresses, must authenticate a domain.
+- Import attestation: user confirms lawful basis and source; lists with high role-account or invalid ratios are flagged.
+- Limits rise automatically with good metrics; drop on bad ones.
+- Auto-pause: org bounce rate > 5% or complaint rate > 0.3% in rolling 24 h (warning at 2% / 0.1%). Resume requires ops review.
+- Content checks: links scanned against Safe Browsing-type lists (adapter), known phishing patterns, URL shorteners flagged.
+- Ops console for VEYRA staff: review queue, org sending status, kill switch per org.
+
+## 5. Privacy and compliance support
+
+See [GLOBAL_READINESS.md](GLOBAL_READINESS.md). The product provides mechanisms (consent ledger, preference centre, suppression, DSR, retention, audit); customers remain responsible for their lawful use. No marketing claims of "automatic compliance".
+
+## 6. Security testing (see TESTING.md)
+
+Route-table tenant isolation suite, RLS catalogue test, authz matrix tests per role, ZAP baseline scan in CI against staging, dependency audit, secret scanning, template-injection and XSS payload corpus against renderers, SSRF tests for egress client, annual third-party penetration test.

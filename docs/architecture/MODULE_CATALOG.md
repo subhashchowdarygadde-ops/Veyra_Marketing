@@ -1,0 +1,30 @@
+# Module Catalogue
+
+Every backend module lives in `apps/api/src/modules/<name>/` and has a README with: responsibility, public interface, owned tables, events published/consumed, jobs, permissions, and the UI pages that use it. The matching frontend module lives in `apps/web/src/modules/<name>/`.
+
+| # | Module (`name`) | Responsibility | Owns (tables) | Publishes | Consumes | May depend on | Phase |
+|---|---|---|---|---|---|---|---|
+| 1 | `identity` | Users, credentials, sessions, MFA, auth providers (local now, Hub OIDC later) | users, user_credentials, sessions, mfa_factors, password_resets | user.signed_up | — | — | 1 |
+| 2 | `organization` | Orgs, members, invitations, roles, permissions, teams, org settings, brands | organizations, memberships, invitations, roles, role_permissions, teams, team_members, brands | organization.created, organization.member_added | user.* | identity | 1 |
+| 3 | `audit` | Append-only audit log, export | audit_logs | — | — (called synchronously) | — | 1 |
+| 4 | `platform` | Entitlements, usage meters, feature flags, files (S3 abstraction), API keys, idempotency keys, outbox relay, ops view | entitlements, usage_counters, feature_flags, files, api_keys, idempotency_keys, outbox_events, outbox_consumptions | — | all (relay) | organization | 1 |
+| 5 | `audience` | Contacts, identifiers, custom fields, tags, lists, accounts, imports, exports, merge, DSR | contacts, contact_identifiers, custom_field_definitions, tags, contact_tags, lists, list_memberships, accounts, imports, import_errors, exports, contact_merges | contact.created/updated/merged/deleted, list.member_added | form.submitted, conversion.recorded | organization, platform, consent (interface) | 2 |
+| 6 | `consent` | Consent ledger, subscription topics, preference centre tokens, suppression, compliance policies, retention policies | consent_records, subscription_topics, contact_subscriptions, suppressions, compliance_policies, retention_policies | contact.consent_changed, contact.unsubscribed, contact.suppressed | message.bounced, message.complained | organization | 2 |
+| 7 | `tracking` | Event definitions, custom event ingestion (track/identify), anonymous profiles, identity links, web sessions, contact_events store | event_definitions, contact_events*, anonymous_profiles, identity_links, tracking_sources | event.received | message.*, form.submitted (writes timeline) | audience (interface) | 2 |
+| 8 | `segmentation` | Segment definitions, compiler, estimates, membership materialisation, entered/exited | segments, segment_versions, segment_memberships, segment_refreshes | segment.entered, segment.exited | contact.*, event.received, message.* | audience, consent, tracking (read ports) | 2 |
+| 9 | `forms` | Forms, fields, submissions, double opt-in, spam protection | forms, form_versions, form_submissions, double_opt_in_tokens | form.submitted, form.confirmed | — | audience, consent, content | 2 |
+| 10 | `content` | Templates, saved blocks, content versions, assets, folders, brand kits, rendering | content_documents, content_versions, saved_blocks, assets, asset_folders, brand_kits, asset_usages | — | — | platform (files), organization (brands) | 3 (assets/brand 6) |
+| 11 | `messaging` | Pipeline, eligibility, frequency caps, quiet hours, rate limits, channel connections, sender identities, domains, provider adapters, message log, delivery events, link tracking | channel_connections, sending_domains, sender_identities, messages*, message_events*, tracked_links, rate_limits, inbound_webhooks, send_reputation | message.sent/delivered/bounced/complained/opened/clicked/unsubscribed | — | consent, content, audience (read) | 3 |
+| 12 | `campaigns` | Campaign lifecycle, versions, audiences, approvals, scheduling, A/B, dispatch orchestration, recipients snapshot | campaigns, campaign_versions, campaign_audiences, campaign_recipients*, campaign_approvals, campaign_variants | campaign.scheduled/started/completed/cancelled | message.* (status) | segmentation, messaging, content | 3 |
+| 13 | `journeys` | Journey definitions, versions, triggers, runs, steps, waits, goals, monitoring, playbooks | journeys, journey_versions, journey_triggers, journey_runs, journey_run_steps*, journey_waits, playbooks | journey.entered/exited/goal_reached/step_failed | contact.*, form.submitted, segment.*, message.*, event.received | messaging, segmentation, audience | 4 |
+| 14 | `pages` | Landing pages, versions, publishing, domains, SEO, page views | landing_pages, landing_page_versions, custom_domains | page.published | — | content, forms | 5 |
+| 15 | `social` | Social accounts (tokens in secrets store), posts, versions, schedules, publications | social_accounts, social_posts, social_post_versions, social_publications | social_post.published/failed | — | content, platform | 6 |
+| 16 | `analytics` | Metric catalogue, rollups, reports, saved reports, attribution touchpoints, conversions, health score | metric_definitions, *_metrics_daily, attribution_touchpoints, conversions, saved_reports | conversion.recorded | message.*, form.*, journey.*, contact.*, sales.* | — (reads its own read models) | 3 onward |
+| 17 | `integrations` | Webhook subscriptions and deliveries, VEYRA app connections, inbound VEYRA events, third-party connectors | webhook_subscriptions, webhook_deliveries, app_connections | lead.qualified (on behalf of audience rules) | outbox (all) | platform | 3 (webhooks), 7 (Sales) |
+| 18 | `notifications` | In-app notifications and alert emails to staff | notifications, notification_preferences | — | journey.step_failed, campaign.*, approvals | organization | 3 |
+| 19 | `ai` | AI provider adapter, prompts, usage metering, safety filters | ai_requests | — | — | platform | 6 |
+| 20 | `home` | Needs-attention rules and command-centre read model | attention_items | — | many | analytics (read) | 3 |
+
+`*` = partitioned by month.
+
+Billing (payments for VEYRA's own subscriptions) is **not** a module here; Phase 1 builds entitlements and metering only ([Open] D-09).
