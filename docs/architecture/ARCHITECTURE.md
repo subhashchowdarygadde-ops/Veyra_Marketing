@@ -1,6 +1,6 @@
 # Technical Architecture
 
-Status: Phase 0 design. Decisions are recorded as ADRs in [../decisions/](../decisions/).
+Status: Phase 0 design; stack (D-02), region (D-01) and tenancy/brands (D-03) **accepted** 17 Dec 2026. Decisions are recorded as ADRs in [../decisions/](../decisions/).
 
 ## 1. System context
 
@@ -181,9 +181,21 @@ Block document (JSON, versioned schema in `packages/content-model`) → email: M
 
 ## 12. Observability
 
-OpenTelemetry SDK in api and worker (traces + metrics), pino JSON logs with `request_id`, `job_id`, `org_id` (no PII; email addresses hashed in logs), CloudWatch as sink in AWS, error tracking via Sentry-compatible adapter ([Open] D-07 vendor). Key SLOs/alerts: API 5xx rate, p95 latency, queue lag per family, dead-letter count, provider error rate, bounce/complaint rate per org, webhook processing lag, DB CPU/connections, partition creation job.
+OpenTelemetry SDK in api and worker (traces + metrics), pino JSON logs with `request_id`, `job_id`, `org_id` (no PII; email addresses hashed in logs), CloudWatch as sink in AWS, error tracking via Sentry SaaS (free tier first) behind an adapter (accepted, D-07). Key SLOs/alerts: API 5xx rate, p95 latency, queue lag per family, dead-letter count, provider error rate, bounce/complaint rate per org, webhook processing lag, DB CPU/connections, partition creation job.
 
-## 13. Repository structure [Recommendation, adapted from brief §23]
+## 13. Brands (multi-brand without workspaces) — [ADR-0012](../decisions/ADR-0012-brands-now-workspaces-later.md)
+
+- `organization` owns `brands` and `membership_brands`; every org gets a default brand during onboarding, in the same transaction that creates the organization. Organizations create and manage further brands without workspaces.
+- **Brand isolation:** organization RLS is the hard tenant boundary; inside it, brand-scoped data is isolated by composite foreign keys (no cross-brand references) and by brand access on memberships and API keys, applied in one scope helper. A member without access to a brand gets 404 for its objects.
+- Brand-scoped modules (`campaigns`, `journeys`, `content`, `forms`, `pages`, `messaging` senders/domains, `social`) take `brand_id` on create and expose `?filter[brand_id]=` on lists. Repositories apply the brand filter through one shared helper (`scopeFilter(query, ctx)`), which is also where a workspace predicate would be added later.
+- The messaging pipeline resolves brand → sender identity, footer address, preference-centre theme and tracking domain at render time; the audience (contacts, consent, suppression) is organization-wide, so a person unsubscribing from all marketing is suppressed for every brand, while topic-level preferences can be brand-specific.
+- The same scope helper is where a workspace predicate would be added later.
+
+## 14. Region independence — [ADR-0011](../decisions/ADR-0011-hosting.md)
+
+Initial cell: **AWS Mumbai (`ap-south-1`)**. Code never contains a region: AWS clients, bucket names, SES configuration sets, KMS keys and public hostnames come from configuration keyed by `CELL_ID`. Each organization records its `data_region`; jobs, files and email for that org use the cell's resources. Adding an EU cell means deploying the same stack with different configuration and enabling the sign-up router; no module changes.
+
+## 15. Repository structure [Recommendation, adapted from brief §23]
 
 ```text
 veyra-marketing/

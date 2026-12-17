@@ -27,4 +27,4 @@ Every backend module lives in `apps/api/src/modules/<name>/` and has a README wi
 
 `*` = partitioned by month.
 
-Billing (payments for VEYRA's own subscriptions) is **not** a module here; Phase 1 builds entitlements and metering only ([Open] D-09).
+Billing (payments for VEYRA's own subscriptions) is **not** a module here; Phase 1 builds entitlements and metering only (accepted, D-09).

@@ -2,7 +2,9 @@
 
 *Marketing and Customer Engagement Platform. Part of the VEYRA ecosystem.*
 
-Status: **Draft for product-owner review**, 17 Dec 2026. Nothing in this repository is implemented yet; every item below is at status **Planned** (see [DEVELOPMENT_PROGRESS.md](../DEVELOPMENT_PROGRESS.md)).
+Status: **Reviewed; Phase 1 decisions accepted**, 17 Dec 2026. Nothing in this repository is implemented yet; every item below is at status **Planned** (see [DEVELOPMENT_PROGRESS.md](../DEVELOPMENT_PROGRESS.md)).
+
+> **Accepted 17 Dec 2026 (product owner):** all recommendations in [OPEN_DECISIONS.md](OPEN_DECISIONS.md), including D-01 hosting in **AWS Mumbai (`ap-south-1`)** with a region-independent architecture; D-02 the **VEYRA Sales TypeScript stack** wherever practical, with no dependency on Sales code; D-03 **no workspaces in v1, Brands** for multi-brand organizations with a data model that can add workspaces later. Details in [OPEN_DECISIONS.md](OPEN_DECISIONS.md#accepted-decisions).
 
 Legend used across these documents: **[Confirmed]** stated in the master brief; **[Recommendation]** my proposal, change it if wrong; **[Open]** needs a product-owner decision ([OPEN_DECISIONS.md](OPEN_DECISIONS.md)).
 
@@ -22,7 +24,7 @@ Legend used across these documents: **[Confirmed]** stated in the master brief; 
 | 10 | Development roadmap | [product/PRODUCT_ROADMAP.md](product/PRODUCT_ROADMAP.md) |
 | 11 | Open decisions | [OPEN_DECISIONS.md](OPEN_DECISIONS.md) |
 | 12 | Progress framework | [../DEVELOPMENT_PROGRESS.md](../DEVELOPMENT_PROGRESS.md) |
-| + | Hosting and cost estimates | [deployment/DEPLOYMENT.md](deployment/DEPLOYMENT.md) |
+| + | Hosting and cost estimates | [deployment/DEPLOYMENT.md](deployment/DEPLOYMENT.md), [deployment/EU_REGION_PLAN.md](deployment/EU_REGION_PLAN.md) |
 | + | Testing strategy | [testing/TESTING.md](testing/TESTING.md) |
 
 ## Discovery: what I inspected
@@ -33,9 +35,9 @@ Legend used across these documents: **[Confirmed]** stated in the master brief; 
 
 ## The ten decisions that shape everything else
 
-1. **Same stack family as VEYRA Sales, with three deliberate differences** ([ADR-0002](decisions/ADR-0002-technology-stack.md)). TypeScript end to end, Next.js web, Fastify + Zod API, PostgreSQL 16 with RLS. Differences: a **separate worker process** with a Postgres-backed job queue (Graphile Worker) instead of in-process timers, because sending and journeys are Marketing's core workload; **Kysely** as a typed query builder, because segments compile user-defined conditions into SQL and string-built SQL is where injection and tenant leaks happen; and **monthly-partitioned event tables** from day one.
+1. **Same stack as VEYRA Sales wherever practical (accepted, D-02), with three additions Sales has no workload for** ([ADR-0002](decisions/ADR-0002-technology-stack.md)). TypeScript end to end, Next.js web, Fastify + Zod API, PostgreSQL 16 with RLS. Differences: a **separate worker process** with a Postgres-backed job queue (Graphile Worker) instead of in-process timers, because sending and journeys are Marketing's core workload; **Kysely** as a typed query builder, because segments compile user-defined conditions into SQL and string-built SQL is where injection and tenant leaks happen; and **monthly-partitioned event tables** from day one.
 2. **Modular monolith, three deployables** (web, api, worker) from one repository ([ADR-0001](decisions/ADR-0001-modular-monolith.md)).
-3. **Tenant = organization**, enforced twice: application authorization and PostgreSQL forced RLS, exactly as Sales does, so Hub can issue the same `org_id` to both apps ([ADR-0003](decisions/ADR-0003-tenant-isolation.md)).
+3. **Tenant = organization; Brands, not workspaces, in v1 (accepted, D-03)** ([ADR-0012](decisions/ADR-0012-brands-now-workspaces-later.md)). Tenant isolation is enforced twice: application authorization and PostgreSQL forced RLS, exactly as Sales does, so Hub can issue the same `org_id` to both apps ([ADR-0003](decisions/ADR-0003-tenant-isolation.md)).
 4. **One audience model, not an email list.** A contact has many identifiers (email, phone, external ids, anonymous ids) and a separate consent ledger per channel and purpose. Nothing is marketable without a consent basis ([ADR-0006](decisions/ADR-0006-audience-and-consent.md)).
 5. **One message pipeline for every channel.** Campaigns and journeys both produce *message intents*; a single dispatcher applies suppression, consent, frequency caps, quiet hours and provider rate limits, then hands off to channel adapters ([ADR-0007](decisions/ADR-0007-messaging-pipeline.md)).
 6. **Journeys are a durable state machine on Postgres**, not a distributed workflow platform. Published versions are immutable snapshots; each contact's run advances step by step through idempotent jobs ([ADR-0008](decisions/ADR-0008-journey-engine.md)).
@@ -50,7 +52,7 @@ Legend used across these documents: **[Confirmed]** stated in the master brief; 
 |---|---|---|
 | Phase order: Email (3) → Automation (4) → Forms (5) | Move **basic forms** (hosted + embeddable, consent capture, double opt-in) into the Audience phase; keep the landing-page builder in Phase 5 | Forms are how audiences legally grow, and the brief's own example journey starts with a form submission. Without forms, automation has no realistic trigger in testing. |
 | Top-level navigation of 9 items incl. Integrations | 8 items: **Home, Audience, Campaigns, Journeys, Content, Forms & Pages, Social, Analytics**; Integrations moves under Settings → *Apps & developers* | Integrations is set up once and visited rarely; Audience comes before Campaigns because everything starts from it. ([INFORMATION_ARCHITECTURE.md](product/INFORMATION_ARCHITECTURE.md)) |
-| Workspaces as a tenant layer under organization | **No workspace layer in v1.** Organization is the tenant; multi-brand needs are covered by *brands* (brand kit + sender identities + footer address) | A second scoping layer touches every query, permission and URL. The need is real for agencies but not for the brief's SMB target. [Open] D-03 |
+| Workspaces as a tenant layer under organization | **No workspace layer in v1.** Organization is the tenant; multi-brand needs are covered by *brands* (brand kit + sender identities + footer address) | **Accepted (D-03).** A second scoping layer touches every query, permission and URL. Brand-scoped objects carry `brand_id` so workspaces can be added later ([ADR-0012](decisions/ADR-0012-brands-now-workspaces-later.md)). |
 | Event names `marketing.contact.created` | `contact.created` with `source: "veyra-marketing"` | Matches the envelope VEYRA Sales already ships. |
 | Measure opens | Show opens, but label them **"Opens (estimated)"** and exclude machine opens where detectable; success metrics default to clicks and conversions | Apple Mail Privacy Protection and image proxies inflate opens. |
 | (not in brief) | **Sending-reputation protection for a multi-tenant sender**: new-tenant sending limits, domain authentication before bulk sends, automatic pause on high bounce/complaint rates, acceptable-use policy | One bad tenant can damage deliverability for every tenant on shared infrastructure. This is the biggest operational risk of the product. |
@@ -79,4 +81,4 @@ Estimates are calendar weeks for one engineer working with Claude Code at the pa
 
 ## Decisions I need from you
 
-Listed with a recommendation each in [OPEN_DECISIONS.md](OPEN_DECISIONS.md). The ones that block Phase 1: **D-01 hosting region**, **D-02 stack confirmation**, **D-03 workspaces**. The rest can wait until their phase.
+Listed with a recommendation each in [OPEN_DECISIONS.md](OPEN_DECISIONS.md). All 11 decisions (D-01 to D-11) are accepted as recommended, so nothing blocks Phase 1. Two actions fall to the product owner later: apply for SES production access at the start of Phase 3 (D-05) and register the tracking and pages domains before Phases 3 and 5 (D-10).

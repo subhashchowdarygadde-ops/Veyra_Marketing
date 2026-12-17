@@ -1,6 +1,6 @@
 # ADR-0010: Email provider: Amazon SES behind an adapter
 
-Status: **Proposed** (17 Dec 2026)
+Status: **Accepted** (17 Dec 2026, product owner: D-05). The product owner applies for SES production access when Phase 3 starts.
 
 **Options evaluated.**
 

@@ -1,17 +1,23 @@
 # Open Decisions
 
-Only decisions that genuinely need the product owner. Each has a recommendation; if you agree, reply "accept D-xx" (or "accept all") and the ADRs move to Accepted.
+Only decisions that genuinely need the product owner. **All 11 decisions are accepted** (D-01 to D-03 and D-04 to D-11, 17 Dec 2026). New decisions are added to the table below as they arise. Each has a recommendation; if you agree, reply "accept D-xx" (or "accept all") and the ADRs move to Accepted.
 
 | Id | Decision | Options | Recommendation | Why | Blocks |
 |---|---|---|---|---|---|
-| **D-01** | Launch hosting region | (a) ap-south-1 Mumbai, same as VEYRA Sales; (b) eu-central-1 Frankfurt; (c) us-east-1 | **(a) Mumbai for staging and first production cell**, with the stack region-parameterised and an EU cell added when the first EU customer requires EU residency | Same AWS account/ops as Sales; SES available there; latency fine for India/Middle East/APAC; GDPR does not require EU hosting (transfers via SCCs), but some EU buyers will ask, hence cells | Phase 1 infra (staging only in MVP slice) |
-| **D-02** | Confirm technology stack | (a) Sales stack family + Kysely + Graphile Worker + worker app (ADR-0002); (b) exact Sales stack; (c) other | **(a)** | Shares people and patterns with Sales; additions fix Marketing-specific needs (segment SQL composition, durable delays, bulk isolation) | Phase 1 |
-| **D-03** | Workspaces under organizations | (a) No workspace layer in v1, *brands* for multi-brand; (b) workspaces from day one | **(a)** | A second scope touches every query, URL and permission; SMB target rarely needs it; brands cover sender/brand separation | Phase 1 schema |
-| **D-04** | First commercial launch scope | (a) After Phase 4 (audience, forms, email, journeys); (b) after Phase 3 (no journeys); (c) after Phase 6 | **(a)** | Journeys are the core differentiator; launching without them competes on price with Mailchimp/Brevo | Planning |
-| **D-05** | Email provider account | (a) Amazon SES in the VEYRA AWS account (ADR-0010); (b) Postmark/SendGrid | **(a)** — and you apply for SES production access when Phase 3 starts | Lowest cost, same cloud; adapter keeps options open | Phase 3 live sending |
-| **D-06** | Email/page editor | (a) Build on own block model (ADR-0009); (b) licence Unlayer/Beefree | **(a)**, time-boxed to 4 weeks with (b) as fallback | No per-seat licence, one model for email + pages + blocks | Phase 3 |
-| **D-07** | Error tracking vendor | Sentry SaaS, self-hosted GlitchTip, CloudWatch only | **Sentry SaaS free/team tier** behind an adapter | Low cost, best DX; easy to replace | Phase 1 (free tier, no paid commitment) |
-| **D-08** | Packaging principle | Bill by (a) marketable contacts; (b) all contacts; (c) sends only | **(a)**, with sends included per tier and usage add-ons | Honest differentiator vs Mailchimp; aligns cost with value | Phase 1 entitlements model (not pricing itself) |
-| **D-09** | VEYRA's own subscription billing for Marketing | (a) Entitlements/metering now, billing later via a payment provider or VEYRA Hub; (b) build billing now | **(a)** | Hub is expected to own suite subscriptions; avoids duplicate billing code | Phase 1 |
-| **D-10** | Domains | App `marketing.veyra.com`; API `api.marketing.veyra.com`; tracking `t.veyra-mail.com` (separate registrable domain); pages `veyra.site` | **As listed**; register the separate tracking/pages domains | A separate domain for customer tracking/pages isolates app cookies and reputation | Phase 3 (tracking), Phase 5 (pages) |
-| **D-11** | Sales-side changes for integration | Raise requests in the Sales project for: outbound event relay, lead `external_refs`/attribution fields, inbound `lead.qualified` endpoint | **Raise them when Phase 7 is planned** (no Sales changes now, per brief) | Brief forbids modifying Sales from this project | Phase 7 |
+| — | No open decisions | | | | |
+
+## Accepted decisions
+
+| Id | Decision | Accepted (17 Dec 2026) | Recorded in |
+|---|---|---|---|
+| D-01 | Hosting region | AWS Mumbai (`ap-south-1`) for the initial deployment, prioritising cost efficiency. The architecture stays region-independent so EU hosting and data residency can be added later without major restructuring. | [ADR-0011](decisions/ADR-0011-hosting.md), [DEPLOYMENT.md](deployment/DEPLOYMENT.md), [GLOBAL_READINESS.md](security/GLOBAL_READINESS.md) §4 |
+| D-02 | Technology stack | The same TypeScript stack as VEYRA Sales wherever practical, reusing its proven patterns and conventions, while VEYRA Marketing stays independently deployable with no dependency on VEYRA Sales code. | [ADR-0002](decisions/ADR-0002-technology-stack.md) |
+| D-03 | Workspaces | No separate workspaces in v1. Brands support businesses with several brands under one organization. The data model stays extensible so workspace-level separation can be added later if genuinely required. | [ADR-0012](decisions/ADR-0012-brands-now-workspaces-later.md), [ADR-0003](decisions/ADR-0003-tenant-isolation.md), [DATABASE_SCHEMA.md](database/DATABASE_SCHEMA.md) |
+| D-04 | First commercial launch scope | Launch after Phase 4: audience, forms, email campaigns and journeys, plus the hardening slice. | [PRODUCT_ROADMAP.md](product/PRODUCT_ROADMAP.md) |
+| D-05 | Email provider | Amazon SES in the VEYRA AWS account, behind the email adapter. The product owner applies for SES production access when Phase 3 starts; until then sending mode stays `capture`. | [ADR-0010](decisions/ADR-0010-email-provider.md) |
+| D-06 | Email and page editor | Build on our own block model, time-boxed to 4 weeks in Phase 3; fall back to licensing Unlayer or Beefree if exceeded. | [ADR-0009](decisions/ADR-0009-content-model-and-rendering.md) |
+| D-07 | Error tracking | Sentry SaaS (free tier first) behind an adapter. | [ARCHITECTURE.md](architecture/ARCHITECTURE.md) §12 |
+| D-08 | Packaging principle | Bill by marketable contacts (never unsubscribed or suppressed ones), sends included per tier, SMS/WhatsApp/AI/dedicated IPs as usage add-ons. Prices are set later. | [COMPETITOR_ANALYSIS.md](product/COMPETITOR_ANALYSIS.md) §3 |
+| D-09 | VEYRA's own subscription billing | Phase 1 builds entitlements and usage metering only; payment collection comes later through a payment provider or VEYRA Hub. | [MODULE_CATALOG.md](architecture/MODULE_CATALOG.md) |
+| D-10 | Domains | App `marketing.veyra.com`, API `api.marketing.veyra.com`, tracking on a separate registrable domain (proposed `veyra-mail.com`), hosted pages on `veyra.site`. The product owner registers the separate domains before Phase 3 (tracking) and Phase 5 (pages); final names can still change. | [INFORMATION_ARCHITECTURE.md](product/INFORMATION_ARCHITECTURE.md) §1 |
+| D-11 | VEYRA Sales changes for integration | Raise the three Sales-side requests (outbound event relay, lead source/`external_refs` fields, inbound `lead.qualified` endpoint) when Phase 7 is planned; no Sales changes before then. | [VEYRA_INTEGRATION_CONTRACT.md](integration-contracts/VEYRA_INTEGRATION_CONTRACT.md) §3.3 |
