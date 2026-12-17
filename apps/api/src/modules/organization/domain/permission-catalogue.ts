@@ -1,0 +1,72 @@
+/**
+ * Permission catalogue (SECURITY.md §3). Codes are module.action. Permissions for modules that are
+ * not built yet are listed so roles are complete from day one; `available` says whether anything in
+ * the product checks them yet, and the UI shows the others as "Planned".
+ */
+export interface PermissionDef {
+  code: string;
+  group: string;
+  label: string;
+  available: boolean;
+}
+
+const p = (code: string, group: string, label: string, available = false): PermissionDef => ({
+  code,
+  group,
+  label,
+  available,
+});
+
+export const PERMISSIONS: readonly PermissionDef[] = [
+  // Organization and platform (Phase 1)
+  p("org.settings.manage", "Organization", "Edit organization settings", true),
+  p("org.members.manage", "Organization", "Invite and manage members", true),
+  p("org.roles.manage", "Organization", "Create and edit roles", true),
+  p("org.audit.read", "Organization", "View the audit log", true),
+  p("org.usage.read", "Organization", "View plan and usage", true),
+  p("brands.manage", "Brands", "Create and edit brands", true),
+  p("developers.manage", "Developers", "Manage API keys and webhooks", true),
+  p("assets.write", "Content", "Upload and manage files", true),
+  p("content.read", "Content", "View content and files", true),
+  // Audience (Phase 2)
+  p("contacts.read", "Contacts", "View contacts"),
+  p("contacts.write", "Contacts", "Create and edit contacts"),
+  p("contacts.import", "Contacts", "Import contacts"),
+  p("contacts.export", "Contacts", "Export contacts"),
+  p("contacts.delete", "Contacts", "Delete contacts"),
+  p("contacts.merge", "Contacts", "Merge duplicate contacts"),
+  p("segments.read", "Segments and lists", "View segments and lists"),
+  p("segments.write", "Segments and lists", "Create and edit segments"),
+  p("lists.write", "Segments and lists", "Create and edit lists"),
+  p("tags.write", "Segments and lists", "Manage tags"),
+  p("compliance.manage", "Compliance", "Manage consent, suppression and data requests"),
+  p("forms.write", "Forms and pages", "Create and edit forms"),
+  p("forms.publish", "Forms and pages", "Publish forms"),
+  // Campaigns, content, journeys (Phases 3–4)
+  p("campaigns.read", "Campaigns", "View campaigns"),
+  p("campaigns.write", "Campaigns", "Create and edit campaigns"),
+  p("campaigns.send", "Campaigns", "Schedule and send campaigns"),
+  p("campaigns.approve", "Campaigns", "Approve campaigns"),
+  p("content.write", "Content", "Create and edit templates"),
+  p("brand_kit.manage", "Content", "Manage brand kits"),
+  p("journeys.read", "Journeys", "View journeys"),
+  p("journeys.write", "Journeys", "Create and edit journeys"),
+  p("journeys.publish", "Journeys", "Publish journeys"),
+  p("channels.manage", "Channels", "Manage sending domains and channels"),
+  p("analytics.read", "Analytics", "View reports"),
+  p("analytics.export", "Analytics", "Export reports"),
+  // Later phases
+  p("pages.write", "Forms and pages", "Create and edit landing pages"),
+  p("pages.publish", "Forms and pages", "Publish landing pages"),
+  p("social.read", "Social", "View social posts"),
+  p("social.write", "Social", "Create and edit social posts"),
+  p("social.publish", "Social", "Publish social posts"),
+  p("social.accounts.manage", "Social", "Connect social accounts"),
+  p("integrations.manage", "Developers", "Manage integrations"),
+];
+
+export const PERMISSION_CODES: ReadonlySet<string> = new Set(PERMISSIONS.map((x) => x.code));
+
+export function isKnownPermission(code: string): boolean {
+  return PERMISSION_CODES.has(code);
+}

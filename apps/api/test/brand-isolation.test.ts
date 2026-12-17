@@ -1,0 +1,195 @@
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import {
+  Client,
+  addMember,
+  createTestEnv,
+  data,
+  expectStatus,
+  ownerWithOrg,
+  type TestEnv,
+} from "./helpers.js";
+
+/**
+ * Brand isolation (ADR-0012, PLT-12): a member or API key limited to some brands sees and changes
+ * nothing of the other brands; for them those brands and their objects do not exist (404).
+ */
+let env: TestEnv;
+let o: Awaited<ReturnType<typeof ownerWithOrg>>;
+let brandX: string;
+let brandY: string;
+let limited: Awaited<ReturnType<typeof addMember>>;
+const fileIn: Record<string, string> = {};
+
+async function upload(c: Client, brandId: string | null, name: string) {
+  const created = data(
+    await c.post("/files", { filename: name, mime_type: "text/plain", size_bytes: 5, brand_id: brandId }),
+  );
+  expectStatus(
+    await c.req("PUT", `/files/${created.file.id}/content`, "hello", {
+      "content-type": "application/octet-stream",
+    }),
+    204,
+  );
+  expectStatus(await c.post(`/files/${created.file.id}/complete`), 200);
+  return created.file.id as string;
+}
+
+beforeAll(async () => {
+  env = await createTestEnv();
+  o = await ownerWithOrg(env, "Multi Brand Co");
+  brandX = data(await o.client.post("/brands", { name: "Brand X" })).id;
+  brandY = data(await o.client.post("/brands", { name: "Brand Y" })).id;
+  limited = await addMember(env, o.client, "marketing_manager", {
+    brand_access: "selected",
+    brand_ids: [brandX],
+  });
+  fileIn.x = await upload(o.client, brandX, "x.txt");
+  fileIn.y = await upload(o.client, brandY, "y.txt");
+  fileIn.shared = await upload(o.client, null, "shared.txt");
+});
+afterAll(() => env.close());
+
+describe("a member limited to one brand", () => {
+  it("lists only that brand and gets 404 for the others", async () => {
+    expect(data<any[]>(await limited.client.get("/brands")).map((b) => b.id)).toEqual([brandX]);
+    expectStatus(await limited.client.get(`/brands/${brandX}`), 200);
+    expectStatus(await limited.client.get(`/brands/${brandY}`), 404);
+    expectStatus(await limited.client.get(`/brands/${o.defaultBrandId}`), 404);
+  });
+
+  it("sees files of its brand and shared files, never files of other brands", async () => {
+    const listed = data<any[]>(await limited.client.get("/files"))
+      .map((f) => f.id)
+      .sort();
+    expect(listed).toEqual([fileIn.x, fileIn.shared].sort());
+    expectStatus(await limited.client.get(`/files/${fileIn.y}`), 404);
+    expectStatus(await limited.client.get(`/files/${fileIn.y}/download`), 404);
+    expectStatus(await limited.client.get(`/files/${fileIn.y}/content`), 404);
+    expectStatus(await limited.client.delete(`/files/${fileIn.y}`), 404);
+    expectStatus(await limited.client.get(`/files?brand_id=${brandY}`), 404);
+    const content = await limited.client.get(`/files/${fileIn.x}/content`);
+    expectStatus(content, 200);
+    expect(content.body).toBe("hello");
+  });
+
+  it("can create objects only in its brand, not in other brands or shared", async () => {
+    expectStatus(
+      await limited.client.post("/files", {
+        filename: "a.txt",
+        mime_type: "text/plain",
+        size_bytes: 1,
+        brand_id: brandX,
+      }),
+      201,
+    );
+    expectStatus(
+      await limited.client.post("/files", {
+        filename: "a.txt",
+        mime_type: "text/plain",
+        size_bytes: 1,
+        brand_id: brandY,
+      }),
+      404,
+    );
+    expectStatus(
+      await limited.client.post("/files", {
+        filename: "a.txt",
+        mime_type: "text/plain",
+        size_bytes: 1,
+        brand_id: null,
+      }),
+      403,
+    );
+  });
+
+  it("cannot invite people, manage members or create API keys (org-wide actions need all brands)", async () => {
+    const roles = data<any[]>(await o.client.get("/roles"));
+    const viewer = roles.find((r) => r.system_key === "viewer");
+    expectStatus(
+      await limited.client.post("/invitations", {
+        email: "x@example.test",
+        role_id: viewer.id,
+        brand_access: "all",
+      }),
+      403,
+    );
+    expectStatus(await limited.client.post("/api-keys", { name: "k", permissions: ["content.read"] }), 403);
+  });
+
+  it("sees only audit entries of its brand or of the whole organization", async () => {
+    const entries = data<any[]>(await limited.client.get("/audit-logs?limit=100"));
+    expect(entries.length).toBeGreaterThan(0);
+    for (const e of entries) expect([brandX, null]).toContain(e.brand_id);
+  });
+
+  it("follows changes to its brand access immediately", async () => {
+    expectStatus(
+      await o.client.patch(`/members/${limited.memberId}`, { brand_access: "selected", brand_ids: [brandY] }),
+      200,
+    );
+    expectStatus(await limited.client.get(`/brands/${brandX}`), 404);
+    expectStatus(await limited.client.get(`/brands/${brandY}`), 200);
+    expectStatus(
+      await o.client.patch(`/members/${limited.memberId}`, { brand_access: "selected", brand_ids: [brandX] }),
+      200,
+    );
+  });
+
+  it("rejects brand ids of another organization in access lists", async () => {
+    const other = await ownerWithOrg(env, "Other Org");
+    const res = await o.client.patch(`/members/${limited.memberId}`, {
+      brand_access: "selected",
+      brand_ids: [other.defaultBrandId],
+    });
+    expectStatus(res, 422);
+  });
+});
+
+describe("an API key limited to one brand", () => {
+  it("is scoped exactly like a member", async () => {
+    const created = data(
+      await o.client.post("/api-keys", {
+        name: "X only",
+        permissions: ["content.read", "assets.write"],
+        brand_access: "selected",
+        brand_ids: [brandX],
+      }),
+    );
+    const key = new Client(env.app);
+    key.bearer = created.secret;
+    expect(data<any[]>(await key.get("/brands")).map((b) => b.id)).toEqual([brandX]);
+    expect(
+      data<any[]>(await key.get("/files"))
+        .map((f) => f.id)
+        .sort(),
+    ).toEqual([fileIn.x, fileIn.shared].sort());
+    expectStatus(await key.get(`/files/${fileIn.y}`), 404);
+  });
+});
+
+describe("database brand keys (composite foreign keys)", () => {
+  it("refuse links between an organization's rows and another organization's brand, even for the owner role", async () => {
+    const other = await ownerWithOrg(env, "Foreign Org");
+    await expect(
+      env.owner.query("UPDATE files SET brand_id = $1 WHERE id = $2", [other.defaultBrandId, fileIn.x]),
+    ).rejects.toThrow(/foreign key/);
+    await expect(
+      env.owner.query(
+        "INSERT INTO member_brands (organization_id, member_id, brand_id) VALUES ($1, $2, $3)",
+        [o.orgId, limited.memberId, other.defaultBrandId],
+      ),
+    ).rejects.toThrow(/foreign key/);
+    await expect(
+      env.owner.query("UPDATE audit_logs SET brand_id = $1 WHERE organization_id = $2", [
+        other.defaultBrandId,
+        o.orgId,
+      ]),
+    ).rejects.toThrow(/foreign key|permission/);
+  });
+
+  it("allow at most one default brand per organization", async () => {
+    await expect(
+      env.owner.query("UPDATE brands SET is_default = true WHERE id = $1", [brandX]),
+    ).rejects.toThrow(/duplicate key|unique/);
+  });
+});

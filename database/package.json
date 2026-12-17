@@ -1,0 +1,25 @@
+{
+  "name": "@veyra-marketing/database",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "SQL migrations, row-level security and database tests for VEYRA Marketing.",
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "migrate": "tsx scripts/migrate.ts up",
+    "migrate:down": "tsx scripts/migrate.ts down",
+    "reset": "tsx scripts/migrate.ts reset",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "graphile-worker": "^0.18.1",
+    "pg": "^8.23.1"
+  },
+  "devDependencies": {
+    "@types/pg": "^8.23.1"
+  },
+  "exports": {
+    "./migrator": "./scripts/migrator.ts"
+  }
+}

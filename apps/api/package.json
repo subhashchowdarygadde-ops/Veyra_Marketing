@@ -1,0 +1,34 @@
+{
+  "name": "@veyra-marketing/api",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "VEYRA Marketing HTTP API (modular monolith).",
+  "scripts": {
+    "dev": "tsx watch src/server.ts",
+    "start": "node dist/server.js",
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@aws-sdk/client-s3": "^3.1192.0",
+    "@aws-sdk/s3-request-presigner": "^3.1192.0",
+    "@fastify/cookie": "^11.1.6",
+    "@fastify/helmet": "^13.2.1",
+    "@fastify/rate-limit": "^11.3.0",
+    "@fastify/swagger": "^9.10.0",
+    "@node-rs/argon2": "^2.2.2",
+    "@veyra-marketing/contracts": "workspace:*",
+    "fastify": "^5.12.10",
+    "fastify-type-provider-zod": "^7.0.0",
+    "kysely": "^0.29.10",
+    "pg": "^8.23.1",
+    "uuid": "^14.0.3",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/pg": "^8.23.1",
+    "@veyra-marketing/database": "workspace:*"
+  }
+}

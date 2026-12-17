@@ -1,0 +1,9 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "types": ["node"],
+    "paths": { "@veyra-marketing/contracts": ["../../packages/contracts/src/index.ts"] }
+  },
+  "include": ["src", "test"]
+}

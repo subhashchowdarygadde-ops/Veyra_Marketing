@@ -1,0 +1,9 @@
+pnpm-lock.yaml
+docs/
+*.md
+.next/
+dist/
+test-results/
+playwright-report/
+.data/
+node_modules/

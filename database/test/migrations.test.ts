@@ -1,0 +1,56 @@
+import pg from "pg";
+import { beforeAll, describe, expect, it } from "vitest";
+import { migrateDown, migrateUp, resetDatabase } from "../scripts/migrator.js";
+
+const OWNER_URL = (
+  process.env.TEST_DATABASE_OWNER_URL ??
+  "postgres://veyra_marketing_owner:owner_dev@localhost:5432/veyra_marketing_test"
+).replace(/\/[^/]+$/, "/veyra_marketing_migrations_test");
+const quiet = () => {};
+
+async function query<T extends pg.QueryResultRow>(sql: string): Promise<T[]> {
+  const c = new pg.Client({ connectionString: OWNER_URL });
+  await c.connect();
+  try {
+    return (await c.query<T>(sql)).rows;
+  } finally {
+    await c.end();
+  }
+}
+
+describe("migrations", () => {
+  beforeAll(() => resetDatabase(OWNER_URL));
+
+  it("apply, roll back and re-apply cleanly", async () => {
+    expect(await migrateUp({ ownerUrl: OWNER_URL, appPassword: "x", log: quiet })).toEqual(["0001_platform"]);
+    expect(await migrateUp({ ownerUrl: OWNER_URL, log: quiet })).toEqual([]);
+    expect(await migrateDown({ ownerUrl: OWNER_URL, log: quiet })).toBe("0001_platform");
+    const left = await query<{ n: number }>(
+      "SELECT count(*)::int AS n FROM pg_tables WHERE schemaname = 'public' AND tablename <> 'schema_migrations'",
+    );
+    expect(left[0]!.n).toBe(0);
+    expect(await migrateUp({ ownerUrl: OWNER_URL, log: quiet })).toEqual(["0001_platform"]);
+  });
+
+  it("refuses to run when an applied migration was edited", async () => {
+    await query("UPDATE schema_migrations SET checksum = 'tampered' WHERE id = '0001_platform'");
+    await expect(migrateUp({ ownerUrl: OWNER_URL, log: quiet })).rejects.toThrow(/checksum mismatch/);
+  });
+
+  it("only resets databases that belong to this application", async () => {
+    await expect(resetDatabase(OWNER_URL.replace(/\/[^/]+$/, "/veyra_sales"))).rejects.toThrow(
+      /only databases named veyra_marketing/,
+    );
+  });
+
+  it("gives the job queue to the application role without opening tenant tables", async () => {
+    const policies = await query<{ tablename: string }>(
+      "SELECT tablename FROM pg_policies WHERE schemaname = 'graphile_worker' AND policyname = 'app_access'",
+    );
+    expect(policies.length).toBeGreaterThan(0);
+    const grants = await query<{ privilege_type: string }>(
+      "SELECT privilege_type FROM information_schema.role_table_grants WHERE grantee = 'veyra_marketing_app' AND table_name = 'schema_migrations'",
+    );
+    expect(grants).toEqual([]);
+  });
+});

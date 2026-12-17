@@ -70,25 +70,31 @@ erDiagram
 
 Columns shown are the essential ones; every tenant table also has `organization_id`, `created_at`, `updated_at` unless noted.
 
-### Platform foundation (`identity`, `organization`, `audit`, `platform`)
+### Platform foundation (`identity`, `organization`, `platform`) — implemented in `database/migrations/0001_platform.up.sql`
+
 | Table | Key columns | Notes |
 |---|---|---|
-| `users` (global) | id, email (citext, unique), display_name, locale, time_zone, email_verified_at, status | Global: a person can belong to many orgs. Hub later becomes source of truth (`external_subject`). |
-| `user_credentials` (global) | user_id, password_hash (argon2id), password_changed_at | |
-| `mfa_factors` (global) | user_id, type (totp), secret_encrypted, recovery_codes_hash[] | Encrypted with KMS data key |
-| `sessions` (global) | id (hash of token), user_id, organization_id (active), ip_hash, user_agent, created_at, last_seen_at, expires_at, revoked_at | |
-| `organizations` | id, slug, legal_name, display_name, country (ISO 3166-1), default_locale (BCP 47), time_zone (IANA), currency (ISO 4217), postal_address jsonb, data_region (default `ap-south-1`), status, plan_code | `org_id` same as Hub's when Hub exists; `data_region` pins the org to a hosting cell |
-| `memberships` | user_id, status, invited_by | unique (org, user) |
-| `roles`, `role_permissions` | role: name, is_system; permission: code, scope (all, own, team) | Permission catalogue in code |
-| `invitations` | email, role_ids, token_hash, expires_at, accepted_at | |
-| `teams`, `team_members` | | For "own team" scopes and approvals |
-| `brands` | name, slug, is_default, brand_kit_id, default_sender_identity_id, footer_address jsonb, legal_footer_text, tracking_domain_id, archived_at | Multi-brand without workspaces ([ADR-0012](../decisions/ADR-0012-brands-now-workspaces-later.md)); exactly one `is_default` per org (partial unique index); created with the org |
-| `audit_logs` | actor_type, actor_id, action, subject_type, subject_id, changes jsonb (redacted), ip_hash, request_id, occurred_at | Append-only (no UPDATE/DELETE grant); retention 2 years default |
-| `api_keys` | name, prefix, key_hash, scopes[], last_used_at, revoked_at | |
-| `entitlements`, `usage_counters` | plan limits; (meter, period_start, value) | |
-| `files` | storage_key, mime_type, size_bytes, sha256, status (pending, clean, infected), owner_module | Binary in S3 only |
-| `outbox_events`, `outbox_consumptions` | envelope columns, published_at, attempts, last_error | As VEYRA Sales |
-| `idempotency_keys` | key, request_hash, response jsonb, expires_at | |
+| `users` (global) | id, email (citext, unique), name, password_hash (Argon2id), email_verified_at, locale, time_zone, status, failed_login_count, locked_until, identity_provider, external_subject | Global: a person can belong to many orgs. Hub later becomes source of truth (`external_subject`). Credentials live on the user row (one local credential per user). |
+| `user_tokens` (global) | user_id, purpose (email_verification, password_reset), token_hash, expires_at, used_at | Only SHA-256 hashes of tokens are stored |
+| `mfa_factors` (global) | user_id, secret_ciphertext (AES-256-GCM), confirmed_at, last_used_step, recovery_code_hashes[] | Replay protection via `last_used_step`; KMS-wrapped key in AWS |
+| `sessions` (global) | id, token_hash, user_id, active_org_id, mfa_pending, ip, user_agent, created_at, last_seen_at, expires_at, revoked_at | Absolute and idle expiry enforced by the API |
+| `organizations` | id, slug, legal_name, display_name, country (ISO 3166-1), default_locale (BCP 47), time_zone (IANA), currency (ISO 4217), postal_address jsonb, data_region, plan_code, status | No country, currency or time-zone defaults; `data_region` is set from the cell's `AWS_REGION` at onboarding |
+| `brands` | name, slug, is_default, legal_footer_text, footer_address jsonb, archived_at | `UNIQUE (organization_id, id)` is the target of every brand composite key; one default per org (partial unique index); the default cannot be archived; unique active name |
+| `roles`, `role_permissions` | role: name, description, system_key; permission code | 7 system roles created at onboarding; custom roles hold only permissions their creator has |
+| `organization_members` | user_id, role_id, brand_access (`all` / `selected`), status, joined_at | unique (org, user) |
+| `member_brands` | (member_id, brand_id) | Brand access for members limited to some brands; composite FKs to `organization_members` and `brands` |
+| `invitations`, `invitation_brands` | email, role_id, brand_access, token_hash, expires_at, accepted_at, revoked_at | One open invitation per email |
+| `audit_logs` | brand_id, actor_type, actor_id, action, subject_type, subject_id, changes jsonb (redacted), request_id, ip, occurred_at | Append-only: UPDATE and DELETE revoked from the app role |
+| `api_keys`, `api_key_brands` | name, prefix, key_hash, permissions[], brand_access, created_by, last_used_at, expires_at, revoked_at | Secret shown once; only its SHA-256 hash is stored |
+| `entitlements` | plan_code, limits jsonb | Created at onboarding from the plan (`trial` = Pro limits) |
+| `usage_counters` | (meter, period_start, value) | Monthly meters (UTC calendar month) |
+| `files` | brand_id (nullable = shared), purpose, storage_key, filename, mime_type, size_bytes, sha256, status (pending, uploaded, deleted) | Binary in object storage only; composite brand FK |
+| `outbox_events`, `outbox_consumptions` | event_type, event_version, subject, actor, correlation_id, payload, published_at, attempts, last_error | Events validated against the catalogue before insert; relay built in Phase 3 |
+| `idempotency_keys` | key, principal_id, request_hash, response_body, created_at | Purged after 24 hours by the worker |
+
+**Cross-tenant functions** (`SECURITY DEFINER`, each for one purpose, executable only by the app role): `app_user_memberships`, `app_find_invitation`, `app_find_api_key`, `app_touch_api_key`, `app_slug_taken`, `app_pending_outbox`, `app_purge_expired_idempotency`.
+
+**Roles.** The migration owner is a normal role (not a superuser, as on RDS). Because RLS is *forced*, the owner gets an explicit `owner_access` policy on each tenant table so the definer functions above work; the app role (`veyra_marketing_app`, `NOBYPASSRLS`) gets only the `tenant_isolation` policy. The Graphile Worker schema is installed by the owner, and the app role gets an `app_access` policy on its private tables (job queue rows are not tenant data).
 
 ### Audience (`audience`, `consent`, `tracking`, `segmentation`)
 | Table | Key columns | Indexes |
@@ -162,7 +168,7 @@ Columns shown are the essential ones; every tenant table also has `organization_
 
 ## 4. Tenant strategy
 
-Shared database, shared schema, `organization_id` + forced RLS ([ADR-0003](../decisions/ADR-0003-tenant-isolation.md)). Global tables (no RLS) are limited to: `users`, `user_credentials`, `mfa_factors`, `sessions`, `metric_definitions`, global `playbooks`, `provider_message_index` (holds only provider id → org id + message id). Access to global tables goes through `SECURITY DEFINER` functions with narrow purposes, as in VEYRA Sales.
+Shared database, shared schema, `organization_id` + forced RLS ([ADR-0003](../decisions/ADR-0003-tenant-isolation.md)). Global tables (no RLS) are limited to: `users`, `user_tokens`, `mfa_factors`, `sessions`, `metric_definitions`, global `playbooks`, `provider_message_index` (holds only provider id → org id + message id). Access to global tables goes through `SECURITY DEFINER` functions with narrow purposes, as in VEYRA Sales.
 
 Very large tenants can later move to a dedicated database in the same cell (same schema) via org-level routing; no design element blocks this.
 
@@ -170,7 +176,8 @@ Very large tenants can later move to a dedicated database in the same cell (same
 
 | Table | `brand_id` |
 |---|---|
-| membership_brands | (membership_id, brand_id): brand access for members limited to specific brands; no rows = all brands |
+| member_brands, invitation_brands, api_key_brands | brand access for members, invitations and API keys with `brand_access = 'selected'` (implemented in Phase 1) |
+| files | nullable (null = shared across brands; implemented in Phase 1) |
 | campaigns, journeys, content_documents, saved_blocks, forms, landing_pages, sender_identities, sending_domains, subscription_topics, social_accounts, brand_kits | **not null** (defaults to the org's default brand) |
 | lists, segments, assets, asset_folders | nullable (null = shared across brands) |
 | contacts, consent_records, contact_subscriptions, suppressions, contact_events, messages | none (audience is organization-wide); messages record `brand_id` for reporting only |

@@ -26,16 +26,49 @@ VEYRA Marketing follows the ecosystem **API Standards v0.1** published by VEYRA 
 
 `P0` unless marked. Permissions in brackets come from the permission catalogue (SECURITY.md §3).
 
-### Identity and organization (app API only)
-| Method | Path | Notes |
-|---|---|---|
-| POST | `/auth/signup`, `/auth/login`, `/auth/logout`, `/auth/mfa/verify`, `/auth/password/forgot`, `/auth/password/reset`, `/auth/email/verify` | Rate-limited, uniform responses to avoid account enumeration |
-| GET/PATCH | `/me`, `/me/sessions`, `DELETE /me/sessions/{id}` | |
-| POST/GET/PATCH | `/organizations`, `/organization` (current) | [org.settings.manage] |
-| GET/POST/PATCH/DELETE | `/members`, `/invitations`, `/roles`, `/teams`, `/brands` | [org.members.manage], [org.roles.manage] |
-| GET | `/audit-logs` | [org.audit.read] |
-| GET/POST/DELETE | `/api-keys` | [developers.manage] |
-| GET | `/usage`, `/entitlements` | |
+### Identity, organization and platform — implemented in Phase 1
+
+Authentication: browser session cookie (`vm_session`, HTTP-only, signed) with the `X-CSRF-Token` header (value of the `vm_csrf` cookie) on every change, or `Authorization: Bearer vmk_…` (API key; no CSRF). Every route needs one of them unless marked *public*. Objects of another organization, or of a brand the caller cannot access, answer `404`.
+
+| Method | Path | Who / permission | Notes |
+|---|---|---|---|
+| POST | `/auth/signup`, `/auth/login`, `/auth/email/verify`, `/auth/password/forgot`, `/auth/password/reset` | public, rate-limited | Login answers the same for unknown accounts and wrong passwords; forgot-password always answers `200` |
+| POST | `/auth/logout` | public | |
+| POST | `/auth/mfa/verify` | session waiting for its second factor | TOTP or recovery code |
+| POST | `/auth/email/resend` | user | |
+| GET/PATCH | `/me` | user | |
+| GET, DELETE | `/me/sessions`, `/me/sessions/{id}` | user | |
+| POST | `/me/mfa/setup`, `/me/mfa/enable`, `/me/mfa/disable` | user | Disable needs the password |
+| GET | `/me/organizations` | user | Organizations the user belongs to |
+| POST | `/organizations` | user with verified email | Onboarding: creates the org, its default brand, roles, owner membership and plan entitlements in one transaction |
+| POST | `/session/organization` | user | Switch the active organization (`404` if not a member) |
+| GET / PATCH | `/organization` | member / [org.settings.manage] | |
+| GET, POST | `/brands` | member / [brands.manage] + all brands | `?include_archived=true`; plan limit → `402 limit_exceeded` |
+| GET, PATCH | `/brands/{id}` | member with access to the brand / [brands.manage] | |
+| POST | `/brands/{id}/archive`, `/restore`, `/make-default` | [brands.manage] + all brands | The default brand cannot be archived |
+| GET | `/members` | member | |
+| PATCH | `/members/{id}` | [org.members.manage] + all brands | `role_id`, `brand_access`, `brand_ids`; owners and admins always have all brands; an org always keeps an owner |
+| POST | `/members/{id}/disable`, `/members/{id}/enable` | [org.members.manage] | |
+| GET, POST | `/invitations` | [org.members.manage] (+ all brands to create) | Invitation email sent by the worker; member limit → `402` |
+| DELETE | `/invitations/{id}` | [org.members.manage] | |
+| GET | `/invitations/preview/{token}` | public | Organization name and invited email |
+| POST | `/invitations/accept` | user whose verified email matches | |
+| GET | `/permissions` | member | Catalogue; `available: false` marks permissions of planned modules |
+| GET, POST | `/roles` | member / [org.roles.manage] | Custom roles cannot hold permissions the creator lacks |
+| PATCH, DELETE | `/roles/{id}` | [org.roles.manage] | System roles cannot be changed or deleted |
+| GET, POST | `/api-keys` | [developers.manage] (+ all brands to create) | Secret returned once (`Cache-Control: no-store`); permissions ⊆ creator's and available ones; optional brand limit and expiry |
+| DELETE | `/api-keys/{id}` | [developers.manage] | Revoke |
+| GET | `/usage` | [org.usage.read] | Plan, limits and usage |
+| GET | `/audit-logs` | [org.audit.read] | Cursor pagination; filters `action`, `subject_type`, `subject_id`, `actor_id`; brand-limited callers see their brands' and org-wide entries |
+| POST, GET | `/files` | [assets.write] / [content.read] | Create returns where to upload (presigned S3 URL, or the API locally); types: PNG, JPEG, GIF, WebP, PDF, CSV, TXT, XLSX (no SVG/HTML) |
+| GET, DELETE | `/files/{id}` | [content.read] / [assets.write] | |
+| POST | `/files/{id}/complete` | [assets.write] | Checks the stored size |
+| GET | `/files/{id}/download` | [content.read] | Short-lived URL |
+| PUT, GET | `/files/{id}/content` | [assets.write] / [content.read] | Local storage only; `Content-Length` must equal the declared size |
+
+Health (outside `/api/v1`, public): `GET /health/live`, `GET /health/ready` (checks the database, reports the cell).
+
+Planned for later phases: `/teams` (approvals), `/entitlements` admin, organization deletion (PLT-10).
 
 ### Audience
 | Method | Path | Notes |

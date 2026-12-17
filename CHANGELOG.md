@@ -4,6 +4,18 @@ All notable changes to VEYRA Marketing. Format: [Keep a Changelog](https://keepa
 
 ## [Unreleased]
 
+### Added (Phase 1: platform foundation)
+- pnpm monorepo: `apps/api` (Fastify, modular monolith), `apps/worker` (Graphile Worker), `apps/web` (Next.js), `packages/contracts` (event catalogue), `database` (migrations).
+- Migration `0001_platform`: global identity tables, organizations, brands with composite brand keys, roles, members and brand access, invitations, append-only audit log, API keys, entitlements, usage counters, files, outbox, idempotency keys; forced row-level security on every tenant table; narrow `SECURITY DEFINER` lookups.
+- Identity: sign-up, email verification, sign-in with lockout, sessions with idle and absolute expiry, CSRF protection, password reset, TOTP two-step verification with recovery codes.
+- Organizations: onboarding creates the organization, its **default brand**, system roles and owner in one transaction; settings with ISO/BCP 47/IANA validation and no country defaults; switching organizations.
+- Brands: create, edit, archive, restore, make default; members, invitations and API keys can be limited to selected brands; other brands answer 404.
+- Members, invitations, system and custom roles (no privilege escalation), API keys, plan entitlements (trial = Pro limits) with 402 on limits, usage, audit log, files on S3 or local storage.
+- Worker: system emails over SMTP (Mailpit locally) and hourly cleanup.
+- Web app: sign-up, sign-in, two-step verification, onboarding, home checklist, Planned pages, and settings for organization, brands, members, roles, API keys, plan and usage, audit log and account security.
+- Tests: 88 unit/integration tests (incl. tenant isolation on every route, brand isolation, RLS catalogue, schema types, migrations) and 4 Playwright end-to-end tests.
+- CI workflow, Docker images (API, worker, migrate, web) with a full-stack smoke test, local Compose stack, `.env.example`, developer guide, module READMEs.
+
 ### Changed
 - Accepted product-owner decisions D-01 (AWS Mumbai `ap-south-1`, region-independent design), D-02 (VEYRA Sales TypeScript stack wherever practical, no Sales code dependency) and D-03 (Brands in v1, no workspaces, extensible model). Updated the blueprint, ADR-0002, ADR-0003, ADR-0011, architecture, database design, deployment, global readiness, roadmap and progress tracker.
 

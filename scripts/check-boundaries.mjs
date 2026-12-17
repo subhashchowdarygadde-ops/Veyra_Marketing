@@ -1,0 +1,107 @@
+#!/usr/bin/env node
+/**
+ * Architecture checks that ESLint cannot express (docs/architecture/ARCHITECTURE.md §4):
+ * 1. A module imports another module only through its index.ts (also covered by ESLint).
+ * 2. A module's code does not query tables owned by another module (table ownership below).
+ * 3. No import cycles between modules.
+ * 4. Nothing imports other VEYRA applications (independent deployability).
+ */
+import { readdirSync, readFileSync, statSync } from "node:fs";
+import { join, relative } from "node:path";
+
+const ROOT = new URL("..", import.meta.url).pathname;
+const MODULES_DIR = join(ROOT, "apps/api/src/modules");
+
+/** Which module owns which table. Shared kernel helpers (audit, outbox, jobs, idempotency) are exempt. */
+const OWNERSHIP = {
+  identity: ["users", "user_tokens", "mfa_factors", "sessions"],
+  organization: [
+    "organizations",
+    "brands",
+    "roles",
+    "role_permissions",
+    "organization_members",
+    "member_brands",
+    "invitations",
+    "invitation_brands",
+  ],
+  platform: ["api_keys", "api_key_brands", "entitlements", "usage_counters", "files", "audit_logs"],
+};
+/** Reads of another module's tables that are allowed, with the reason. */
+const ALLOWED_READS = {
+  organization: { users: "member and invitation lists show names and emails" },
+  platform: {
+    users: "audit log shows actor names",
+    brands: "brand checks for files and API keys",
+    organization_members: "usage counts members",
+  },
+};
+
+function walk(dir) {
+  return readdirSync(dir).flatMap((f) => {
+    const p = join(dir, f);
+    return statSync(p).isDirectory()
+      ? walk(p)
+      : p.endsWith(".ts") || p.endsWith(".tsx") || p.endsWith(".mjs")
+        ? [p]
+        : [];
+  });
+}
+
+const problems = [];
+const owner = Object.fromEntries(Object.entries(OWNERSHIP).flatMap(([m, ts]) => ts.map((t) => [t, m])));
+const deps = new Map();
+
+for (const mod of readdirSync(MODULES_DIR)) {
+  deps.set(mod, new Set());
+  for (const file of walk(join(MODULES_DIR, mod))) {
+    const src = readFileSync(file, "utf8");
+    const rel = relative(ROOT, file);
+    for (const m of src.matchAll(/from\s+["'](\.\.\/\.\.\/([a-z-]+)\/[^"']*)["']/g)) {
+      const target = m[2];
+      if (target === mod) continue;
+      deps.get(mod).add(target);
+      if (!/^\.\.\/\.\.\/[a-z-]+\/index\.js$/.test(m[1]))
+        problems.push(`${rel}: imports ${m[1]} (use the module's index.ts)`);
+    }
+    for (const m of src.matchAll(
+      /(?:selectFrom|insertInto|updateTable|deleteFrom|innerJoin|leftJoin)\(\s*["']([a-z_]+)/g,
+    )) {
+      const table = m[1];
+      const tableOwner = owner[table];
+      if (!tableOwner || tableOwner === mod) continue;
+      const writes = !/^(selectFrom|innerJoin|leftJoin)/.test(m[0]);
+      if (writes || !ALLOWED_READS[mod]?.[table])
+        problems.push(`${rel}: ${writes ? "writes" : "reads"} ${table}, owned by ${tableOwner}`);
+    }
+  }
+}
+
+// Cycles between modules.
+const visiting = new Set();
+const done = new Set();
+function visit(m, path) {
+  if (visiting.has(m)) problems.push(`import cycle: ${[...path, m].join(" -> ")}`);
+  if (visiting.has(m) || done.has(m)) return;
+  visiting.add(m);
+  for (const d of deps.get(m) ?? []) visit(d, [...path, m]);
+  visiting.delete(m);
+  done.add(m);
+}
+for (const m of deps.keys()) visit(m, []);
+
+// Other VEYRA applications.
+for (const dir of ["apps", "packages", "database"]) {
+  for (const file of walk(join(ROOT, dir)).filter(
+    (f) => !f.includes("node_modules") && !f.includes("/.next/") && !f.includes("/dist/"),
+  )) {
+    if (/from\s+["'](@veyra-(sales|desk)\/|[^"']*veyra[-_](sales|desk)\/)/i.test(readFileSync(file, "utf8")))
+      problems.push(`${relative(ROOT, file)}: imports another VEYRA application`);
+  }
+}
+
+if (problems.length) {
+  console.error(`Module boundary check failed:\n  ${problems.join("\n  ")}`);
+  process.exit(1);
+}
+console.log(`Module boundaries OK (${deps.size} modules).`);
