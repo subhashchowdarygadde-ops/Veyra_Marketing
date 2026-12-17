@@ -1,0 +1,22 @@
+# Local development services. The apps run on the host with `pnpm dev:*` (see docs/development/DEVELOPER_GUIDE.md).
+#   docker compose -f infrastructure/local/docker-compose.yml up -d
+name: veyra-marketing
+services:
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_PASSWORD: postgres
+    ports: ["5432:5432"]
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./postgres-init.sql:/docker-entrypoint-initdb.d/01-roles.sql:ro
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "postgres"]
+      interval: 5s
+      retries: 10
+  # Catches every email the worker sends: http://localhost:8025
+  mailpit:
+    image: axllent/mailpit:latest
+    ports: ["1025:1025", "8025:8025"]
+volumes:
+  pgdata:

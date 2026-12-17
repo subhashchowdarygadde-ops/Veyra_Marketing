@@ -2,6 +2,8 @@
 
 Every backend module lives in `apps/api/src/modules/<name>/` and has a README with: responsibility, public interface, owned tables, events published/consumed, jobs, permissions, and the UI pages that use it. The matching frontend module lives in `apps/web/src/modules/<name>/`.
 
+**Phase 1 as built:** `identity`, `organization` and `platform` exist. The audit log's write helper lives in the shared kernel (`apps/api/src/shared/audit.ts`, called inside each module's transaction) and its read side in `platform`, so `audit` is not a separate module yet; it becomes one when export and retention arrive. Identity's tables are `users` (with the password hash), `user_tokens`, `mfa_factors`, `sessions`; organization's are as listed plus `member_brands`, `invitation_brands` (teams are planned). Frontend code is organised by route in `apps/web/src/app` for now.
+
 | # | Module (`name`) | Responsibility | Owns (tables) | Publishes | Consumes | May depend on | Phase |
 |---|---|---|---|---|---|---|---|
 | 1 | `identity` | Users, credentials, sessions, MFA, auth providers (local now, Hub OIDC later) | users, user_credentials, sessions, mfa_factors, password_resets | user.signed_up | — | — | 1 |

@@ -219,3 +219,16 @@ veyra-marketing/
 ```
 
 Folders are created only when a module needs them [Confirmed §23].
+
+## 16. Phase 1 implementation notes
+
+What the platform foundation actually does, where it refines the design above:
+
+- **Composition root.** `apps/api/src/app.ts` is the only file that knows every module. Modules talk through ports wired there: the organization module's `PlanLimits` is implemented by the platform module's `EntitlementService`, and the organization routes receive `setActiveOrganization` from identity. `scripts/check-boundaries.mjs` (run by `pnpm lint`) fails the build on deep imports between modules, writes to another module's tables, reads that are not on its allow-list, import cycles, and imports from other VEYRA apps.
+- **Secure by default.** Every route needs a session or API key unless it is declared `{ config: { public: true } }`. A test walks the route table and checks that every non-public route answers `401` without credentials, and that every `:id` route answers `404` for another organization's objects.
+- **Tenant context.** `req.tenant()` resolves once per request: the session's active organization (member permissions from the role, brand scope from `member_brands`) or the API key's organization, permissions and brands. Services take a `TenantContext`; every query runs in `withTenant` (`SET LOCAL app.org_id`).
+- **Brand scope.** Lists use the single helper `scopeToBrands` (shared kernel); single objects use `assertBrandAccess`, which answers `404`. Composite foreign keys `(organization_id, brand_id) → brands (organization_id, id)` stop cross-organization links even for code that bypasses the helpers.
+- **Forced RLS and the owner.** The migration owner is not a superuser (as on RDS). With `FORCE ROW LEVEL SECURITY` the owner would see nothing, so each tenant table has an `owner_access` policy for the owner, used only by the narrow `SECURITY DEFINER` lookups. Tests run with a non-superuser owner so this is exercised.
+- **Jobs.** Graphile Worker task names use `area:verb` (`system_email:send`, `maintenance:cleanup`) because its crontab does not accept dots. Jobs are added in the business transaction (`graphile_worker.add_job`).
+- **Browser → API.** The web app proxies `/api/v1/*` to `API_INTERNAL_URL` at runtime (`apps/web/src/app/api/v1/[...path]/route.ts`), so cookies are first-party and one web image serves every cell. In AWS the load balancer can route `/api/v1` straight to the API.
+- **Uploads.** S3 in AWS (presigned PUT and GET, browser talks to S3 directly); local disk in development and tests, through `PUT /files/{id}/content` with a mandatory `Content-Length` equal to the declared size, checked before any byte is read.

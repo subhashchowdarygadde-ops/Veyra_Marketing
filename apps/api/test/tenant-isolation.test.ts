@@ -1,0 +1,222 @@
+import pg from "pg";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import {
+  Client,
+  addMember,
+  createTestEnv,
+  data,
+  expectStatus,
+  ownerWithOrg,
+  type TestEnv,
+} from "./helpers.js";
+import { testAppUrl } from "./env.js";
+
+/**
+ * Tenant isolation (ADR-0003): organization A can never read, change or learn about organization B's
+ * data, through any route, and the database refuses it even if application code forgets.
+ */
+let env: TestEnv;
+let a: Awaited<ReturnType<typeof ownerWithOrg>>;
+let b: Awaited<ReturnType<typeof ownerWithOrg>>;
+const ids: Record<string, string> = {};
+
+beforeAll(async () => {
+  env = await createTestEnv();
+  a = await ownerWithOrg(env, "Tenant A");
+  b = await ownerWithOrg(env, "Tenant B");
+  // Give B one object of every kind.
+  ids.brand = data(await b.client.post("/brands", { name: "B Second" })).id;
+  ids.role = data(await b.client.post("/roles", { name: "B Role", permissions: ["content.read"] })).id;
+  const viewer = await addMember(env, b.client, "viewer");
+  ids.member = viewer.memberId;
+  const roles = data<any[]>(await b.client.get("/roles"));
+  ids.invitation = data(
+    await b.client.post("/invitations", {
+      email: "pending.b@example.test",
+      role_id: roles[0].id,
+      brand_access: "all",
+    }),
+  ).id;
+  ids.apiKey = data(await b.client.post("/api-keys", { name: "B key", permissions: ["content.read"] })).id;
+  ids.file = data(
+    await b.client.post("/files", {
+      filename: "b.txt",
+      mime_type: "text/plain",
+      size_bytes: 3,
+      brand_id: null,
+    }),
+  ).file.id;
+});
+afterAll(() => env.close());
+
+describe("every route", () => {
+  const PUBLIC = new Set([
+    "POST /api/v1/auth/signup",
+    "POST /api/v1/auth/login",
+    "POST /api/v1/auth/logout",
+    "POST /api/v1/auth/email/verify",
+    "POST /api/v1/auth/password/forgot",
+    "POST /api/v1/auth/password/reset",
+    "GET /api/v1/invitations/preview/:token",
+  ]);
+
+  it("needs authentication unless it is explicitly public", async () => {
+    const apiRoutes = env.routes.filter((r) => r.url.startsWith("/api/v1/"));
+    expect(apiRoutes.length).toBeGreaterThan(40);
+    const uuid = "00000000-0000-7000-8000-000000000000";
+    for (const r of apiRoutes) {
+      if (PUBLIC.has(`${r.method} ${r.url}`)) continue;
+      const url = r.url.replace(/:id/g, uuid).replace(/:token/g, "x".repeat(20));
+      const res = await env.app.inject({
+        method: r.method as "GET",
+        url,
+        payload: r.method === "GET" || r.method === "DELETE" ? undefined : {},
+      });
+      expect.soft(res.statusCode, `${r.method} ${r.url}`).toBe(401);
+    }
+  });
+
+  it("answers 404 for another organization's objects on every :id route", async () => {
+    const byPrefix: Record<string, string> = {
+      "/api/v1/brands/": ids.brand!,
+      "/api/v1/roles/": ids.role!,
+      "/api/v1/members/": ids.member!,
+      "/api/v1/invitations/": ids.invitation!,
+      "/api/v1/api-keys/": ids.apiKey!,
+      "/api/v1/files/": ids.file!,
+      "/api/v1/me/sessions/": "00000000-0000-7000-8000-000000000000",
+    };
+    const idRoutes = env.routes.filter((r) => r.url.includes(":id"));
+    expect(idRoutes.length).toBeGreaterThan(15);
+    for (const r of idRoutes) {
+      const prefix = Object.keys(byPrefix).find((p) => r.url.startsWith(p));
+      expect(prefix, `no fixture for ${r.url}`).toBeDefined();
+      const url = r.url.replace("/api/v1", "").replace(":id", byPrefix[prefix!]!);
+      const body =
+        r.method === "PATCH"
+          ? url.startsWith("/roles")
+            ? { name: "x" }
+            : url.startsWith("/brands")
+              ? { name: "x" }
+              : {}
+          : r.method === "GET" || r.method === "DELETE"
+            ? undefined
+            : {};
+      const res = await a.client.req(r.method, url, body);
+      expect.soft(res.statusCode, `${r.method} ${r.url}: ${res.body}`).toBe(404);
+    }
+  });
+
+  it("never lists another organization's objects", async () => {
+    for (const path of [
+      "/brands",
+      "/roles",
+      "/members",
+      "/invitations",
+      "/api-keys",
+      "/files",
+      "/audit-logs",
+    ]) {
+      const body = JSON.stringify(data(await a.client.get(path)));
+      for (const id of Object.values(ids)) expect.soft(body.includes(id), `${path} leaks ${id}`).toBe(false);
+      expect.soft(body.includes(b.orgId), `${path} leaks org id`).toBe(false);
+    }
+  });
+
+  it("an API key works only inside its own organization", async () => {
+    const created = data(
+      await a.client.post("/api-keys", { name: "A key", permissions: ["content.read", "assets.write"] }),
+    );
+    const keyClient = new Client(env.app);
+    keyClient.bearer = created.secret;
+    expect(data<any[]>(await keyClient.get("/brands")).map((x) => x.id)).toEqual([a.defaultBrandId]);
+    expectStatus(await keyClient.get(`/brands/${ids.brand}`), 404);
+    expectStatus(await keyClient.get(`/files/${ids.file}`), 404);
+  });
+});
+
+describe("database row-level security", () => {
+  let pool: pg.Pool;
+  beforeAll(() => {
+    pool = new pg.Pool({ connectionString: testAppUrl(), max: 2 });
+  });
+  afterAll(() => pool.end());
+
+  async function asTenant<T>(orgId: string | null, fn: (c: pg.PoolClient) => Promise<T>): Promise<T> {
+    const c = await pool.connect();
+    try {
+      await c.query("BEGIN");
+      if (orgId) await c.query("SELECT set_config('app.org_id', $1, true)", [orgId]);
+      return await fn(c);
+    } finally {
+      await c.query("ROLLBACK");
+      c.release();
+    }
+  }
+
+  it("forces RLS with a tenant policy on every table that has organization_id", async () => {
+    const { rows } = await env.owner.query(`
+      SELECT c.relname, c.relrowsecurity, c.relforcerowsecurity,
+             EXISTS (SELECT 1 FROM pg_policies p WHERE p.tablename = c.relname AND p.policyname = 'tenant_isolation') AS has_policy
+      FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+      WHERE n.nspname = 'public' AND c.relkind = 'r'
+        AND (EXISTS (SELECT 1 FROM information_schema.columns col WHERE col.table_name = c.relname AND col.column_name = 'organization_id')
+             OR c.relname = 'organizations')`);
+    expect(rows.length).toBeGreaterThanOrEqual(17);
+    for (const r of rows)
+      expect
+        .soft(r, r.relname)
+        .toMatchObject({ relrowsecurity: true, relforcerowsecurity: true, has_policy: true });
+  });
+
+  it("the application role cannot bypass RLS", async () => {
+    const { rows } = await env.owner.query(
+      "SELECT rolbypassrls, rolsuper FROM pg_roles WHERE rolname = 'veyra_marketing_app'",
+    );
+    expect(rows[0]).toEqual({ rolbypassrls: false, rolsuper: false });
+  });
+
+  it("sees nothing without a tenant and only its own rows with one", async () => {
+    await asTenant(null, async (c) => {
+      for (const t of [
+        "organizations",
+        "brands",
+        "organization_members",
+        "roles",
+        "audit_logs",
+        "files",
+        "api_keys",
+      ])
+        expect((await c.query(`SELECT count(*)::int AS n FROM ${t}`)).rows[0].n, t).toBe(0);
+    });
+    await asTenant(a.orgId, async (c) => {
+      const orgs = await c.query("SELECT DISTINCT organization_id FROM brands");
+      expect(orgs.rows.map((r) => r.organization_id)).toEqual([a.orgId]);
+      expect((await c.query("SELECT id FROM organizations")).rows.map((r) => r.id)).toEqual([a.orgId]);
+    });
+  });
+
+  it("refuses writes into another tenant", async () => {
+    await expect(
+      asTenant(a.orgId, (c) =>
+        c.query(
+          "INSERT INTO brands (id, organization_id, name, slug) VALUES (gen_random_uuid(), $1, 'X', 'x')",
+          [b.orgId],
+        ),
+      ),
+    ).rejects.toThrow(/row-level security/);
+    await asTenant(a.orgId, async (c) => {
+      const res = await c.query("UPDATE brands SET name = 'pwned' WHERE organization_id = $1", [b.orgId]);
+      expect(res.rowCount).toBe(0);
+    });
+  });
+
+  it("keeps the audit log append-only for the application", async () => {
+    await expect(asTenant(a.orgId, (c) => c.query("UPDATE audit_logs SET action = 'x.y'"))).rejects.toThrow(
+      /permission denied/,
+    );
+    await expect(asTenant(a.orgId, (c) => c.query("DELETE FROM audit_logs"))).rejects.toThrow(
+      /permission denied/,
+    );
+  });
+});

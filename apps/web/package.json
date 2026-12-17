@@ -1,0 +1,25 @@
+{
+  "name": "@veyra-marketing/web",
+  "version": "0.1.0",
+  "private": true,
+  "description": "VEYRA Marketing web app (Next.js, browser only).",
+  "scripts": {
+    "dev": "next dev --port 3000",
+    "build": "next build",
+    "start": "next start --port 3000",
+    "typecheck": "tsc --noEmit",
+    "e2e": "playwright test"
+  },
+  "dependencies": {
+    "next": "16.5.3",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.63.0",
+    "@types/pg": "^8.23.1",
+    "@types/react": "^19.2.0",
+    "@types/react-dom": "^19.2.0",
+    "pg": "^8.23.1"
+  }
+}

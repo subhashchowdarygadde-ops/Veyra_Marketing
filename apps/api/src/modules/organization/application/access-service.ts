@@ -1,0 +1,67 @@
+import { sql } from "kysely";
+import type { BrandScope, TenantContext } from "../../../shared/context.js";
+import { withTenant, withoutTenant, type Db } from "../../../shared/db.js";
+import { AppError } from "../../../shared/errors.js";
+
+export interface Membership {
+  organization_id: string;
+  slug: string;
+  display_name: string;
+  member_id: string;
+  role_id: string;
+  status: string;
+}
+
+/**
+ * Builds the tenant context of a signed-in member: permissions from their role and the brands they
+ * may access (ADR-0012). Called for every authenticated request that works inside an organization.
+ */
+export class AccessService {
+  constructor(private readonly db: Db) {}
+
+  async memberships(userId: string): Promise<Membership[]> {
+    return withoutTenant(this.db, async (tx) => {
+      const { rows } = await sql<Membership>`SELECT * FROM app_user_memberships(${userId})`.execute(tx);
+      return rows;
+    });
+  }
+
+  async contextForMember(
+    userId: string,
+    orgId: string,
+    request: { requestId: string; ip: string | null; userAgent: string | null },
+  ): Promise<TenantContext> {
+    return withTenant(this.db, orgId, async (tx) => {
+      const member = await tx
+        .selectFrom("organization_members")
+        .select(["id", "role_id", "brand_access", "status"])
+        .where("user_id", "=", userId)
+        .executeTakeFirst();
+      if (!member || member.status !== "active")
+        throw new AppError("forbidden", "You are not an active member of this organization");
+      const perms = await tx
+        .selectFrom("role_permissions")
+        .select("permission")
+        .where("role_id", "=", member.role_id)
+        .execute();
+      let brands: BrandScope = { all: true };
+      if (member.brand_access === "selected") {
+        const rows = await tx
+          .selectFrom("member_brands")
+          .select("brand_id")
+          .where("member_id", "=", member.id)
+          .execute();
+        brands = { all: false, brandIds: rows.map((r) => r.brand_id) };
+      }
+      return {
+        orgId,
+        actor: { type: "user", id: userId },
+        userId,
+        memberId: member.id,
+        permissions: new Set(perms.map((p) => p.permission)),
+        brands,
+        ...request,
+      };
+    });
+  }
+}

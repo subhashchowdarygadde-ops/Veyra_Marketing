@@ -1,0 +1,25 @@
+{
+  "name": "@veyra-marketing/worker",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "VEYRA Marketing background worker (Graphile Worker on PostgreSQL).",
+  "scripts": {
+    "dev": "tsx watch src/main.ts",
+    "start": "node dist/main.js",
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "graphile-worker": "^0.18.1",
+    "nodemailer": "^10.6.7",
+    "pg": "^8.23.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/nodemailer": "^8.0.2",
+    "@types/pg": "^8.23.1",
+    "@veyra-marketing/database": "workspace:*"
+  }
+}

@@ -1,0 +1,74 @@
+import { z } from "zod";
+
+/**
+ * Runtime configuration, validated once at start-up. Every variable is documented in .env.example.
+ * Region and cell are configuration (ADR-0011): nothing in code names an AWS region.
+ */
+const bool = z.enum(["true", "false"]).transform((v) => v === "true");
+
+const EnvSchema = z.object({
+  NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
+  DATABASE_URL: z.string().url(),
+  DB_POOL_MAX: z.coerce.number().int().positive().default(10),
+  API_PORT: z.coerce.number().int().positive().default(4000),
+  API_PUBLIC_URL: z.string().url().default("http://localhost:4000"),
+  WEB_PUBLIC_URL: z.string().url().default("http://localhost:3000"),
+  /** Hosting cell this process belongs to, and the AWS region of that cell. */
+  CELL_ID: z
+    .string()
+    .regex(/^[a-z0-9-]{2,32}$/)
+    .default("local"),
+  AWS_REGION: z.string().regex(/^[a-z]{2}-[a-z]+-[0-9]$/),
+  SESSION_SECRET: z.string().min(32),
+  SESSION_TTL_HOURS: z.coerce.number().positive().default(12),
+  SESSION_IDLE_MINUTES: z.coerce.number().int().positive().default(30),
+  LOGIN_LOCKOUT_THRESHOLD: z.coerce.number().int().min(3).default(10),
+  LOGIN_LOCKOUT_MINUTES: z.coerce.number().int().positive().default(15),
+  EMAIL_TOKEN_TTL_HOURS: z.coerce.number().positive().default(48),
+  PASSWORD_RESET_TTL_MINUTES: z.coerce.number().int().min(5).max(120).default(30),
+  INVITATION_TTL_HOURS: z.coerce.number().positive().default(72),
+  RATE_LIMIT_PER_MINUTE: z.coerce.number().int().positive().default(300),
+  AUTH_RATE_LIMIT_PER_MINUTE: z.coerce.number().int().positive().default(10),
+  /** 32 random bytes, base64. Encrypts MFA secrets at rest. */
+  MFA_ENCRYPTION_KEY: z.string(),
+  /** Object storage: local (development and tests) or s3. */
+  STORAGE_DRIVER: z.enum(["local", "s3"]).default("local"),
+  STORAGE_LOCAL_DIR: z.string().default(".data/files"),
+  S3_BUCKET: z.string().optional(),
+  /** Only for S3-compatible local services such as MinIO. */
+  S3_ENDPOINT: z.string().url().optional(),
+  MAX_UPLOAD_BYTES: z.coerce
+    .number()
+    .int()
+    .positive()
+    .default(25 * 1024 * 1024),
+  TRUST_PROXY: bool.default(false),
+  /** Plan for new organizations (trial = Pro limits until billing exists, D-09). */
+  DEFAULT_PLAN: z.enum(["free", "growth", "pro", "business", "trial"]).default("trial"),
+  LOG_LEVEL: z.enum(["fatal", "error", "warn", "info", "debug", "trace", "silent"]).default("info"),
+});
+
+export type AppConfig = z.infer<typeof EnvSchema>;
+
+export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
+  const parsed = EnvSchema.safeParse(env);
+  if (!parsed.success) {
+    const issues = parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; ");
+    throw new Error(`Invalid configuration: ${issues}`);
+  }
+  const c = parsed.data;
+  if (Buffer.from(c.MFA_ENCRYPTION_KEY, "base64").length !== 32)
+    throw new Error("MFA_ENCRYPTION_KEY must be 32 bytes, base64-encoded");
+  if (c.STORAGE_DRIVER === "s3" && !c.S3_BUCKET)
+    throw new Error("S3_BUCKET is required when STORAGE_DRIVER=s3");
+  if (c.NODE_ENV === "production") {
+    for (const key of ["WEB_PUBLIC_URL", "API_PUBLIC_URL"] as const)
+      if (!c[key].startsWith("https://")) throw new Error(`${key} must use https in production`);
+    if (c.SESSION_SECRET.length < 48 || c.SESSION_SECRET.startsWith("replace-"))
+      throw new Error("SESSION_SECRET must be a long random value in production (48+ characters)");
+    if (c.STORAGE_DRIVER !== "s3") throw new Error("STORAGE_DRIVER must be s3 in production");
+    if (Buffer.from(c.MFA_ENCRYPTION_KEY, "base64").every((b) => b === 0))
+      throw new Error("MFA_ENCRYPTION_KEY must be a random value in production (openssl rand -base64 32)");
+  }
+  return c;
+}

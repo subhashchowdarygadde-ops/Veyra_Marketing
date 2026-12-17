@@ -1,0 +1,60 @@
+/** Primary navigation (INFORMATION_ARCHITECTURE.md §2). Modules not built yet show a Planned page. */
+export interface ModuleDef {
+  slug: string;
+  label: string;
+  /** Roadmap phase that delivers it; null when available now. */
+  phase: string | null;
+  summary: string;
+}
+
+export const MODULES: ModuleDef[] = [
+  { slug: "home", label: "Home", phase: null, summary: "" },
+  {
+    slug: "audience",
+    label: "Audience",
+    phase: "Phase 2",
+    summary: "Contacts, segments, lists, imports, consent and suppression.",
+  },
+  {
+    slug: "campaigns",
+    label: "Campaigns",
+    phase: "Phase 3",
+    summary: "Email campaigns with readiness checks, scheduling and reports.",
+  },
+  {
+    slug: "journeys",
+    label: "Journeys",
+    phase: "Phase 4",
+    summary: "Automated, multi-step journeys triggered by behaviour and data.",
+  },
+  {
+    slug: "content",
+    label: "Content",
+    phase: "Phase 3 and 6",
+    summary: "Email templates, saved blocks, assets and brand kits.",
+  },
+  {
+    slug: "forms-pages",
+    label: "Forms & Pages",
+    phase: "Phase 2 and 5",
+    summary: "Sign-up forms, landing pages and submissions.",
+  },
+  { slug: "social", label: "Social", phase: "Phase 6", summary: "Plan, schedule and publish social posts." },
+  {
+    slug: "analytics",
+    label: "Analytics",
+    phase: "Phase 3 onwards",
+    summary: "Reports across campaigns, audience, journeys and pages.",
+  },
+];
+
+export const SETTINGS = [
+  { slug: "organization", label: "Organization" },
+  { slug: "brands", label: "Brands" },
+  { slug: "members", label: "Members" },
+  { slug: "roles", label: "Roles" },
+  { slug: "api-keys", label: "API keys" },
+  { slug: "usage", label: "Plan & usage" },
+  { slug: "audit-log", label: "Audit log" },
+  { slug: "security", label: "Your account" },
+];

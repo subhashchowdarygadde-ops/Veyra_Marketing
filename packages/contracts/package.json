@@ -1,0 +1,23 @@
+{
+  "name": "@veyra-marketing/contracts",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Event catalogue and shared API contracts for VEYRA Marketing (ecosystem Event Standards v0.2).",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "zod": "^4.6.7"
+  }
+}

@@ -3,7 +3,7 @@
 Statuses: **Not Started** · **Planned** · **In Progress** · **Implemented** · **Testing** · **Verified** · **Blocked**
 "Verified" means the listed tests were executed in CI and passed. "Implemented" without tests is never shown as Verified.
 
-Last updated: 17 Dec 2026 (Phase 1 decisions accepted)
+Last updated: 17 Dec 2026 (Phase 1 platform foundation implemented)
 
 ## How to update this tracker
 - One row per feature (requirement ids from `docs/product/PRODUCT_REQUIREMENTS.md`).
@@ -31,29 +31,34 @@ Last updated: 17 Dec 2026 (Phase 1 decisions accepted)
 | Decisions recorded in ADRs (0002, 0003, 0011 accepted; 0012 added) | Implemented | docs/decisions/ |
 | Progress framework | Implemented | this file |
 
-## Phase 1: Platform foundation — Planned (unblocked)
+## Phase 1: Platform foundation — Verified (CI passed on PR #3: verify, e2e and containers jobs)
 
-| Feature | Req | Status | Modules | Tests (w/e/p) | Docs | Known limitations |
+Rows marked **Verified** have tests that passed in CI (`.github/workflows/ci.yml`) on 17 Dec 2026.
+Test counts: unit/integration 88 (API 76, worker 5, database 4, contracts 3) and end-to-end 4, all passing on 17 Dec 2026.
+
+| Feature | Req | Status | Modules | Tests (written / executed / passed) | Docs | Known limitations |
 |---|---|---|---|---|---|---|
-| Monorepo, CI, lint boundaries | — | Planned | root | — | DEVELOPER_GUIDE | — |
-| Local dev stack (Compose) | — | Planned | infrastructure/docker | — | DEVELOPER_GUIDE | — |
-| Migrations, RLS, partition tooling | — | Planned | database | — | DATABASE_SCHEMA | — |
-| Sign-up, verification, login, sessions, CSRF | PLT-01, PLT-03 | Planned | identity | — | API, SECURITY | — |
-| MFA (TOTP) | PLT-02 | Planned | identity | — | SECURITY | — |
-| Organizations and settings | PLT-04 | Planned | organization | — | API | — |
-| Brands (default brand on onboarding, management, brand access, isolation) | PLT-11, PLT-12, ADR-0012 | Planned | organization | — | DATABASE_SCHEMA | Brand permission scope reserved, not enforced |
-| Cell/region configuration (`ap-south-1` default, region-literal lint) | ADR-0011 | Planned | platform, infrastructure | — | DEPLOYMENT | Single cell only |
-| Members, invitations, roles, custom roles | PLT-05, PLT-06 | Planned | organization | — | SECURITY | — |
-| Audit log | PLT-07 | Planned | audit | — | DATABASE_SCHEMA | — |
-| Entitlements and usage meters | PLT-08 | Planned | platform | — | — | — |
-| API keys | PLT-09 | Planned | platform | — | API | — |
-| Org deletion | PLT-10 | Planned | organization, platform | — | — | — |
-| Worker, jobs, cron, dead letters | — | Planned | apps/worker, platform | — | ARCHITECTURE | — |
-| File storage (S3/MinIO) | — | Planned | platform | — | — | — |
-| Outbox + relay | — | Planned | platform | — | EVENT_CATALOG | — |
-| App shell, navigation, design system v1 | — | Planned | apps/web, packages/ui | — | DESIGN_SYSTEM | — |
-| i18n framework | — | Planned | packages/i18n | — | GLOBAL_READINESS | — |
-| Tenant isolation suite | — | Planned | all | — | SECURITY | — |
+| Monorepo, lint, module boundaries | — | Verified | root, scripts | boundary check + ESLint run clean | DEVELOPER_GUIDE | — |
+| CI (lint, format, build, typecheck, tests, audit, E2E, container smoke test) | — | Verified | .github/workflows | — | DEVELOPER_GUIDE | — |
+| Local dev stack (Compose: PostgreSQL 16, Mailpit) | — | Implemented | infrastructure/local | — | DEVELOPER_GUIDE | — |
+| Container images (API, worker, migrate, web) | — | Verified | infrastructure/docker | smoke test passed locally and in CI | DEVELOPER_GUIDE | Not deployed (no AWS provisioning without approval) |
+| Migrations, forced RLS, owner/app roles | — | Verified | database | 4 / 4 / 4 + RLS suite | DATABASE_SCHEMA | Partition tooling comes with the first partitioned table (Phase 2) |
+| Sign-up, email verification, login, sessions, CSRF, lockout, password reset | PLT-01, PLT-03 | Verified | identity | 13 / 13 / 13 + E2E | API, identity README | Breached-password check is an interface only |
+| MFA (TOTP + recovery codes) | PLT-02 | Verified | identity | in identity suite + RFC 6238 vectors | identity README | Org policy to require MFA is planned |
+| Organizations and settings (global-first, no country defaults) | PLT-04 | Verified | organization | 15 / 15 / 15 (organization suite) + E2E | API | — |
+| Brands: default brand on onboarding, management, brand access, isolation | PLT-11, PLT-12, ADR-0012 | Verified | organization, platform | brand isolation 10 / 10 / 10 + E2E | DATABASE_SCHEMA, ARCHITECTURE §13, §16 | Only files are brand-scoped objects so far; campaigns etc. follow their phases |
+| Cell/region configuration (`ap-south-1`, region-literal lint, `data_region`) | ADR-0011 | Verified | platform, config | onboarding test checks `data_region` | DEPLOYMENT, EU_REGION_PLAN | Single cell only |
+| Members, invitations, roles, custom roles (no escalation) | PLT-05, PLT-06 | Verified | organization | in organization suite + E2E | API, SECURITY | Teams and approvals planned |
+| Audit log (append-only, filters, brand-scoped reads) | PLT-07 | Verified | platform (read), shared (write) | in platform, isolation suites | API | Sign-in events go to the app log, not the org audit log |
+| Entitlements and usage meters | PLT-08 | Verified | platform | in platform suite | API | Billing not connected (D-09) |
+| API keys (hashed, scoped, brand-limited, expiring) | PLT-09 | Verified | platform | in platform, isolation suites | API, platform README | — |
+| Org deletion | PLT-10 | Planned | organization, platform | — | — | Not built in Phase 1 |
+| Worker: system emails, hourly cleanup | — | Verified | apps/worker | 5 / 5 / 5 | worker README | Dead-letter view planned |
+| File storage (S3 presigned / local) | — | Verified | platform | in platform, brand suites | API, platform README | No malware scan yet; pending uploads not cleaned up |
+| Outbox (write side, catalogue-validated) | — | Verified | shared, contracts | contracts 3 / 3 / 3; onboarding checks events | EVENT_CATALOG | Relay to webhooks/VEYRA apps is Phase 3 |
+| App shell, navigation, Planned pages, design tokens | — | Verified | apps/web | E2E 4 / 4 / 4 | DESIGN_SYSTEM, web README | Tokens in the app (no `packages/ui` yet); dark theme planned |
+| i18n framework | — | Planned | — | — | GLOBAL_READINESS | UI strings are English; locale-aware dates, numbers, country and currency names already |
+| Tenant isolation suite (every route, RLS catalogue, cross-tenant writes) | — | Verified | all | 9 / 9 / 9 | SECURITY, ARCHITECTURE §16 | — |
 
 ## Phase 2: Audience + basic forms — Planned
 | Feature | Req | Status |
