@@ -53,7 +53,16 @@ test("build, publish and use a sign-up form, then manage preferences", async ({ 
     const shop = await ctx.newPage();
     // Browser messages (such as a refused CORS request) show in the test output if this step fails.
     shop.on("console", (m) => console.log(`[shop ${port}] ${m.text()}`));
+    shop.on("requestfailed", (r) =>
+      console.log(`[shop ${port}] failed ${r.url()}: ${r.failure()?.errorText}`),
+    );
+    shop.on("response", (r) =>
+      console.log(`[shop ${port}] ${r.status()} ${r.request().method()} ${r.url()}`),
+    );
     await shop.goto(`http://localhost:${(site.address() as AddressInfo).port}/`);
+    // The embed replaces the placeholder with the form or a message.
+    await expect.poll(() => shop.locator("main").innerText(), { timeout: 10_000 }).not.toBe("");
+    console.log(`[shop ${port}] shows: ${await shop.locator("main").innerText()}`);
     if (works) {
       await shop.getByLabel("Email *").fill("embed@chennai.test");
       await shop.waitForTimeout(1600);
