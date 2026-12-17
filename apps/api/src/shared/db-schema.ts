@@ -561,6 +561,38 @@ export interface SegmentRefreshesTable {
   created_at: Generated<Date>;
 }
 
+export interface ContactEventsTable {
+  id: string;
+  organization_id: string;
+  contact_id: string | null;
+  anonymous_id: string | null;
+  type: string;
+  source: "api" | "outbox";
+  source_module: string | null;
+  properties: Json;
+  dedupe_key: string | null;
+  occurred_at: Date;
+  received_at: Generated<Date>;
+}
+
+export interface AnonymousProfilesTable {
+  organization_id: string;
+  anonymous_id: string;
+  contact_id: string | null;
+  first_seen_at: Generated<Date>;
+  last_seen_at: Generated<Date>;
+  linked_at: Date | null;
+}
+
+export interface EventDefinitionsTable {
+  organization_id: string;
+  name: string;
+  source: "api" | "outbox";
+  event_count: Generated<string>;
+  first_seen_at: Generated<Date>;
+  last_seen_at: Generated<Date>;
+}
+
 export interface Database {
   users: UsersTable;
   user_tokens: UserTokensTable;
@@ -603,4 +635,7 @@ export interface Database {
   segment_versions: SegmentVersionsTable;
   segment_memberships: SegmentMembershipsTable;
   segment_refreshes: SegmentRefreshesTable;
+  contact_events: ContactEventsTable;
+  anonymous_profiles: AnonymousProfilesTable;
+  event_definitions: EventDefinitionsTable;
 }

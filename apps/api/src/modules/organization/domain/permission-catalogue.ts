@@ -26,6 +26,7 @@ export const PERMISSIONS: readonly PermissionDef[] = [
   p("org.usage.read", "Organization", "View plan and usage", true),
   p("brands.manage", "Brands", "Create and edit brands", true),
   p("developers.manage", "Developers", "Manage API keys and webhooks", true),
+  p("events.track", "Developers", "Send events and identify visitors with the tracking API", true),
   p("assets.write", "Content", "Upload and manage files", true),
   p("content.read", "Content", "View content and files", true),
   // Audience (Phase 2). Segments and forms become available in later slices.

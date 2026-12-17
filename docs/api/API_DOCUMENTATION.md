@@ -132,14 +132,17 @@ Rules: `{ "type": "group", "match": "all" \| "any", "conditions": [ … ] }`, gr
 
 Errors name the condition: `details[].field` such as `rules.conditions.1.value`.
 
-Planned in a later Phase 2 slice: timeline (2d).
 
-### Tracking (public/integration)
-| Method | Path | Auth |
-|---|---|---|
-| POST | `/track` (single or batch ≤ 500) | API key (server) or publishable key (browser, P1) |
-| POST | `/identify` | Links `anonymous_id` to a contact identifier |
-| GET/POST | `/event-definitions` | |
+
+### Tracking (slice 2d, built)
+| Method | Path | Permission | Notes |
+|---|---|---|---|
+| POST | `/track` | events.track | One event `{ event, contact?: { contact_id \| email \| phone \| external_id }, anonymous_id?, properties?, occurred_at?, event_id? }` or `{ events: [...] }` (≤ 100, all or none) → `202 { accepted, recorded, duplicates }`. Names: `^[a-z][a-z0-9_.]{0,63}$`, not starting with `contact.`, `list.`, `segment.`, `form.`, `consent.`, `message.`, `journey.`, `campaign.`, `import.` or `veyra.`. Properties: ≤ 50 keys, ≤ 8 KB. `occurred_at` within the last 30 days (5 min of clock skew allowed). The same `event_id` with the same `occurred_at` is recorded once. A contact identifier that matches nobody → `422` (call `/identify` first); at most 500 event names per organization |
+| POST | `/identify` | events.track + contacts.write | `{ anonymous_id?, contact: { email \| phone \| external_id }, traits? }` finds or creates the contact (as `/contacts/upsert`), links the anonymous id and gives it the visitor's earlier events → `{ contact_id, created, events_linked }` |
+| GET | `/contacts/{id}/timeline` | contacts.read | Newest first; `?types=a,b`, `?source=api\|outbox`, cursor paging. Activity recorded by VEYRA Marketing (created, consent, lists, segments, merges) appears within a minute |
+| GET | `/event-definitions` | contacts.read | Event names seen, with counts |
+
+Browser tracking with a publishable, origin-locked key is planned (P1); for now send events from your server with an API key.
 
 ### Forms
 | Method | Path | Notes |

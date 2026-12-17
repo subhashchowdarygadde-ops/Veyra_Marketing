@@ -31,6 +31,17 @@ export interface ConsentPort {
   dataSubjectRecords(tx: Tx, orgId: string, contactId: string): Promise<Record<string, unknown[]>>;
 }
 
+/**
+ * What the audience module needs from the tracking module (activity and anonymous visitors), wired
+ * in app.ts. Tracking depends on audience, never the other way round.
+ */
+export interface ActivityPort {
+  /** Merge: the merged contacts' activity and anonymous ids move to the survivor before deletion. */
+  mergeInto(tx: Tx, fromIds: string[], toId: string): Promise<void>;
+  /** Data subject access export. */
+  dataSubjectRecords(tx: Tx, contactId: string): Promise<Record<string, unknown[]>>;
+}
+
 export interface StoredFile {
   stream: () => Readable;
   filename: string;

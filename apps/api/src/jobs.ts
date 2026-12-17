@@ -21,10 +21,22 @@ import {
   SEGMENTS_SCHEDULE_TASK,
   SegmentService,
 } from "./modules/segmentation/index.js";
+import {
+  TIMELINE_PROJECT_TASK,
+  TRACKING_MAINTENANCE_TASK,
+  TrackingService,
+} from "./modules/tracking/index.js";
 
 export { createDb } from "./shared/db.js";
 export { systemClock } from "./shared/clock.js";
-export { IMPORT_TASK, EXPORT_TASK, SEGMENT_REFRESH_TASK, SEGMENTS_SCHEDULE_TASK };
+export {
+  IMPORT_TASK,
+  EXPORT_TASK,
+  SEGMENT_REFRESH_TASK,
+  SEGMENTS_SCHEDULE_TASK,
+  TIMELINE_PROJECT_TASK,
+  TRACKING_MAINTENANCE_TASK,
+};
 
 /** Hourly clean-up of audience data that expires: export files and merge snapshots. */
 export const AUDIENCE_CLEANUP_TASK = "audience:cleanup";
@@ -63,9 +75,10 @@ export function createJobHandlers({ db, clock, storage }: JobDeps) {
   const files = new FileService(db, clock, storage, entitlements, { maxUploadBytes: 0, apiPublicUrl: "" });
   const consent = new ConsentService(db, clock);
   const contacts = new ContactService(db, consent);
+  const tracking = new TrackingService(db, clock, contacts);
   const imports = new ImportService(db, clock, contacts, consent, files);
-  const exports = new ExportService(db, clock, contacts, consent, files);
-  const merges = new MergeService(db, clock, consent);
+  const exports = new ExportService(db, clock, contacts, consent, files, tracking);
+  const merges = new MergeService(db, clock, consent, tracking);
   const segments = new SegmentService(db, clock);
 
   const ids = (payload: unknown, key: string): { org: string; id: string } | null => {
@@ -99,6 +112,10 @@ export function createJobHandlers({ db, clock, storage }: JobDeps) {
     },
     /** Queues refreshes of segments that are due; returns how many. */
     [SEGMENTS_SCHEDULE_TASK]: async (): Promise<number> => segments.scheduleDue(),
+    /** Projects pending domain events onto contact timelines; returns how many entries were added. */
+    [TIMELINE_PROJECT_TASK]: async (): Promise<number> => tracking.projectTimeline(),
+    [TRACKING_MAINTENANCE_TASK]: async (): Promise<{ created: number; dropped: number }> =>
+      tracking.maintain(),
     [AUDIENCE_CLEANUP_TASK]: async (): Promise<{
       exports_expired: number;
       merge_snapshots_cleared: number;

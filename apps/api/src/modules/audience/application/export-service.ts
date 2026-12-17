@@ -12,7 +12,7 @@ import { decodeCursor, encodeCursor } from "../../../shared/pagination.js";
 import { csvLine } from "../domain/csv.js";
 import type { FieldDef } from "../domain/custom-fields.js";
 import type { ContactFilters, ContactService } from "./contact-service.js";
-import type { ConsentPort, FilesPort } from "./ports.js";
+import type { ActivityPort, ConsentPort, FilesPort } from "./ports.js";
 
 /** Background job that builds an export file (apps/worker). */
 export const EXPORT_TASK = "audience_export:run";
@@ -84,6 +84,7 @@ export class ExportService {
     private readonly contacts: ContactService,
     private readonly consent: ConsentPort,
     private readonly files: FilesPort,
+    private readonly activity: ActivityPort,
   ) {}
 
   // ------------------------------------------------------------------ HTTP API
@@ -442,6 +443,7 @@ export class ExportService {
         tags,
         lists,
         ...(await this.consent.dataSubjectRecords(tx, orgId, contactId)),
+        ...(await this.activity.dataSubjectRecords(tx, contactId)),
       };
     });
     return { body: Readable.from([JSON.stringify(data, null, 2)]), rows: () => 1 };

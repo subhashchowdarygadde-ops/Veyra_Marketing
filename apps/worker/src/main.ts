@@ -5,6 +5,7 @@ import { logMailer, smtpMailer } from "./mailer.js";
 import { AUDIENCE_CLEANUP_TASK, audienceTasks } from "./tasks/audience.js";
 import { MAINTENANCE_TASK, maintenanceTask } from "./tasks/maintenance.js";
 import { SEGMENTS_SCHEDULE_TASK, segmentTasks } from "./tasks/segments.js";
+import { TIMELINE_PROJECT_TASK, TRACKING_MAINTENANCE_TASK, trackingTasks } from "./tasks/tracking.js";
 import { SYSTEM_EMAIL_TASK, systemEmailTask } from "./tasks/system-email.js";
 
 /**
@@ -36,11 +37,14 @@ const options = {
     [MAINTENANCE_TASK]: maintenanceTask,
     ...audienceTasks(handlers),
     ...segmentTasks(handlers),
+    ...trackingTasks(handlers),
   },
   crontab: [
     `17 * * * * ${MAINTENANCE_TASK}`,
     `23 * * * * ${AUDIENCE_CLEANUP_TASK}`,
     `7 * * * * ${SEGMENTS_SCHEDULE_TASK}`,
+    `* * * * * ${TIMELINE_PROJECT_TASK}`,
+    `41 * * * * ${TRACKING_MAINTENANCE_TASK}`,
   ].join("\n"),
 };
 

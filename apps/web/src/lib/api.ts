@@ -443,6 +443,17 @@ export interface SegmentEstimate {
   sample: SegmentPerson[];
 }
 
+// ----------------------------------------------------------------- tracking
+export interface TimelineEntry {
+  id: string;
+  type: string;
+  source: "api" | "outbox";
+  source_module: string | null;
+  properties: Record<string, unknown>;
+  anonymous_id: string | null;
+  occurred_at: string;
+}
+
 export async function uploadFile(file: File, purpose: "import" | "asset", brandId: string | null = null) {
   const created = await post<{
     file: { id: string };

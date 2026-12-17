@@ -5,6 +5,7 @@ import { useParams, useRouter } from "next/navigation";
 import { useEffect, useState, type FormEvent } from "react";
 import { BASIS_LABELS, CHANNEL_LABELS, MarketingBadge } from "@/components/audience";
 import { ContactMaintenance } from "@/components/contact-merge";
+import { ContactTimeline } from "@/components/contact-timeline";
 import { Badge, DateTime, ErrorAlert, Field, Notice, PageHeader } from "@/components/ui";
 import {
   ApiError,
@@ -525,6 +526,8 @@ export default function ContactPage() {
               </table>
             )}
           </section>
+
+          <ContactTimeline contactId={id} />
 
           <ContactMaintenance
             contactId={id}

@@ -370,6 +370,23 @@ export class ContactService {
     return { id: match, created: false };
   }
 
+  /** Moves last_activity_at forward (tracked events). Not a profile change: the version stays. */
+  async touchActivity(tx: Tx, at: Map<string, Date>) {
+    for (const [id, when] of at)
+      await tx
+        .updateTable("contacts")
+        .set({
+          last_activity_at: sql`greatest(coalesce(last_activity_at, ${when}::timestamptz), ${when}::timestamptz)`,
+        })
+        .where("id", "=", id)
+        .execute();
+  }
+
+  /** Whether a contact exists in the current organization. */
+  async exists(tx: Tx, id: string): Promise<boolean> {
+    return Boolean(await tx.selectFrom("contacts").select("id").where("id", "=", id).executeTakeFirst());
+  }
+
   /** Contact id that one of the input's identifiers already belongs to. */
   async match(tx: Tx, input: Pick<ContactInput, "email" | "phone" | "external_id">): Promise<string | null> {
     for (const f of IDENTIFIER_FIELDS) {

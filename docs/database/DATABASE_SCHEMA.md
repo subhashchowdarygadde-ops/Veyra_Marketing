@@ -137,7 +137,17 @@ Narrow `SECURITY DEFINER` functions: `app_reassign_consent_records(ids, to)` mov
 
 `app_segments_due(before, limit)` (`SECURITY DEFINER`) returns ids of active segments that are time based or were last refreshed before `before`, across organizations, for the hourly schedule. Rules are compiled to SQL in the application (`segmentation/application/compiler.ts`) with bound values only; custom fields are read with `attributes ->> $key`.
 
-Not built yet from the design below: `accounts` (P1), `event_definitions`, `contact_events`, `anonymous_profiles`, `identity_links` (2d), `lists.double_opt_in` (with forms, 2d), expression indexes per segmentable custom field (added when the 1M-contact load test shows they are needed).
+### Tracking as built — `database/migrations/0005_tracking.up.sql` (Phase 2, slice 2d part 1)
+
+| Table | Owner module | Key columns | Notes |
+|---|---|---|---|
+| `contact_events` | tracking | id, contact_id (null while anonymous), anonymous_id, type, source (api, outbox), source_module, properties jsonb, dedupe_key, occurred_at, received_at | **Partitioned by month** on `occurred_at` (`contact_events_YYYYMM`); PK `(org, occurred_at, id)`; index `(org, contact_id, occurred_at desc, id desc)` for the timeline; unique `(org, dedupe_key, occurred_at)` where set; FK to contacts cascades (erasure). Each partition has its own forced RLS |
+| `anonymous_profiles` | tracking | anonymous_id, contact_id, first_seen_at, last_seen_at, linked_at | PK `(org, anonymous_id)`; replaces the planned `identity_links` (one link per anonymous id) |
+| `event_definitions` | tracking | name, source, event_count, first_seen_at, last_seen_at | At most 500 tracked names per org |
+
+Functions: `app_ensure_contact_event_partitions(back, ahead)` and `app_drop_old_contact_event_partitions(keep_months)` (hourly maintenance, 13 months kept), and `app_outbox_pending(consumer, since, limit)` that lists outbox events a consumer has not recorded in `outbox_consumptions` (7-day look-back). New index `outbox_events (occurred_at)`.
+
+Not built yet from the design below: `accounts` (P1), `lists.double_opt_in` (with forms, 2d), expression indexes per segmentable custom field (added when the 1M-contact load test shows they are needed).
 
 ### Audience (`audience`, `consent`, `tracking`, `segmentation`) — Phase 0 design
 | Table | Key columns | Indexes |

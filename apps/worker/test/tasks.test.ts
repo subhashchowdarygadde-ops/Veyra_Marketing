@@ -10,6 +10,7 @@ import { createDb, createJobHandlers, createStorage, systemClock } from "@veyra-
 import { AUDIENCE_CLEANUP_TASK, IMPORT_TASK, audienceTasks } from "../src/tasks/audience.js";
 import { MAINTENANCE_TASK, maintenanceTask } from "../src/tasks/maintenance.js";
 import { SEGMENT_REFRESH_TASK, SEGMENTS_SCHEDULE_TASK, segmentTasks } from "../src/tasks/segments.js";
+import { TIMELINE_PROJECT_TASK, TRACKING_MAINTENANCE_TASK, trackingTasks } from "../src/tasks/tracking.js";
 import { SYSTEM_EMAIL_TASK, systemEmailTask, type SystemEmail } from "../src/tasks/system-email.js";
 import { OWNER_URL, appUrl } from "./env.js";
 
@@ -221,6 +222,47 @@ describe("segment tasks", () => {
         [org],
       );
       expect(entered.rows[0].n).toBe(2);
+    } finally {
+      await owner.query("DELETE FROM graphile_worker._private_jobs");
+      await db.destroy();
+    }
+  });
+});
+
+describe("tracking tasks", () => {
+  it("projects domain events onto the timeline and keeps partitions ahead, as the application role", async () => {
+    const { db } = createDb(appUrl(), 2);
+    const tasks = trackingTasks(
+      createJobHandlers({
+        db,
+        clock: systemClock,
+        storage: createStorage({ driver: "local", localDir: tmpdir() }),
+      }),
+    );
+    try {
+      const org = randomUUID();
+      const contact = randomUUID();
+      await owner.query(
+        `INSERT INTO organizations (id, slug, legal_name, display_name, country, default_locale, time_zone, currency, data_region)
+         VALUES ($1, $2, 'T', 'T', 'IN', 'en-IN', 'Asia/Kolkata', 'INR', 'ap-south-1')`,
+        [org, `t-${org.slice(0, 8)}`],
+      );
+      await owner.query(
+        "INSERT INTO contacts (id, organization_id, primary_email, source) VALUES ($1, $2, 'tl@seg.test', 'manual')",
+        [contact, org],
+      );
+      await owner.query(
+        `INSERT INTO outbox_events (id, organization_id, event_type, subject_type, subject_id, actor_type, payload)
+         VALUES ($1, $2, 'contact.created', 'contact', $3, 'system', $4)`,
+        [randomUUID(), org, contact, JSON.stringify({ contact_id: contact, source: "manual" })],
+      );
+      await quickAddJob({ connectionString: appUrl() }, TIMELINE_PROJECT_TASK, {});
+      await quickAddJob({ connectionString: appUrl() }, TRACKING_MAINTENANCE_TASK, {});
+      await runOnce({ connectionString: appUrl(), taskList: tasks });
+      const { rows } = await owner.query("SELECT type, source FROM contact_events WHERE contact_id = $1", [
+        contact,
+      ]);
+      expect(rows).toEqual([{ type: "contact.created", source: "outbox" }]);
     } finally {
       await owner.query("DELETE FROM graphile_worker._private_jobs");
       await db.destroy();

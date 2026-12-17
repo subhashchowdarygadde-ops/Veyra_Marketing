@@ -4,6 +4,16 @@ All notable changes to VEYRA Marketing. Format: [Keep a Changelog](https://keepa
 
 ## [Unreleased]
 
+### Added (Phase 2, slice 2d part 1: tracking and timeline)
+- Migration `0005_tracking`: `contact_events` partitioned by month (partitions created ahead by the hourly maintenance, months older than 13 dropped), `anonymous_profiles` and `event_definitions`, all with forced row-level security (partitions too), and `app_outbox_pending` for outbox consumers.
+- New `tracking` module. `POST /track` (one event or up to 100, all or none, dedupe by `event_id`), `POST /identify` (find or create the contact, link an anonymous visitor and give it their earlier events), `GET /contacts/{id}/timeline` (types and source filters, cursor paging), `GET /event-definitions`. New permission `events.track`.
+- The worker projects other modules' domain events about a contact (created, updated, lifecycle, merges, lists, consent, suppression, segments) onto its timeline every minute, idempotently, as the first outbox consumer.
+- Merges move activity and anonymous ids to the surviving contact; the data subject access export includes activity; erasure deletes it.
+- Web: an Activity section on the contact page with filters.
+
+### Changed
+- Tracked events move a contact's `last_activity_at` forward.
+
 ### Added (Phase 2, slice 2c: segments)
 - Migration `0004_segments`: segments (shared or of one brand), their rule versions, materialised memberships and a refresh log, with forced row-level security, and a narrow function that lists segments due for the hourly refresh.
 - New `segmentation` module. Rules are a tree of all/any groups (up to 3 levels and 50 conditions) over contact fields, custom fields marked segmentable, tags, lists and consent (marketable, subscribed, unsubscribed, no consent, suppressed; per channel or topic). Rules compile to SQL with bound values only; dates use the organization's time zone.
