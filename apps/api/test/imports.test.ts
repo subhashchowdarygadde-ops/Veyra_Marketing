@@ -169,6 +169,92 @@ describe("imports", () => {
     expect((await runImport(imp.id)).created_count).toBe(2);
   });
 
+  it("creates new contacts in bulk with the same records as one by one, and handles repeats and existing contacts", async () => {
+    // An organization of its own: its default topic must not change the other tests.
+    const b = await ownerWithOrg(env, "Bulk Co");
+    const find = async (email: string) => {
+      const hit = data<any[]>(await b.client.get(`/contacts?q=${encodeURIComponent(email)}`)).find(
+        (c) => c.email === email,
+      );
+      return data(await b.client.get(`/contacts/${hit.id}`));
+    };
+    const ofOrg = async (type: string) =>
+      (
+        await env.owner.query(
+          "SELECT payload FROM outbox_events WHERE organization_id = $1 AND event_type = $2",
+          [b.orgId, type],
+        )
+      ).rows.map((r) => r.payload);
+    const existing = data(await b.client.post("/contacts", { email: "kept@bulk.test", first_name: "Kept" }));
+    const topic = data(
+      await b.client.post("/subscription-topics", {
+        brand_id: b.defaultBrandId,
+        name: "Bulk default",
+        default_for_new: true,
+      }),
+    );
+    const list = data(await b.client.post("/lists", { name: "Bulk list", brand_id: null }));
+    const rows = Array.from({ length: 30 }, (_, i) => `new${i}@bulk.test,New${i},"${i % 2 ? "a, b" : ""}"`);
+    const csv = [
+      "email,first_name,tags",
+      ...rows,
+      "new3@bulk.test,Repeated,",
+      "kept@bulk.test,Changed,c",
+      "bad-email,Bad,",
+    ].join("\n");
+    const imp = data(await b.client.post("/imports", { file_id: await uploadCsv(b.client, csv) }));
+    expectStatus(
+      await b.client.patch(`/imports/${imp.id}`, {
+        options: { list_id: list.id, consent: { channel: "email", status: "opted_in", basis: "consent" } },
+      }),
+      200,
+    );
+    expectStatus(
+      await b.client.post(`/imports/${imp.id}/start`, {
+        attestation: { wording: "Yes, email me news.", collected_via: "Bulk import test" },
+      }),
+      200,
+    );
+    await env.services.imports.run(b.orgId, imp.id);
+    const done = data(await b.client.get(`/imports/${imp.id}`));
+    expect(done).toMatchObject({ created_count: 30, updated_count: 2, failed_count: 1 });
+
+    const n1 = await find("new1@bulk.test");
+    expect(n1).toMatchObject({ first_name: "New1", source: "import", source_ref: imp.id });
+    expect(n1.tags.map((t: any) => t.name).sort()).toEqual(["a", "b"]);
+    expect(n1.lists.map((l: any) => l.id)).toEqual([list.id]);
+    expect(n1.marketing.email).toMatchObject({ status: "opted_in", marketable: true });
+    const consent = data(await b.client.get(`/contacts/${n1.id}/consent`));
+    expect(consent.topics.find((t: any) => t.topic_id === topic.id)?.status).toBe("opted_in");
+    expect(consent.records.find((r: any) => r.topic_id === null)).toMatchObject({
+      source: "import",
+      actor_type: "system",
+      evidence: expect.objectContaining({ import_id: imp.id, wording: "Yes, email me news." }),
+    });
+    // The repeated row updated the contact the batch had just created; the existing contact was updated.
+    expect((await find("new3@bulk.test")).first_name).toBe("Repeated");
+    expect((await find("kept@bulk.test")).first_name).toBe("Changed");
+    expect((await find("kept@bulk.test")).id).toBe(existing.id);
+
+    const created = (await ofOrg("contact.created")).filter((e) => e.source === "import");
+    const ours = created.filter((e) => e.contact_id === n1.id);
+    expect(ours).toEqual([
+      expect.objectContaining({
+        contact_id: n1.id,
+        source: "import",
+        email_present: true,
+        lifecycle_stage: "subscriber",
+      }),
+    ]);
+    const added = (await ofOrg("list.member_added")).filter((e) => e.list_id === list.id);
+    expect(added).toHaveLength(31);
+    const { rows: audits } = await env.owner.query(
+      "SELECT count(*)::int AS n FROM audit_logs WHERE organization_id = $1 AND action = 'contact.created' AND actor_type = 'system'",
+      [b.orgId],
+    );
+    expect(audits[0].n).toBe(30);
+  });
+
   it("refuses a formula-like row value from reaching a spreadsheet through the report", async () => {
     const fileId = await uploadCsv(o.client, "email,first_name\n=1+1,Eve\n");
     const imp = data(await o.client.post("/imports", { file_id: fileId }));

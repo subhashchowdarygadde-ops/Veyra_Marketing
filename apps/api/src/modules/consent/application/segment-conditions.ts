@@ -23,6 +23,9 @@ export function consentCondition(input: {
       AND s.channel = ${channel} AND ${topicMatch} AND s.status = ${status})`;
   const address =
     channel === "email" ? sql`lower(contacts.primary_email::text)` : sql`contacts.primary_phone`;
+  // Tested on the column itself, not on lower(...), so the planner can use the column's statistics.
+  const reachable =
+    channel === "email" ? sql`contacts.primary_email IS NOT NULL` : sql`contacts.primary_phone IS NOT NULL`;
   const suppressed = sql<boolean>`EXISTS (SELECT 1 FROM suppressions x WHERE x.channel = ${channel}
       AND x.identifier_hash = sha256(convert_to(${orgId}::text || ${`:${channel}:`} || ${address}, 'UTF8'))
       AND (x.expires_at IS NULL OR x.expires_at > ${now}))`;
@@ -35,9 +38,9 @@ export function consentCondition(input: {
       return sql<boolean>`NOT EXISTS (SELECT 1 FROM contact_subscriptions s WHERE s.contact_id = contacts.id
         AND s.channel = ${channel} AND ${topicMatch})`;
     case "suppressed":
-      return sql<boolean>`(${address} IS NOT NULL AND ${suppressed})`;
+      return sql<boolean>`(${reachable} AND ${suppressed})`;
     case "marketable":
       // The same rule as the marketability domain function: reachable, opted in, not suppressed.
-      return sql<boolean>`(${address} IS NOT NULL AND ${subscription("opted_in")} AND NOT ${suppressed})`;
+      return sql<boolean>`(${reachable} AND ${subscription("opted_in")} AND NOT ${suppressed})`;
   }
 }

@@ -512,7 +512,10 @@ export class ImportService {
       if (current.status !== "running") return { continue: false, storedErrors: 0 };
       const counts = { created: 0, updated: 0, skipped: 0, failed: 0, kept: 0 };
       const errors: { row_number: number; errors: ErrorDetail[] }[] = [];
-      for (const row of batch) {
+      const done = await this.createNewInBulk(tx, ctx, imp, options, fields, tagIds, batch);
+      counts.created += done.size;
+      for (const [i, row] of batch.entries()) {
+        if (done.has(i)) continue;
         await sql`SAVEPOINT import_row`.execute(tx);
         try {
           const outcome = await this.processRow(tx, ctx, imp, options, fields, tagIds, row.cells);
@@ -555,6 +558,91 @@ export class ImportService {
         .execute();
       return { continue: true, storedErrors: keep.length };
     });
+  }
+
+  /**
+   * Creates the batch's new contacts with set-based statements (contacts, identifiers, tags, list,
+   * consent, audit entries and events), which is what makes large imports fast. Rows that match an
+   * existing contact, repeat an identifier of the batch or have errors are left to processRow. If
+   * anything goes wrong here, the whole batch falls back to processRow. Returns the rows it handled.
+   */
+  private async createNewInBulk(
+    tx: Tx,
+    ctx: TenantContext,
+    imp: ImportRow,
+    options: ImportOptions,
+    fields: FieldDef[],
+    tagIds: string[],
+    batch: { n: number; cells: string[] }[],
+  ): Promise<Set<number>> {
+    if (options.mode === "update_only") return new Set();
+    const parsed = batch.map((row) => this.toInput(imp.mapping, options, fields, row.cells));
+    const valid = parsed.flatMap((p, i) => (p.errors.length ? [] : [i]));
+    if (!valid.length) return new Set();
+    await sql`SAVEPOINT import_bulk`.execute(tx);
+    try {
+      const { created } = await this.contacts.createManyInTx(
+        tx,
+        ctx,
+        valid.map((i) => parsed[i]!.input),
+        { source: "import", source_ref: imp.id },
+      );
+      const rows = [...created].map(([k, contact]) => ({ i: valid[k]!, contact }));
+      if (!rows.length) {
+        await sql`RELEASE SAVEPOINT import_bulk`.execute(tx);
+        return new Set();
+      }
+      // Tags: the import's own plus each row's, grouped so rows with the same tags share a statement.
+      const names = [...new Set(rows.flatMap((r) => parsed[r.i]!.tags))];
+      const byName = new Map<string, string>();
+      if (names.length) {
+        const ids = await this.contacts.tagIdsForNames(tx, ctx, names);
+        // tagIdsForNames returns ids for the distinct, trimmed names in order.
+        const distinct = [...new Set(names.map((n) => n.trim()).filter(Boolean))];
+        distinct.forEach((n, k) => byName.set(n.toLowerCase(), ids[k]!));
+      }
+      const groups = new Map<string, { tags: string[]; contacts: string[] }>();
+      for (const r of rows) {
+        const own = parsed[r.i]!.tags.map((t) => byName.get(t.trim().toLowerCase())).filter(
+          (t): t is string => !!t,
+        );
+        const all = [...new Set([...tagIds, ...own])].sort();
+        if (!all.length) continue;
+        const key = all.join(",");
+        const g = groups.get(key) ?? { tags: all, contacts: [] };
+        g.contacts.push(r.contact.id);
+        groups.set(key, g);
+      }
+      for (const g of groups.values()) await this.contacts.addTagsInTx(tx, ctx, g.contacts, g.tags, "import");
+      if (options.list_id)
+        await this.contacts.addToListsInTx(
+          tx,
+          ctx,
+          rows.map((r) => r.contact.id),
+          [options.list_id],
+          "import",
+        );
+      if (options.consent)
+        await this.consent.recordForNewContactsInTx(
+          tx,
+          ctx,
+          rows.map((r) => r.contact),
+          {
+            channel: options.consent.channel,
+            status: options.consent.status,
+            basis: options.consent.basis,
+            source: "import",
+            source_ref: imp.id,
+            evidence: { import_id: imp.id, filename: imp.filename, ...(imp.consent_attestation ?? {}) },
+          },
+        );
+      await sql`RELEASE SAVEPOINT import_bulk`.execute(tx);
+      return new Set(rows.map((r) => r.i));
+    } catch {
+      // For example a concurrent change took an identifier: process the batch row by row instead.
+      await sql`ROLLBACK TO SAVEPOINT import_bulk`.execute(tx);
+      return new Set();
+    }
   }
 
   private async processRow(

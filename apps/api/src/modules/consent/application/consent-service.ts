@@ -1,5 +1,5 @@
 import { sql } from "kysely";
-import { audit } from "../../../shared/audit.js";
+import { audit, auditMany } from "../../../shared/audit.js";
 import { canAccessBrand, requirePermission, type TenantContext } from "../../../shared/context.js";
 import { withTenant, type Db, type Tx } from "../../../shared/db.js";
 import type { Channel, ConsentBasis, ConsentSource, ConsentStatus } from "../../../shared/db-schema.js";
@@ -7,7 +7,7 @@ import { notFound, validation } from "../../../shared/errors.js";
 import { identifierHash } from "../../../shared/identifiers.js";
 import type { Clock } from "../../../shared/clock.js";
 import { newId } from "../../../shared/ids.js";
-import { enqueueEvent } from "../../../shared/outbox.js";
+import { enqueueEvent, enqueueEvents } from "../../../shared/outbox.js";
 import { CHANNELS, channelState, type ChannelState } from "../domain/marketability.js";
 
 export interface ConsentChange {
@@ -134,6 +134,139 @@ export class ConsentService {
    * Appends to the ledger and updates the current state, in the caller's transaction. Used by the
    * audience module (imports, API upserts) and later by forms and the preference centre.
    */
+  /**
+   * Imports: the same change for many contacts that were just created and so have no consent yet,
+   * in a few statements instead of several per contact. Same ledger rows, state, audit entries and
+   * events as recordInTx; channel-wide opt-ins also subscribe to the default topics.
+   */
+  async recordForNewContactsInTx(
+    tx: Tx,
+    ctx: TenantContext,
+    contacts: ContactAddresses[],
+    change: Omit<ConsentChange, "keep_opt_out">,
+  ): Promise<void> {
+    if (!contacts.length) return;
+    if (change.status === "opted_in" && !change.basis)
+      throw validation("Check the highlighted fields", [
+        { field: "basis", code: "required", message: "Say on what basis the contact may be messaged" },
+      ]);
+    if (change.topic_id) {
+      // Topic changes are rare in bulk; the single path checks the topic for each contact.
+      for (const c of contacts) await this.recordInTx(tx, ctx, c, change);
+      return;
+    }
+    const basis = change.status === "opted_in" ? (change.basis ?? null) : null;
+    const at = change.occurred_at ?? this.clock.now();
+    const write = async (
+      topicId: string | null,
+      rows: { contact: ContactAddresses; evidence: Record<string, unknown> }[],
+    ) => {
+      const recordIds = new Map<string, string>();
+      for (let i = 0; i < rows.length; i += 1000) {
+        const chunk = rows.slice(i, i + 1000);
+        const records = chunk.map(({ contact, evidence }) => {
+          const address = change.channel === "email" ? contact.primary_email : contact.primary_phone;
+          const id = newId();
+          recordIds.set(contact.id, id);
+          return {
+            id,
+            organization_id: ctx.orgId,
+            contact_id: contact.id,
+            channel: change.channel,
+            topic_id: topicId,
+            status: change.status,
+            basis,
+            source: change.source,
+            source_ref: change.source_ref ?? null,
+            evidence: JSON.stringify(evidence),
+            identifier_hash: address
+              ? identifierHash(ctx.orgId, change.channel, address.toLowerCase())
+              : null,
+            actor_type: ctx.actor.type,
+            actor_id: ctx.actor.id,
+            occurred_at: at,
+          };
+        });
+        await tx.insertInto("consent_records").values(records).execute();
+        await tx
+          .insertInto("contact_subscriptions")
+          .values(
+            records.map((r) => ({
+              id: newId(),
+              organization_id: ctx.orgId,
+              contact_id: r.contact_id,
+              channel: change.channel,
+              topic_id: topicId,
+              status: change.status,
+              basis,
+              record_id: r.id,
+              updated_at: at,
+            })),
+          )
+          .execute();
+      }
+      const changes = {
+        channel: change.channel,
+        topic_id: topicId,
+        status: change.status,
+        basis,
+        source: change.source,
+      };
+      await auditMany(
+        tx,
+        ctx,
+        rows.map(({ contact }) => ({
+          action: "contact.consent_changed",
+          subjectType: "contact",
+          subjectId: contact.id,
+          changes,
+        })),
+      );
+      await enqueueEvents(
+        tx,
+        ctx,
+        "contact.consent_changed",
+        "contact",
+        rows.map(({ contact }) => ({ subjectId: contact.id, data: { contact_id: contact.id, ...changes } })),
+      );
+      const via = UNSUBSCRIBE_VIA[change.source];
+      if (!topicId && change.status === "opted_out" && via)
+        await enqueueEvents(
+          tx,
+          ctx,
+          "contact.unsubscribed",
+          "contact",
+          rows.map(({ contact }) => ({
+            subjectId: contact.id,
+            data: { contact_id: contact.id, channel: change.channel, via },
+          })),
+        );
+      return recordIds;
+    };
+
+    const evidence = change.evidence ?? {};
+    const recordIds = await write(
+      null,
+      contacts.map((contact) => ({ contact, evidence })),
+    );
+    if (change.status !== "opted_in") return;
+    const defaults = await tx
+      .selectFrom("subscription_topics")
+      .select("id")
+      .where("channel", "=", change.channel)
+      .where("default_for_new", "=", true)
+      .where("archived_at", "is", null)
+      .execute();
+    for (const t of defaults)
+      await write(
+        t.id,
+        contacts.map((contact) => ({
+          contact,
+          evidence: { ...evidence, via_channel_opt_in: recordIds.get(contact.id) },
+        })),
+      );
+  }
+
   async recordInTx(
     tx: Tx,
     ctx: TenantContext,

@@ -76,7 +76,7 @@ Contacts are organization-wide (shared by every brand). Lists and subscription t
 
 | Method | Path | Permission | Notes |
 |---|---|---|---|
-| GET | `/contacts` | contacts.read | `?q` (name, email, company, phone, exact external id), `lifecycle_stage`, `source`, `tag_id`, `list_id`, `created_from`, `created_to`; each item has `marketing.{email,sms,whatsapp}` |
+| GET | `/contacts` | contacts.read | `?q` (name, email, company, phone, exact external id; a whole email address matches exactly, on any of the contact's addresses, in any letter case; part of an address is a substring search), `lifecycle_stage`, `source`, `tag_id`, `list_id`, `created_from`, `created_to`; each item has `marketing.{email,sms,whatsapp}` |
 | POST | `/contacts` | contacts.write | Needs email, phone (E.164) or external id; `409 duplicate` names the field |
 | POST | `/contacts/upsert` | contacts.write | Matches email, then phone, then external id; changes only given fields; `meta.created` |
 | POST | `/contacts/bulk` | contacts.write (+ lists.write) | ≤ 1,000 contacts: add/remove tags and lists |

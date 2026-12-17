@@ -1,5 +1,5 @@
 import { sql, type ExpressionBuilder, type Selectable } from "kysely";
-import { audit } from "../../../shared/audit.js";
+import { audit, auditMany } from "../../../shared/audit.js";
 import {
   assertBrandAccess,
   canAccessBrand,
@@ -16,9 +16,9 @@ import type {
 } from "../../../shared/db-schema.js";
 import { conflict, notFound, validation, type ErrorDetail } from "../../../shared/errors.js";
 import { isCountry, isLocale, isTimeZone } from "../../../shared/geo.js";
-import { requireIdentifier, type IdentifierType } from "../../../shared/identifiers.js";
+import { normaliseEmail, requireIdentifier, type IdentifierType } from "../../../shared/identifiers.js";
 import { newId } from "../../../shared/ids.js";
-import { enqueueEvent } from "../../../shared/outbox.js";
+import { enqueueEvent, enqueueEvents } from "../../../shared/outbox.js";
 import { decodeCursor, encodeCursor } from "../../../shared/pagination.js";
 import { applyAttributes, validateAttributes, type FieldDef } from "../domain/custom-fields.js";
 import type { ConsentPort } from "./ports.js";
@@ -91,6 +91,12 @@ const COLUMNS = [
 ] as const;
 
 type ContactRow = Pick<Selectable<ContactsTable>, (typeof COLUMNS)[number]>;
+/** A contact's id and addresses, as consent recording needs them. */
+export interface ContactAddressesRow {
+  id: string;
+  primary_email: string | null;
+  primary_phone: string | null;
+}
 
 /** Text columns copied as given (after trimming); empty strings clear the value. */
 const TEXT_FIELDS = ["first_name", "last_name", "company_name", "job_title", "region", "city"] as const;
@@ -356,6 +362,135 @@ export class ContactService {
     return id;
   }
 
+  /**
+   * Imports: creates many new contacts in a few statements. Inputs that are invalid, that share an
+   * identifier with an existing contact or with an earlier input, are not created; their indexes come
+   * back in `rest`, for the caller to handle one by one (with the usual errors and matching).
+   */
+  async createManyInTx(
+    tx: Tx,
+    ctx: TenantContext,
+    inputs: ContactInput[],
+    origin: { source: ContactSource; source_ref?: string | null },
+  ): Promise<{ created: Map<number, ContactAddressesRow>; rest: number[] }> {
+    const defs = await this.fieldDefs(tx);
+    const rest: number[] = [];
+    const candidates: { i: number; values: Partial<Record<keyof ContactsTable, unknown>> }[] = [];
+    const seen = new Set<string>();
+    for (const [i, input] of inputs.entries()) {
+      const errors: ErrorDetail[] = [];
+      const values = await this.normalise(tx, input, {}, errors, defs);
+      const keys = IDENTIFIER_FIELDS.filter((f) => typeof values[f.column] === "string").map(
+        (f) => `${f.type}:${values[f.column] as string}`,
+      );
+      if (errors.length || !keys.length || keys.some((k) => seen.has(k))) {
+        rest.push(i);
+        continue;
+      }
+      keys.forEach((k) => seen.add(k));
+      candidates.push({ i, values });
+    }
+    // Identifiers that already belong to a contact: those inputs update rather than create.
+    const taken = new Set<string>();
+    for (const f of IDENTIFIER_FIELDS) {
+      const vals = candidates
+        .map((c) => c.values[f.column])
+        .filter((v): v is string => typeof v === "string");
+      for (let j = 0; j < vals.length; j += 1000) {
+        const rows = await tx
+          .selectFrom("contact_identifiers")
+          .select("value_normalised")
+          .where("type", "=", f.type)
+          .where("value_normalised", "in", vals.slice(j, j + 1000))
+          .execute();
+        for (const r of rows) taken.add(`${f.type}:${r.value_normalised}`);
+      }
+    }
+    const fresh = candidates.filter((c) => {
+      const clash = IDENTIFIER_FIELDS.some(
+        (f) =>
+          typeof c.values[f.column] === "string" && taken.has(`${f.type}:${c.values[f.column] as string}`),
+      );
+      if (clash) rest.push(c.i);
+      return !clash;
+    });
+    const created = new Map<number, ContactAddressesRow>();
+    if (!fresh.length) return { created, rest };
+
+    const rows = fresh.map((c) => ({ ...c, id: newId() }));
+    for (let j = 0; j < rows.length; j += 1000) {
+      const chunk = rows.slice(j, j + 1000);
+      // Every row lists the same columns, so missing values are explicit nulls or column defaults.
+      const columns = [...new Set(chunk.flatMap((r) => Object.keys(r.values)))].filter(
+        (k) => k !== "attributes",
+      );
+      await tx
+        .insertInto("contacts")
+        .values(
+          chunk.map((r) => ({
+            id: r.id,
+            organization_id: ctx.orgId,
+            ...Object.fromEntries(columns.map((k) => [k, r.values[k as keyof ContactsTable] ?? null])),
+            ...(r.values.lifecycle_stage === undefined &&
+              columns.includes("lifecycle_stage") && {
+                lifecycle_stage: "subscriber",
+              }),
+            attributes: JSON.stringify(r.values.attributes ?? {}),
+            source: origin.source,
+            source_ref: origin.source_ref ?? null,
+            created_by: ctx.actor.id,
+          })) as never,
+        )
+        .execute();
+      const identifiers = chunk.flatMap((r) =>
+        IDENTIFIER_FIELDS.filter((f) => typeof r.values[f.column] === "string").map((f) => ({
+          id: newId(),
+          organization_id: ctx.orgId,
+          contact_id: r.id,
+          type: f.type,
+          value_normalised: r.values[f.column] as string,
+          is_primary: true,
+        })),
+      );
+      if (identifiers.length) await tx.insertInto("contact_identifiers").values(identifiers).execute();
+    }
+    await auditMany(
+      tx,
+      ctx,
+      rows.map((r) => ({
+        action: "contact.created",
+        subjectType: "contact",
+        subjectId: r.id,
+        changes: { source: origin.source },
+      })),
+    );
+    await enqueueEvents(
+      tx,
+      ctx,
+      "contact.created",
+      "contact",
+      rows.map((r) => ({
+        subjectId: r.id,
+        data: {
+          contact_id: r.id,
+          source: origin.source,
+          audience_type: (r.values.audience_type as "b2b" | "b2c" | null | undefined) ?? null,
+          lifecycle_stage: (r.values.lifecycle_stage as string | undefined) ?? "subscriber",
+          email_present: Boolean(r.values.primary_email),
+          phone_present: Boolean(r.values.primary_phone),
+          country: (r.values.country as string | null | undefined) ?? null,
+        },
+      })),
+    );
+    for (const r of rows)
+      created.set(r.i, {
+        id: r.id,
+        primary_email: (r.values.primary_email as string | undefined) ?? null,
+        primary_phone: (r.values.primary_phone as string | undefined) ?? null,
+      });
+    return { created, rest };
+  }
+
   async upsertInTx(
     tx: Tx,
     ctx: TenantContext,
@@ -500,13 +635,13 @@ export class ContactService {
       .onConflict((oc) => oc.doNothing())
       .returning(["list_id", "contact_id"])
       .execute();
-    for (const m of inserted)
-      await enqueueEvent(tx, ctx, {
-        type: "list.member_added",
-        subjectType: "list",
-        subjectId: m.list_id,
-        data: { list_id: m.list_id, contact_id: m.contact_id },
-      });
+    await enqueueEvents(
+      tx,
+      ctx,
+      "list.member_added",
+      "list",
+      inserted.map((m) => ({ subjectId: m.list_id, data: { list_id: m.list_id, contact_id: m.contact_id } })),
+    );
     if (inserted.length)
       await audit(tx, ctx, {
         action: "list.members_added",
@@ -659,6 +794,7 @@ export class ContactService {
     input: ContactInput,
     currentAttributes: Record<string, unknown>,
     errors: ErrorDetail[],
+    preloadedDefs?: FieldDef[],
   ): Promise<Partial<Record<keyof ContactsTable, unknown>>> {
     const out: Partial<Record<keyof ContactsTable, unknown>> = {};
     const tryField = (field: string, fn: () => void) => {
@@ -710,15 +846,19 @@ export class ContactService {
     if (input.audience_type !== undefined) out.audience_type = input.audience_type;
     if (input.lifecycle_stage !== undefined) out.lifecycle_stage = input.lifecycle_stage;
     if (input.attributes !== undefined && Object.keys(input.attributes).length) {
-      const defs = (await tx
-        .selectFrom("custom_field_definitions")
-        .select(["key", "label", "data_type", "options", "archived_at"])
-        .execute()) as FieldDef[];
+      const defs = preloadedDefs ?? (await this.fieldDefs(tx));
       const { values, errors: attrErrors } = validateAttributes(defs, input.attributes);
       errors.push(...attrErrors);
       out.attributes = applyAttributes(currentAttributes, values);
     }
     return out;
+  }
+
+  private async fieldDefs(tx: Tx): Promise<FieldDef[]> {
+    return (await tx
+      .selectFrom("custom_field_definitions")
+      .select(["key", "label", "data_type", "options", "archived_at"])
+      .execute()) as FieldDef[];
   }
 
   /** Refuses identifiers that belong to another contact (the unique index is the final guard). */
@@ -785,7 +925,22 @@ export class ContactService {
   /** The contacts matching list filters (also used by exports). */
   filtered(tx: Tx, q: ContactFilters) {
     let query = tx.selectFrom("contacts");
-    if (q.q?.trim()) {
+    const email = q.q?.includes("@") ? normaliseEmail(q.q) : null;
+    if (email) {
+      // A whole address: an exact match on any of the contact's email addresses, through the
+      // identifier index. A pattern search cannot use the trigram index under row-level security
+      // (ILIKE is not leak-proof), so at a million contacts it scanned the table.
+      query = query.where(({ exists, selectFrom }) =>
+        exists(
+          selectFrom("contact_identifiers as ci")
+            .select(sql`1`.as("x"))
+            .whereRef("ci.organization_id", "=", "contacts.organization_id")
+            .whereRef("ci.contact_id", "=", "contacts.id")
+            .where("ci.type", "=", "email")
+            .where("ci.value_normalised", "=", email),
+        ),
+      );
+    } else if (q.q?.trim()) {
       const term = `%${escapeLike(q.q.trim())}%`;
       query = query.where((eb: ExpressionBuilder<Database, "contacts">) =>
         q.q!.includes("@")

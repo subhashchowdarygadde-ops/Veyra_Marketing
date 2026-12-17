@@ -122,6 +122,10 @@ describe("contacts", () => {
     const ids = async (qs: string) => data<any[]>(await o.client.get(`/contacts?${qs}`)).map((c) => c.id);
     expect(await ids("q=zara")).toEqual([a.id]);
     expect(await ids("q=search.test")).toEqual([a.id]);
+    expect(await ids("q=%40search.test")).toEqual([a.id]); // part of an address: a pattern search
+    // A whole address matches exactly, in any letter case, and is not a substring search.
+    expect(await ids(`q=${encodeURIComponent(" ZARA@Search.test ")}`)).toEqual([a.id]);
+    expect(await ids("q=ara%40search.test")).toEqual([]);
     expect(await ids("q=nimbus")).toEqual([a.id]);
     expect(await ids("q=%2B49%20151")).toEqual([b.id]);
     expect(await ids("q=%25")).toEqual([]); // LIKE wildcards are literal

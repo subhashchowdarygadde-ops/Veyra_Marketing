@@ -52,7 +52,7 @@ export default tseslint.config(
     },
   },
   {
-    files: ["**/test/**/*.ts", "**/tests/**/*.ts"],
+    files: ["**/test/**/*.ts", "**/tests/**/*.ts", "apps/api/load/**/*.ts"],
     rules: { "@typescript-eslint/no-explicit-any": "off", "no-restricted-syntax": "off" },
   },
   {
