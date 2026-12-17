@@ -37,7 +37,7 @@ export const PERMISSIONS: readonly PermissionDef[] = [
   p("contacts.merge", "Contacts", "Merge duplicate contacts", true),
   p("contact_fields.manage", "Contacts", "Manage custom contact fields", true),
   p("segments.read", "Segments and lists", "View segments and lists", true),
-  p("segments.write", "Segments and lists", "Create and edit segments"),
+  p("segments.write", "Segments and lists", "Create and edit segments", true),
   p("lists.write", "Segments and lists", "Create and edit lists", true),
   p("tags.write", "Segments and lists", "Manage tags", true),
   p("compliance.manage", "Compliance", "Manage consent, suppression and data requests", true),

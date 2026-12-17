@@ -4,6 +4,7 @@ import { loadConfig } from "./config.js";
 import { logMailer, smtpMailer } from "./mailer.js";
 import { AUDIENCE_CLEANUP_TASK, audienceTasks } from "./tasks/audience.js";
 import { MAINTENANCE_TASK, maintenanceTask } from "./tasks/maintenance.js";
+import { SEGMENTS_SCHEDULE_TASK, segmentTasks } from "./tasks/segments.js";
 import { SYSTEM_EMAIL_TASK, systemEmailTask } from "./tasks/system-email.js";
 
 /**
@@ -34,8 +35,13 @@ const options = {
     [SYSTEM_EMAIL_TASK]: systemEmailTask(mailer, config.EMAIL_FROM),
     [MAINTENANCE_TASK]: maintenanceTask,
     ...audienceTasks(handlers),
+    ...segmentTasks(handlers),
   },
-  crontab: [`17 * * * * ${MAINTENANCE_TASK}`, `23 * * * * ${AUDIENCE_CLEANUP_TASK}`].join("\n"),
+  crontab: [
+    `17 * * * * ${MAINTENANCE_TASK}`,
+    `23 * * * * ${AUDIENCE_CLEANUP_TASK}`,
+    `7 * * * * ${SEGMENTS_SCHEDULE_TASK}`,
+  ].join("\n"),
 };
 
 // The database may still be starting (or migrating) when the worker starts: wait for it for up to a

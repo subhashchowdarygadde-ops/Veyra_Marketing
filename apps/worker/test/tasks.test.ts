@@ -9,6 +9,7 @@ import { join } from "node:path";
 import { createDb, createJobHandlers, createStorage, systemClock } from "@veyra-marketing/api/jobs";
 import { AUDIENCE_CLEANUP_TASK, IMPORT_TASK, audienceTasks } from "../src/tasks/audience.js";
 import { MAINTENANCE_TASK, maintenanceTask } from "../src/tasks/maintenance.js";
+import { SEGMENT_REFRESH_TASK, SEGMENTS_SCHEDULE_TASK, segmentTasks } from "../src/tasks/segments.js";
 import { SYSTEM_EMAIL_TASK, systemEmailTask, type SystemEmail } from "../src/tasks/system-email.js";
 import { OWNER_URL, appUrl } from "./env.js";
 
@@ -159,6 +160,69 @@ describe("audience tasks", () => {
       const left = await owner.query("SELECT count(*)::int AS n FROM graphile_worker._private_jobs");
       expect(left.rows[0].n).toBe(0);
     } finally {
+      await db.destroy();
+    }
+  });
+});
+
+describe("segment tasks", () => {
+  it("refreshes a segment's membership as the application role and records the change", async () => {
+    const { db } = createDb(appUrl(), 2);
+    const tasks = segmentTasks(
+      createJobHandlers({
+        db,
+        clock: systemClock,
+        storage: createStorage({ driver: "local", localDir: tmpdir() }),
+      }),
+    );
+    try {
+      const org = randomUUID();
+      const seg = randomUUID();
+      await owner.query(
+        `INSERT INTO organizations (id, slug, legal_name, display_name, country, default_locale, time_zone, currency, data_region)
+         VALUES ($1, $2, 'S', 'S', 'IN', 'en-IN', 'Asia/Kolkata', 'INR', 'ap-south-1')`,
+        [org, `s-${org.slice(0, 8)}`],
+      );
+      for (const [email, country] of [
+        ["in1@seg.test", "IN"],
+        ["in2@seg.test", "IN"],
+        ["de@seg.test", "DE"],
+      ])
+        await owner.query(
+          "INSERT INTO contacts (id, organization_id, primary_email, country, source) VALUES ($1, $2, $3, $4, 'manual')",
+          [randomUUID(), org, email, country],
+        );
+      const rules = {
+        type: "group",
+        match: "all",
+        conditions: [{ type: "field", field: "country", operator: "in", value: ["IN"] }],
+      };
+      await owner.query(
+        "INSERT INTO segments (id, organization_id, name, rules) VALUES ($1, $2, 'India', $3)",
+        [seg, org, JSON.stringify(rules)],
+      );
+      await quickAddJob({ connectionString: appUrl() }, SEGMENT_REFRESH_TASK, {
+        organization_id: org,
+        segment_id: seg,
+        trigger: "manual",
+      });
+      await quickAddJob({ connectionString: appUrl() }, SEGMENT_REFRESH_TASK, {
+        organization_id: org,
+        segment_id: seg,
+      });
+      await quickAddJob({ connectionString: appUrl() }, SEGMENTS_SCHEDULE_TASK, {});
+      await runOnce({ connectionString: appUrl(), taskList: tasks });
+      const { rows } = await owner.query("SELECT member_count, refresh_status FROM segments WHERE id = $1", [
+        seg,
+      ]);
+      expect(rows[0]).toEqual({ member_count: 2, refresh_status: "ready" });
+      const entered = await owner.query(
+        "SELECT count(*)::int AS n FROM outbox_events WHERE organization_id = $1 AND event_type = 'segment.entered'",
+        [org],
+      );
+      expect(entered.rows[0].n).toBe(2);
+    } finally {
+      await owner.query("DELETE FROM graphile_worker._private_jobs");
       await db.destroy();
     }
   });

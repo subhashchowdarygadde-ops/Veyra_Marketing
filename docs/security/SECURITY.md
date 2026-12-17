@@ -25,7 +25,7 @@ Target checklist: OWASP ASVS 4.0 Level 2. Passing tests is not a security certif
 
 **Authorization.** Permission catalogue in code; roles map to permissions with scopes (`all`, `team`, `own`). Checked in application services (not only routes). Public runtime endpoints have their own narrow capability tokens.
 
-**Input and output.** Zod validation at every boundary (API, jobs, webhooks, imports); parameterised queries only (Kysely); output encoding by React; HTML sanitisation allow-list; CSV export formula-injection escaping (`=`, `+`, `-`, `@` prefixed).
+**Input and output.** Zod validation at every boundary (API, jobs, webhooks, imports); parameterised queries only (Kysely); output encoding by React; HTML sanitisation allow-list; CSV export formula-injection escaping (`=`, `+`, `-`, `@` prefixed). Segment rules never become SQL text: fields come from an allow-list, custom field keys and every value are bound parameters, and the rule tree is limited in depth and size, with statement timeouts on estimates (10 s) and refreshes (300 s).
 
 **Transport and storage.** TLS 1.2+ everywhere (HSTS preload on app domains), RDS and S3 encryption at rest with KMS, field-level encryption for MFA secrets and channel credentials, private S3 buckets with presigned URLs (≤ 15 min).
 

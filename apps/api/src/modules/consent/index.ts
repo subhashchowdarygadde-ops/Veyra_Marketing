@@ -9,6 +9,7 @@ export {
   type ConsentSnapshot,
   type ConsentSummary,
 } from "./application/consent-service.js";
+export { consentCondition, type ConsentConditionState } from "./application/segment-conditions.js";
 export { TopicService } from "./application/topic-service.js";
 export { SuppressionService, type SuppressionInput } from "./application/suppression-service.js";
 export { channelState, CHANNELS, type ChannelState } from "./domain/marketability.js";

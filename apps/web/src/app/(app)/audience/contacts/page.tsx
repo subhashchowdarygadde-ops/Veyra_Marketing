@@ -16,12 +16,13 @@ import {
   type Contact,
   type ContactList,
   type ContactView,
+  type Segment,
   type Tag,
 } from "@/lib/api";
 import { useSession } from "@/lib/session";
 import { useAction, useLoad } from "@/lib/use-async";
 
-const FILTER_KEYS = ["q", "lifecycle_stage", "tag_id", "list_id"] as const;
+const FILTER_KEYS = ["q", "lifecycle_stage", "tag_id", "list_id", "segment_id"] as const;
 type Filters = Partial<Record<(typeof FILTER_KEYS)[number], string>>;
 
 function ContactsScreen() {
@@ -42,6 +43,9 @@ function ContactsScreen() {
   const [search, setSearch] = useState(filters.q ?? "");
   const tags = useLoad(() => get<Tag[]>("/tags"));
   const lists = useLoad(() => get<ContactList[]>("/lists"));
+  const segments = useLoad(() =>
+    permissions.has("segments.read") ? get<Segment[]>("/segments") : Promise.resolve([] as Segment[]),
+  );
   const views = useLoad(() => get<ContactView[]>("/contact-views"));
   const action = useAction();
   const [notice, setNotice] = useState<string | null>(null);
@@ -263,6 +267,20 @@ function ContactsScreen() {
               </option>
             ))}
           </select>
+          {segments.data && segments.data.length > 0 && (
+            <select
+              aria-label="Segment"
+              value={filters.segment_id ?? ""}
+              onChange={(e) => setFilter("segment_id", e.target.value)}
+            >
+              <option value="">All segments</option>
+              {segments.data.map((sg) => (
+                <option key={sg.id} value={sg.id}>
+                  {sg.name}
+                </option>
+              ))}
+            </select>
+          )}
           {query && (
             <button className="btn btn-sm btn-ghost" onClick={() => router.replace("/audience/contacts")}>
               Clear filters

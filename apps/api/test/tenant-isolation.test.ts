@@ -70,6 +70,17 @@ beforeAll(async () => {
   ids.export = data(await b.client.post("/exports", { filters: {} })).id;
   const dupe = data(await b.client.post("/contacts", { email: "dupe.b@example.test" })).id;
   ids.merge = data(await b.client.post(`/contacts/${ids.contact}/merge`, { contact_ids: [dupe] })).merge_id;
+  ids.segment = data(
+    await b.client.post("/segments", {
+      name: "B segment",
+      brand_id: null,
+      rules: {
+        type: "group",
+        match: "all",
+        conditions: [{ type: "tag", operator: "has_any", tag_ids: [ids.tag] }],
+      },
+    }),
+  ).id;
 });
 afterAll(() => env.close());
 
@@ -119,11 +130,13 @@ describe("every route", () => {
       "/api/v1/imports/": ids.import!,
       "/api/v1/exports/": ids.export!,
       "/api/v1/merges/": ids.merge!,
+      "/api/v1/segments/": ids.segment!,
     };
     // Bodies that pass validation, so the answer shows what the route does with a foreign id.
     const bodies: Record<string, unknown> = {
       "POST /api/v1/contacts/:id/consent": { channel: "email", status: "opted_out" },
       "POST /api/v1/contacts/:id/merge": { contact_ids: ["00000000-0000-7000-8000-000000000000"] },
+      "PATCH /api/v1/segments/:id": { name: "x" },
     };
     const idRoutes = env.routes.filter((r) => r.url.includes(":id"));
     expect(idRoutes.length).toBeGreaterThan(15);
@@ -165,6 +178,7 @@ describe("every route", () => {
       "/suppressions",
       "/imports",
       "/exports",
+      "/segments",
     ]) {
       const body = JSON.stringify(data(await a.client.get(path)));
       for (const id of Object.values(ids)) expect.soft(body.includes(id), `${path} leaks ${id}`).toBe(false);

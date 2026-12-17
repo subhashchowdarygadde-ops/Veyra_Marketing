@@ -55,3 +55,17 @@ export const IMPORT_TARGETS: { value: string; label: string }[] = [
   { value: "lifecycle_stage", label: "Lifecycle stage" },
   { value: "tags", label: "Tags (comma separated)" },
 ];
+
+const SEGMENT_STATUS: Record<string, { label: string; kind?: "accent" | "success" | "danger" | "warning" }> =
+  {
+    pending: { label: "Refresh queued", kind: "accent" },
+    refreshing: { label: "Refreshing", kind: "accent" },
+    ready: { label: "Up to date", kind: "success" },
+    failed: { label: "Refresh failed", kind: "danger" },
+  };
+
+/** Refresh state of a segment's membership. */
+export function SegmentStatusBadge({ status }: { status: string }) {
+  const s = SEGMENT_STATUS[status] ?? { label: status };
+  return <Badge kind={s.kind}>{s.label}</Badge>;
+}

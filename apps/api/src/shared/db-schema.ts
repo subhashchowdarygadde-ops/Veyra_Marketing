@@ -510,6 +510,57 @@ export interface ExportsTable {
   expires_at: NullableTimestamp;
 }
 
+// ===================================================================== segments (0004)
+export interface SegmentsTable {
+  id: string;
+  organization_id: string;
+  brand_id: string | null;
+  name: string;
+  description: string | null;
+  rules: Json<Record<string, unknown>>;
+  version: Generated<number>;
+  time_based: Generated<boolean>;
+  member_count: Generated<number>;
+  refresh_status: Generated<"pending" | "refreshing" | "ready" | "failed">;
+  last_refreshed_at: NullableTimestamp;
+  refresh_error: string | null;
+  archived_at: NullableTimestamp;
+  created_by: string | null;
+  created_at: Generated<Date>;
+  updated_at: Generated<Date>;
+}
+
+export interface SegmentVersionsTable {
+  organization_id: string;
+  segment_id: string;
+  version: number;
+  rules: Json<Record<string, unknown>>;
+  created_by: string | null;
+  created_at: Generated<Date>;
+}
+
+export interface SegmentMembershipsTable {
+  organization_id: string;
+  segment_id: string;
+  contact_id: string;
+  entered_at: Generated<Date>;
+}
+
+export interface SegmentRefreshesTable {
+  id: string;
+  organization_id: string;
+  segment_id: string;
+  version: number;
+  trigger: "saved" | "manual" | "scheduled";
+  status: "completed" | "failed";
+  entered: Generated<number>;
+  exited: Generated<number>;
+  member_count: Generated<number>;
+  duration_ms: Generated<number>;
+  error: string | null;
+  created_at: Generated<Date>;
+}
+
 export interface Database {
   users: UsersTable;
   user_tokens: UserTokensTable;
@@ -548,4 +599,8 @@ export interface Database {
   import_errors: ImportErrorsTable;
   contact_merges: ContactMergesTable;
   exports: ExportsTable;
+  segments: SegmentsTable;
+  segment_versions: SegmentVersionsTable;
+  segment_memberships: SegmentMembershipsTable;
+  segment_refreshes: SegmentRefreshesTable;
 }

@@ -126,7 +126,18 @@ Columns shown are the essential ones; every tenant table also has `organization_
 
 Narrow `SECURITY DEFINER` functions: `app_reassign_consent_records(ids, to)` moves ledger rows between contacts of the **current** organization (merge and undo; the ledger stays append-only otherwise), `app_expired_exports(at, limit)` and `app_clear_merge_snapshots(at)` for the cross-tenant hourly clean-up.
 
-Not built yet from the design below: `accounts` (P1), `event_definitions`, `contact_events`, `anonymous_profiles`, `identity_links` (2d), `segments`, `segment_versions`, `segment_memberships` (2c), `lists.double_opt_in` (with forms, 2d).
+### Segments as built — `database/migrations/0004_segments.up.sql` (Phase 2, slice 2c)
+
+| Table | Owner module | Key columns | Notes |
+|---|---|---|---|
+| `segments` | segmentation | brand_id (null = shared), name, description, rules jsonb, version, time_based, member_count, refresh_status (pending, refreshing, ready, failed), last_refreshed_at, refresh_error, archived_at, created_by | Composite brand FK; unique active name per org (`segments_org_name_key`) |
+| `segment_versions` | segmentation | segment_id, version, rules jsonb, created_by | One row per rules version; PK `(org, segment_id, version)` |
+| `segment_memberships` | segmentation | segment_id, contact_id, entered_at | PK `(org, segment_id, contact_id)`; index `(org, contact_id)`; cascades with the segment and the contact (erasure) |
+| `segment_refreshes` | segmentation | segment_id, version, trigger (saved, manual, scheduled), status (completed, failed), entered, exited, member_count, duration_ms, error | Refresh log shown on the segment page |
+
+`app_segments_due(before, limit)` (`SECURITY DEFINER`) returns ids of active segments that are time based or were last refreshed before `before`, across organizations, for the hourly schedule. Rules are compiled to SQL in the application (`segmentation/application/compiler.ts`) with bound values only; custom fields are read with `attributes ->> $key`.
+
+Not built yet from the design below: `accounts` (P1), `event_definitions`, `contact_events`, `anonymous_profiles`, `identity_links` (2d), `lists.double_opt_in` (with forms, 2d), expression indexes per segmentable custom field (added when the 1M-contact load test shows they are needed).
 
 ### Audience (`audience`, `consent`, `tracking`, `segmentation`) — Phase 0 design
 | Table | Key columns | Indexes |

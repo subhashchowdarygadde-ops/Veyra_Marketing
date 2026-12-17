@@ -218,6 +218,52 @@ describe("audience objects of a brand", () => {
   });
 });
 
+describe("segments of a brand", () => {
+  it("are hidden from members without the brand, and rules may name only lists they can see", async () => {
+    const listY = data(await o.client.post("/lists", { name: "Y segment list", brand_id: brandY })).id;
+    const listX = data(await o.client.post("/lists", { name: "X segment list", brand_id: brandX })).id;
+    const rules = (listId: string) => ({
+      type: "group",
+      match: "all",
+      conditions: [{ type: "list", operator: "in_any", list_ids: [listId] }],
+    });
+    const segY = data(
+      await o.client.post("/segments", { name: "Y seg", brand_id: brandY, rules: rules(listY) }),
+    ).id;
+    const shared = data(
+      await o.client.post("/segments", { name: "Shared seg", brand_id: null, rules: rules(listX) }),
+    );
+    // A shared segment may name any brand's list (only members with every brand create one); a
+    // segment of brand X may not name brand Y's list.
+    expect(shared.id).toBeDefined();
+    expectStatus(
+      await o.client.post("/segments", { name: "X bad", brand_id: brandX, rules: rules(listY) }),
+      422,
+    );
+
+    const visible = data<any[]>(await limited.client.get("/segments")).map((x) => x.id);
+    expect(visible).toContain(shared.id);
+    expect(visible).not.toContain(segY);
+    expectStatus(await limited.client.get(`/segments/${segY}`), 404);
+    expectStatus(await limited.client.get(`/segments/${segY}/members`), 404);
+    expectStatus(await limited.client.get(`/contacts?segment_id=${segY}`), 404);
+    expectStatus(await limited.client.post("/exports", { filters: { segment_id: segY } }), 404);
+    expectStatus(
+      await limited.client.post("/segments", { name: "Mine shared", brand_id: null, rules: rules(listX) }),
+      422,
+    );
+    expectStatus(
+      await limited.client.post("/segments", { name: "Y try", brand_id: brandY, rules: rules(listX) }),
+      404,
+    );
+    expectStatus(await limited.client.post("/segments/estimate", { rules: rules(listY) }), 422);
+    expectStatus(
+      await limited.client.post("/segments", { name: "X seg", brand_id: brandX, rules: rules(listX) }),
+      201,
+    );
+  });
+});
+
 describe("database brand keys (composite foreign keys)", () => {
   it("refuse links between an organization's rows and another organization's brand, even for the owner role", async () => {
     const other = await ownerWithOrg(env, "Foreign Org");

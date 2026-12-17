@@ -34,3 +34,37 @@ export async function enqueueEvent<T extends EventType>(
     .execute();
   return id;
 }
+
+/**
+ * Many events of one type at once (segment refreshes can enter or exit thousands of contacts). Each
+ * event is checked against the catalogue, then written in chunks in the caller's transaction.
+ */
+export async function enqueueEvents<T extends EventType>(
+  tx: Tx,
+  ctx: Pick<TenantContext, "orgId" | "actor" | "requestId">,
+  type: T,
+  subjectType: string,
+  events: { subjectId: string; data: EventData<T> }[],
+): Promise<void> {
+  for (let i = 0; i < events.length; i += 1000) {
+    const chunk = events.slice(i, i + 1000);
+    for (const e of chunk) assertEventContract(type, 1, subjectType, e.data);
+    await tx
+      .insertInto("outbox_events")
+      .values(
+        chunk.map((e) => ({
+          id: newId(),
+          organization_id: ctx.orgId,
+          event_type: type,
+          event_version: 1,
+          subject_type: subjectType,
+          subject_id: e.subjectId,
+          actor_type: ctx.actor.type,
+          actor_id: ctx.actor.id,
+          correlation_id: ctx.requestId,
+          payload: JSON.stringify(e.data),
+        })),
+      )
+      .execute();
+  }
+}

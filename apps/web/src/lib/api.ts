@@ -384,6 +384,65 @@ export interface ContactMerge {
  * Uploads a file: registers it, sends the bytes (straight to object storage with a presigned URL, or
  * through the API with local storage), then confirms it. Returns the file id.
  */
+// ----------------------------------------------------------------- segments
+export type SegmentNode = SegmentGroup | SegmentCondition;
+export interface SegmentGroup {
+  type: "group";
+  match: "all" | "any";
+  conditions: SegmentNode[];
+}
+export type SegmentCondition =
+  | { type: "field"; field: string; operator: string; value?: unknown }
+  | { type: "tag"; operator: "has_any" | "has_all" | "has_none"; tag_ids: string[] }
+  | { type: "list"; operator: "in_any" | "in_none"; list_ids: string[] }
+  | {
+      type: "consent";
+      channel: Channel;
+      topic_id?: string | null;
+      operator: "is" | "is_not";
+      state: "marketable" | "opted_in" | "opted_out" | "not_set" | "suppressed";
+    };
+export interface Segment {
+  id: string;
+  brand_id: string | null;
+  name: string;
+  description: string | null;
+  rules: SegmentGroup;
+  version: number;
+  time_based: boolean;
+  member_count: number;
+  refresh_status: "pending" | "refreshing" | "ready" | "failed";
+  last_refreshed_at: string | null;
+  refresh_error: string | null;
+  archived_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+export interface SegmentDetail extends Segment {
+  refreshes: {
+    version: number;
+    trigger: "saved" | "manual" | "scheduled";
+    status: "completed" | "failed";
+    entered: number;
+    exited: number;
+    member_count: number;
+    duration_ms: number | null;
+    error: string | null;
+    created_at: string;
+  }[];
+}
+export interface SegmentPerson {
+  id: string;
+  name: string | null;
+  email: string | null;
+  phone: string | null;
+  external_id: string | null;
+}
+export interface SegmentEstimate {
+  count: number;
+  sample: SegmentPerson[];
+}
+
 export async function uploadFile(file: File, purpose: "import" | "asset", brandId: string | null = null) {
   const created = await post<{
     file: { id: string };

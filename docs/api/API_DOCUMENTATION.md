@@ -112,7 +112,27 @@ Contacts are organization-wide (shared by every brand). Lists and subscription t
 | POST | `/contacts/{id}/data-export` | compliance.manage | Data subject access export (JSON: profile, identifiers, tags, lists, consent ledger, subscriptions, suppressions) → `202` |
 | GET | `/exports/{id}`; `/exports/{id}/download` | contacts.read; contacts.export or compliance.manage | Download redirects (`303`) to a short-lived presigned URL on S3, or streams the file with local storage; `409` until ready and after the 7-day expiry |
 
-Planned in later Phase 2 slices: `/segments` with estimate and members (2c), timeline (2d).
+**Segments (slice 2c).** A segment is a saved rule tree. Its membership is materialised by the worker; `member_count` and the members are as of `last_refreshed_at`.
+
+| Method | Path | Permission | Notes |
+|---|---|---|---|
+| GET/POST | `/segments` | segments.read / segments.write | `?include_archived`. POST `{ name, description?, brand_id (null = shared, needs all-brand access), rules }` → `201` with `refresh_status: pending`; at most 500 active segments |
+| POST | `/segments/estimate` | segments.read | `{ rules, brand_id? }` → `{ count, sample }` (10 contacts) without saving; `422` if counting takes over 10 s |
+| GET/PATCH | `/segments/{id}` | segments.read / segments.write | GET includes the last 10 `refreshes`. PATCH `{ name?, description?, rules?, version? }`: a stale `version` → `409`; changed rules make a new version and queue a refresh |
+| POST | `/segments/{id}/archive`, `/restore`, `/refresh` | segments.write | Refresh → `202`; repeated requests collapse into one pending refresh. Archived segments → `409` |
+| GET | `/segments/{id}/members` | segments.read + contacts.read | Newest entries first, cursor paging |
+| GET | `/contacts?segment_id=`; POST `/exports` with `filters.segment_id` | as before | Members as of the last refresh |
+
+Rules: `{ "type": "group", "match": "all" \| "any", "conditions": [ … ] }`, groups nested up to 3 levels, at most 20 conditions per group and 50 in all. Conditions:
+
+- `{ "type": "field", "field", "operator", "value" }` on `email`, `phone`, `external_id`, `first_name`, `last_name`, `company_name`, `job_title`, `region`, `city`, `locale`, `time_zone` (text: equals, not_equals, contains, not_contains, starts_with, ends_with), `country`, `audience_type`, `lifecycle_stage`, `source` (in, not_in), `created_at`, `acquired_at`, `last_activity_at` (on, before, after, between, within_last_days, more_than_days_ago, in the organization's time zone), and `attributes.<key>` for active custom fields marked segmentable, by type (number: equals … between; boolean: is_true, is_false; multi select: includes_any, includes_all, excludes_all). Every field also takes is_set and is_not_set.
+- `{ "type": "tag", "operator": "has_any" \| "has_all" \| "has_none", "tag_ids" }`
+- `{ "type": "list", "operator": "in_any" \| "in_none", "list_ids" }`: a brand's segment may use shared lists and its own brand's lists.
+- `{ "type": "consent", "channel", "topic_id"?, "operator": "is" \| "is_not", "state": "marketable" \| "opted_in" \| "opted_out" \| "not_set" \| "suppressed" }` (topics: opted_in, opted_out, not_set).
+
+Errors name the condition: `details[].field` such as `rules.conditions.1.value`.
+
+Planned in a later Phase 2 slice: timeline (2d).
 
 ### Tracking (public/integration)
 | Method | Path | Auth |

@@ -127,6 +127,22 @@ export const EVENT_CATALOGUE = {
     description: "A contact was removed from a static list.",
     data: z.strictObject({ list_id: uuid, contact_id: uuid }),
   },
+  "segment.entered": {
+    version: 1,
+    subject: "segment",
+    module: "segmentation",
+    description:
+      "A contact started matching a segment (recorded when the segment's membership is refreshed).",
+    data: z.strictObject({ segment_id: uuid, contact_id: uuid }),
+  },
+  "segment.exited": {
+    version: 1,
+    subject: "segment",
+    module: "segmentation",
+    description:
+      "A contact stopped matching a segment (recorded when the segment's membership is refreshed).",
+    data: z.strictObject({ segment_id: uuid, contact_id: uuid }),
+  },
   "contact.consent_changed": {
     version: 1,
     subject: "contact",

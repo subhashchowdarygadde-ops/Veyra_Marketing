@@ -100,6 +100,8 @@ export class ExportService {
         if (!list || (list.brand_id && !ctx.brands.all && !ctx.brands.brandIds.includes(list.brand_id)))
           throw notFound("List");
       }
+      if (input.filters.segment_id)
+        await this.contacts.assertSegmentVisible(tx, ctx, input.filters.segment_id);
       const defs = await this.fieldDefs(tx);
       const fields = input.fields?.length ? [...new Set(input.fields)] : this.defaultFields(defs);
       const active = new Set(defs.filter((d) => !d.archived_at).map((d) => `attributes.${d.key}`));
