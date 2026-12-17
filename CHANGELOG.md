@@ -4,6 +4,14 @@ All notable changes to VEYRA Marketing. Format: [Keep a Changelog](https://keepa
 
 ## [Unreleased]
 
+### Added (Phase 2, slice 2d part 2: forms, double opt-in, preference centre)
+- Migration `0006_forms`: forms, published versions, submissions and double opt-in tokens, with forced row-level security; contacts can be the actor of audit entries; system roles get the new `forms.read`.
+- New `forms` module: build a form (fields saved to contact or custom fields, consent boxes per channel and topic), publish versions, list and export submissions. Permissions `forms.read`, `forms.write` and `forms.publish` are now available.
+- Public endpoints for the hosted page and the embed script: submissions create or complete the contact, add lists and tags, and record consent with evidence; spam is screened (honeypot, minimum fill time); embedding is limited to listed sites.
+- Double opt-in (always, never, or for chosen countries) with a transactional confirmation email; confirming records the consent and verifies the email address.
+- Hosted preference centre with signed 30-day links; members with `compliance.manage` can create a link from the contact page.
+- Web: Forms & Pages › Forms (builder, publish, share, submissions), hosted `/f/{key}`, `/confirm` and `/preferences` pages, and `embed.js`.
+
 ### Added (Phase 2, slice 2d part 1: tracking and timeline)
 - Migration `0005_tracking`: `contact_events` partitioned by month (partitions created ahead by the hourly maintenance, months older than 13 dropped), `anonymous_profiles` and `event_definitions`, all with forced row-level security (partitions too), and `app_outbox_pending` for outbox consumers.
 - New `tracking` module. `POST /track` (one event or up to 100, all or none, dedupe by `event_id`), `POST /identify` (find or create the contact, link an anonymous visitor and give it their earlier events), `GET /contacts/{id}/timeline` (types and source filters, cursor paging), `GET /event-definitions`. New permission `events.track`.

@@ -489,3 +489,89 @@ export async function uploadFile(file: File, purpose: "import" | "asset", brandI
   await post(`/files/${id}/complete`);
   return id;
 }
+
+// ----- forms -----
+export type FormFieldType =
+  | "email"
+  | "phone"
+  | "text"
+  | "textarea"
+  | "select"
+  | "radio"
+  | "checkboxes"
+  | "checkbox"
+  | "hidden"
+  | "consent";
+export interface FormField {
+  id: string;
+  type: FormFieldType;
+  label: string;
+  required?: boolean;
+  placeholder?: string | null;
+  help?: string | null;
+  maps_to?: string | null;
+  options?: { value: string; label: string }[];
+  default_value?: string | null;
+  consent?: { channel: Channel; topic_id?: string | null; text: string };
+}
+export interface FormDefinition {
+  title?: string | null;
+  description?: string | null;
+  submit_label: string;
+  fields: FormField[];
+}
+export interface FormSettings {
+  success_message: string;
+  redirect_url: string | null;
+  list_ids: string[];
+  tag_ids: string[];
+  double_opt_in: "off" | "on" | "countries";
+  double_opt_in_countries: string[];
+  allowed_origins: string[];
+}
+export interface Form {
+  id: string;
+  brand_id: string;
+  name: string;
+  status: "draft" | "published" | "archived";
+  public_key: string;
+  definition: FormDefinition;
+  settings: FormSettings;
+  version: number;
+  published_version: number | null;
+  has_changes: boolean;
+  submission_count: number;
+  view_count: number;
+  created_at: string;
+  updated_at: string;
+}
+export interface FormSubmission {
+  id: string;
+  form_version: number;
+  contact_id: string | null;
+  status: "accepted" | "pending_confirmation" | "confirmed" | "spam";
+  data: Record<string, unknown> | null;
+  utm: Record<string, string>;
+  page_url: string | null;
+  spam_reason: string | null;
+  created_at: string;
+  confirmed_at: string | null;
+}
+/** What the public form endpoint returns: no contact field mapping, no hidden fields. */
+export interface PublicForm {
+  key: string;
+  brand: string;
+  title: string | null;
+  description: string | null;
+  submit_label: string;
+  fields: {
+    id: string;
+    type: FormFieldType;
+    label: string;
+    required: boolean;
+    placeholder: string | null;
+    help: string | null;
+    options: { value: string; label: string }[] | null;
+    consent_text: string | null;
+  }[];
+}

@@ -36,8 +36,8 @@ export const MODULES: ModuleDef[] = [
   {
     slug: "forms-pages",
     label: "Forms & Pages",
-    phase: "Phase 2 and 5",
-    summary: "Sign-up forms, landing pages and submissions.",
+    phase: null,
+    summary: "Sign-up forms and submissions now; landing pages arrive in Phase 5.",
   },
   { slug: "social", label: "Social", phase: "Phase 6", summary: "Plan, schedule and publish social posts." },
   {

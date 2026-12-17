@@ -3,7 +3,7 @@
 Statuses: **Not Started** · **Planned** · **In Progress** · **Implemented** · **Testing** · **Verified** · **Blocked**
 "Verified" means the listed tests were executed in CI and passed. "Implemented" without tests is never shown as Verified.
 
-Last updated: 17 Dec 2026 (Phase 2 slice 2d, part 1: tracking and timeline)
+Last updated: 17 Dec 2026 (Phase 2 slice 2d, part 2: forms, double opt-in, preference centre)
 
 ## How to update this tracker
 - One row per feature (requirement ids from `docs/product/PRODUCT_REQUIREMENTS.md`).
@@ -68,7 +68,9 @@ Slice 2b (PR #5) passed CI and was merged: its rows are **Verified**.
 
 Slice 2c (PR #6) passed CI and was merged: its rows are **Verified**.
 
-Slice 2d is delivered in three pull requests: tracking and timeline, then forms with double opt-in and the preference centre, then the 1M-contact load test. Part 1 (tracking and timeline) tests: 162 unit/integration (API 146, worker 9, database 4, contracts 3; new: tracking 8, tracking rules 4, worker projection run, tenant isolation over the new routes) and end-to-end 8, all passing locally on 17 Dec 2026. Its rows move to **Verified** once CI passes on the PR.
+Slice 2d is delivered in three pull requests: tracking and timeline, then forms with double opt-in and the preference centre, then the 1M-contact load test. Part 1 (tracking and timeline, PR #7) passed CI and was merged: its rows are **Verified**.
+
+Part 2 (forms, double opt-in, preference centre) tests: 188 unit/integration (API 172, worker 9, database 4, contracts 3; new: forms 17, form rules 8, brand isolation for forms, tenant isolation over the new routes) and end-to-end 9 (new: build and publish a form, sign up on the hosted page and from an embedding site, a refused site, the preference centre), all passing locally on 17 Dec 2026. Its rows move to **Verified** once CI passes on the PR.
 
 | Feature | Req | Status | Modules | Tests (written / executed / passed) | Docs | Known limitations |
 |---|---|---|---|---|---|---|
@@ -83,9 +85,11 @@ Slice 2d is delivered in three pull requests: tracking and timeline, then forms 
 | Consent ledger (append-only), topics | AUD-11, AUD-12 | Verified | consent | consent suite 8 / 8 / 8 + E2E | API, DATABASE_SCHEMA, SECURITY | Hosted preference centre comes with forms (2d) |
 | Suppression (manual, legal, imported; expiry; survives erasure) | AUD-13 | Verified | consent | in consent suite + E2E | API | Bounces and complaints are added by providers in Phase 3 |
 | Marketable-contacts gauge on Plan & usage | PLT-08 | Verified | consent, platform | in consent suite | ARCHITECTURE §17 | Limit is shown, not enforced, until sending exists (Phase 3) |
-| Tracking API (`/track` single and batch, `/identify` with anonymous visitors), contact activity timeline (tracked events plus activity projected from other modules), event names, monthly partitions with 13-month retention | AUD-14, INT-02 | Testing | tracking, audience, worker | tracking 8 / 8 / 8 + rule unit 4 / 4 / 4 + worker + isolation + E2E | API, DATABASE_SCHEMA, ARCHITECTURE §20, tracking README | Server-side only (browser key P1); projected activity appears within a minute; after a merge undo, activity stays with the surviving contact; segment conditions on events come later |
+| Tracking API (`/track` single and batch, `/identify` with anonymous visitors), contact activity timeline (tracked events plus activity projected from other modules), event names, monthly partitions with 13-month retention | AUD-14, INT-02 | Verified | tracking, audience, worker | tracking 8 / 8 / 8 + rule unit 4 / 4 / 4 + worker + isolation + E2E | API, DATABASE_SCHEMA, ARCHITECTURE §20, tracking README | Server-side only (browser key P1); projected activity appears within a minute; after a merge undo, activity stays with the surviving contact; segment conditions on events come later |
 | Export (CSV, filters, formula-safe, private to the requester, 7-day expiry), data subject access export (JSON), erasure | AUD-15, AUD-16 | Verified | audience, consent, worker | export suite 2 / 2 / 2 + brand isolation + E2E | API, SECURITY | Column choice is API-only in the web app (all columns); a request log for data subject requests is planned with the compliance centre |
-| Forms | FRM-01 … FRM-06 | Planned (2d) | forms | — | — | — |
+| Forms: builder (10 field types, contact and custom field mapping, consent boxes per channel and topic), published versions, hosted page and embed script (listed sites only), spam screening, lists and tags, submissions with CSV export | FRM-01 … FRM-05 | Testing | forms, audience, consent, apps/web | forms 17 / 17 / 17 + rule unit 8 / 8 / 8 + brand and tenant isolation + E2E | API, DATABASE_SCHEMA, ARCHITECTURE §21, SECURITY, forms README | No CAPTCHA yet (honeypot and timing only); no file upload fields; no conditional fields; submissions are kept until the contact is erased or the organization is deleted (retention settings come with the compliance centre) |
+| Double opt-in (always, never or by country; unknown country confirms), transactional confirmation email, verified email on confirmation | FRM-06, AUD-12 | Testing | forms, consent, worker | forms suite (2 double opt-in tests) + E2E | API, SECURITY | Confirmation emails are sent through the system email transport; no reminder email; the wording is fixed in English |
+| Hosted preference centre (signed 30-day links, channel and topic choices, unsubscribe from everything), link from the contact page | AUD-12 | Testing | consent, apps/web | forms suite (2 preference tests) + E2E | API, SECURITY | Links are created by members for now; campaign emails will carry them from Phase 3 |
 | Audience web screens (contacts, contact detail with consent, lists, tags, suppressions, contact fields, topics) | — | Verified | apps/web | E2E 1 / 1 / 1 | — | — |
 | Import, export and merge web screens | — | Verified | apps/web | E2E 1 / 1 / 1 (with the real worker) | — | — |
 

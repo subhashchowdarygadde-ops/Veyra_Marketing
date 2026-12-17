@@ -137,6 +137,9 @@ export class PublicFormService {
       utm: JSON.stringify(utm),
     };
 
+    // Answers are checked first, so a person who sends an incomplete form quickly is told what is
+    // missing; only complete submissions are screened for spam.
+    if (parsed.errors.length) throw validation("Check your answers", parsed.errors);
     if (spamReason) {
       await withTenant(this.db, f.organization_id, (tx) =>
         tx
@@ -155,7 +158,6 @@ export class PublicFormService {
       );
       return done;
     }
-    if (parsed.errors.length) throw validation("Check your answers", parsed.errors);
 
     return withTenant(this.db, f.organization_id, async (tx) => {
       const ctx = contactContext(f.organization_id, null, req);

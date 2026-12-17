@@ -162,7 +162,8 @@ export const EVENT_CATALOGUE = {
     version: 1,
     subject: "form",
     module: "forms",
-    description: "A contact confirmed a form submission with the double opt-in link; their consent is now recorded.",
+    description:
+      "A contact confirmed a form submission with the double opt-in link; their consent is now recorded.",
     data: z.strictObject({ form_id: uuid, submission_id: uuid, contact_id: uuid }),
   },
   "contact.consent_changed": {
