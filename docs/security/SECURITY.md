@@ -25,7 +25,7 @@ Target checklist: OWASP ASVS 4.0 Level 2. Passing tests is not a security certif
 
 **Authorization.** Permission catalogue in code; roles map to permissions with scopes (`all`, `team`, `own`). Checked in application services (not only routes). Public runtime endpoints have their own narrow capability tokens.
 
-**Input and output.** Zod validation at every boundary (API, jobs, webhooks, imports); parameterised queries only (Kysely); output encoding by React; HTML sanitisation allow-list; CSV export formula-injection escaping (`=`, `+`, `-`, `@` prefixed). Tracked events are limited in size (50 properties, 8 KB), age (30 days) and name count (500 per organization), and need an API key with `events.track`; a contact identifier only ever matches a contact of the key's own organization. Segment rules never become SQL text: fields come from an allow-list, custom field keys and every value are bound parameters, and the rule tree is limited in depth and size, with statement timeouts on estimates (10 s) and refreshes (300 s).
+**Input and output.** Zod validation at every boundary (API, jobs, webhooks, imports); parameterised queries only (Kysely); output encoding by React; HTML sanitisation allow-list; CSV export formula-injection escaping (`=`, `+`, `-`, `@` prefixed). Tracked events are limited in size (50 properties, 8 KB), age (30 days) and name count (500 per organization), and need an API key with `events.track`; a contact identifier only ever matches a contact of the key's own organization. Segment rules never become SQL text: fields come from an allow-list, custom field keys and every value are bound parameters, and the rule tree is limited in depth and size, with statement timeouts on estimates (10 s) and refreshes (300 s). Public forms: answers are validated against the published definition (unknown keys ignored, sizes limited), embedding is limited to the form's listed origins (CORS and a server-side check), spam is screened with a honeypot and a minimum fill time and answered like success, anonymous writes are rate-limited per address, and a public submission never overwrites an existing contact's values. Double opt-in and preference tokens are random (stored as SHA-256) or HMAC-signed, expire (7 and 30 days) and never appear in API URLs.
 
 **Transport and storage.** TLS 1.2+ everywhere (HSTS preload on app domains), RDS and S3 encryption at rest with KMS, field-level encryption for MFA secrets and channel credentials, private S3 buckets with presigned URLs (≤ 15 min).
 
@@ -48,7 +48,7 @@ Permission codes (`module.action[.scope]`):
 | Campaigns | campaigns.read, campaigns.write, campaigns.send, campaigns.approve |
 | Journeys | journeys.read, journeys.write, journeys.publish |
 | Content | content.read, content.write, assets.write, brand.manage |
-| Forms & pages | forms.write, forms.publish, pages.write, pages.publish |
+| Forms & pages | forms.read, forms.write, forms.publish, pages.write, pages.publish |
 | Social | social.read, social.write, social.publish, social.accounts.manage |
 | Analytics | analytics.read, analytics.export |
 | Integrations | developers.manage (API keys, webhooks), integrations.manage |

@@ -43,6 +43,7 @@ const OWNERSHIP = {
   consent: ["subscription_topics", "consent_records", "contact_subscriptions", "suppressions"],
   segmentation: ["segments", "segment_versions", "segment_memberships", "segment_refreshes"],
   tracking: ["contact_events", "anonymous_profiles", "event_definitions"],
+  forms: ["forms", "form_versions", "form_submissions", "double_opt_in_tokens"],
 };
 /** Reads of another module's tables that are allowed, with the reason. */
 const ALLOWED_READS = {
@@ -61,6 +62,7 @@ const ALLOWED_READS = {
     brands: "topics belong to a brand; archived brands take no new topics",
     contacts: "eligibility and the consent ledger need the contact's addresses",
     contact_identifiers: "a new suppression is linked to the contact that uses the address",
+    organizations: "the preference centre shows the organization's name",
   },
   segmentation: {
     contacts: "rules are evaluated over contacts; members are shown with their names",
@@ -75,6 +77,14 @@ const ALLOWED_READS = {
   },
   tracking: {
     contacts: "projected events are recorded only for contacts that still exist",
+  },
+  forms: {
+    brands: "forms belong to a brand; archived brands take no new forms and serve none",
+    contacts: "a submission reads the contact's addresses and country for consent and double opt-in",
+    lists: "a form may only add people to lists of its brand or shared ones",
+    tags: "a form may only apply existing tags",
+    subscription_topics: "consent boxes may name a topic of the form's brand and channel",
+    custom_field_definitions: "answers saved to custom fields are typed by their definition",
   },
 };
 

@@ -370,6 +370,51 @@ export class ContactService {
     return { id: match, created: false };
   }
 
+  /**
+   * Public forms: anyone can type anyone's email address, so a submission that matches an existing
+   * contact only fills in values the contact lacks. Nothing on file is overwritten, and an identifier
+   * that already belongs to another contact is skipped rather than moved.
+   */
+  async fillMissingInTx(
+    tx: Tx,
+    ctx: TenantContext,
+    input: ContactInput,
+    origin: { source: ContactSource; source_ref?: string | null },
+  ): Promise<{ id: string; created: boolean }> {
+    const match = await this.match(tx, input);
+    if (!match) return { id: await this.createInTx(tx, ctx, input, origin), created: true };
+    const current = await this.row(tx, match);
+    const row = current as unknown as Record<string, unknown>;
+    const blank = (v: unknown) => v === null || v === undefined || v === "";
+    const patch: Record<string, unknown> = {};
+    for (const [key, value] of Object.entries(input)) {
+      if (key === "attributes" || blank(value)) continue;
+      const id = IDENTIFIER_FIELDS.find((f) => f.field === key);
+      if (!blank(row[id ? id.column : key])) continue;
+      if (id && (await this.match(tx, { [key]: value as string }))) continue;
+      patch[key] = value;
+    }
+    const attrs = (current.attributes ?? {}) as Record<string, unknown>;
+    const newAttrs = Object.fromEntries(
+      Object.entries(input.attributes ?? {}).filter(([k, v]) => !blank(v) && blank(attrs[k])),
+    );
+    if (Object.keys(newAttrs).length) patch.attributes = newAttrs;
+    if (Object.keys(patch).length) await this.updateInTx(tx, ctx, current, patch as ContactInput);
+    return { id: match, created: false };
+  }
+
+  /** The contact proved they read this address (double opt-in): marks the primary email verified. */
+  async markPrimaryEmailVerifiedInTx(tx: Tx, contactId: string, at: Date) {
+    await tx
+      .updateTable("contact_identifiers")
+      .set({ verified_at: at })
+      .where("contact_id", "=", contactId)
+      .where("type", "=", "email")
+      .where("is_primary", "=", true)
+      .where("verified_at", "is", null)
+      .execute();
+  }
+
   /** Moves last_activity_at forward (tracked events). Not a profile change: the version stays. */
   async touchActivity(tx: Tx, at: Map<string, Date>) {
     for (const [id, when] of at)

@@ -7,7 +7,14 @@ const OWNER_URL = (
   "postgres://veyra_marketing_owner:owner_dev@localhost:5432/veyra_marketing_test"
 ).replace(/\/[^/]+$/, "/veyra_marketing_migrations_test");
 const quiet = () => {};
-const ALL = ["0001_platform", "0002_audience", "0003_imports_exports", "0004_segments", "0005_tracking"];
+const ALL = [
+  "0001_platform",
+  "0002_audience",
+  "0003_imports_exports",
+  "0004_segments",
+  "0005_tracking",
+  "0006_forms",
+];
 
 async function query<T extends pg.QueryResultRow>(sql: string): Promise<T[]> {
   const c = new pg.Client({ connectionString: OWNER_URL });

@@ -8,6 +8,8 @@ Every backend module lives in `apps/api/src/modules/<name>/` and has a README wi
 
 **Phase 2 slice 2c as built:** `segmentation` owns `segments`, `segment_versions`, `segment_memberships` and `segment_refreshes`, reads the audience tables its rules need (declared in `scripts/check-boundaries.mjs`) and takes consent conditions from `consent` (`consentCondition`). Conditions on events and messages wait for `tracking` (2d) and `messaging` (Phase 3). Audience reads `segment_memberships` to filter contacts and exports by segment.
 
+**Phase 2 slice 2d (part 2) as built:** `forms` owns `forms`, `form_versions`, `form_submissions` and `double_opt_in_tokens`. It uses `audience` through `ContactService` (match, fill missing values, lists, tags, verified email) and `consent` through `ConsentService` and `PreferenceService`; it reads brands, lists, tags, topics and custom field definitions to check what a form refers to. The preference centre lives in `consent`. `form.submitted` and `form.confirmed` go onto the contact timeline.
+
 **Phase 2 slice 2d (part 1) as built:** `tracking` owns `contact_events` (partitioned by month), `anonymous_profiles` (instead of `identity_links`) and `event_definitions`. It consumes the outbox (consumer `timeline`) to put other modules' activity on the contact timeline, uses `audience` through `ContactService`, and serves audience through `ActivityPort`.
 
 | # | Module (`name`) | Responsibility | Owns (tables) | Publishes | Consumes | May depend on | Phase |

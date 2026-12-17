@@ -204,9 +204,10 @@ Not built yet from the design below: `accounts` (P1), `lists.double_opt_in` (wit
 ### Forms, pages, content, social, analytics, integrations
 | Table | Key columns |
 |---|---|
-| `forms`, `form_versions` | name, status, public_key, allowed_origins[], settings jsonb (double opt-in, redirect, lists, tags); definition jsonb, consent_text_versions |
-| `form_submissions` | form_id, form_version_id, contact_id, data jsonb (PII, retention-managed), ip_hash, user_agent, utm jsonb, spam_score, status |
-| `double_opt_in_tokens` | contact_id, form_id, token_hash, expires_at, confirmed_at |
+| `forms` **(built, 0006)** | brand_id, name (unique per brand among active forms), status (draft, published, archived), public_key (random, unique), definition jsonb, settings jsonb (success message, redirect, lists, tags, double opt-in, allowed origins), version, published_version, has_changes, submission_count, view_count |
+| `form_versions` **(built)** | form_id, version, definition, settings, published_by, published_at (what public pages serve) |
+| `form_submissions` **(built)** | form_id, form_version, contact_id (set null on erasure), status (accepted, pending_confirmation, confirmed, spam), data jsonb (PII), utm jsonb, page_url, ip_hash (keyed by organization), user_agent, spam_reason, confirmed_at |
+| `double_opt_in_tokens` **(built)** | submission_id, contact_id, token_hash (SHA-256, unique), consents jsonb (the ticked boxes with their evidence), expires_at (7 days), confirmed_at |
 | `landing_pages`, `landing_page_versions`, `custom_domains` | slug, domain_id, status, seo jsonb; document, published_at; hostname, verification, tls_status |
 | `assets`, `asset_folders`, `asset_usages`, `brand_kits`, `saved_blocks` | file_id, alt_text, tags[], dimensions; usage (asset_id, used_by_type, used_by_id) |
 | `social_accounts`, `social_posts`, `social_post_versions`, `social_publications` | network, external_account_id, token_secret_ref, status; campaign_id, scheduled_at, status; network, external_post_id, published_at, error |

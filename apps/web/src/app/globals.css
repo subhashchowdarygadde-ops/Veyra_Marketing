@@ -532,3 +532,44 @@ table.table {
   border-radius: 50%;
   background: var(--accent-600);
 }
+
+/* Forms */
+.tabs {
+  display: flex;
+  gap: var(--s-1);
+  border-bottom: 1px solid var(--border);
+  margin: var(--s-4) 0;
+}
+.tab {
+  background: none;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  padding: var(--s-2) var(--s-3);
+  font: inherit;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+.tab[aria-selected="true"] {
+  color: var(--text);
+  border-bottom-color: var(--accent-600);
+  font-weight: 600;
+}
+.form-fields {
+  list-style: none;
+  padding: 0;
+  margin: 0 0 var(--s-4);
+  display: grid;
+  gap: var(--s-3);
+}
+.form-field-card {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: var(--s-3) var(--s-4);
+  background: var(--surface);
+}
+.public-card {
+  max-width: 520px;
+}
+textarea.mono {
+  width: 100%;
+}

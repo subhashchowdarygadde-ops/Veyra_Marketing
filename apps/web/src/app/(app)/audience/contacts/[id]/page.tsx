@@ -101,6 +101,42 @@ function CustomInput({
   );
 }
 
+/** A signed link to the contact's preference centre, for support to send by hand. */
+function PreferenceLink({ contactId }: { contactId: string }) {
+  const [link, setLink] = useState<{ url: string; expires_at: string } | null>(null);
+  const action = useAction();
+  return (
+    <div className="small" style={{ margin: "8px 0" }}>
+      <ErrorAlert error={action.error} />
+      {link ? (
+        <>
+          <label htmlFor="pref-link">
+            Preference centre link (valid until {new Date(link.expires_at).toLocaleDateString()})
+          </label>
+          <input id="pref-link" readOnly value={link.url} onFocus={(e) => e.target.select()} />
+        </>
+      ) : (
+        <button
+          type="button"
+          className="btn btn-sm"
+          disabled={action.pending}
+          onClick={() =>
+            void action
+              .run(() =>
+                post<{ url: string; expires_at: string }>(`/contacts/${contactId}/preference-link`, {
+                  brand_id: null,
+                }),
+              )
+              .then((r) => r && setLink(r))
+          }
+        >
+          Get preference centre link
+        </button>
+      )}
+    </div>
+  );
+}
+
 export default function ContactPage() {
   const { id } = useParams<{ id: string }>();
   const router = useRouter();
@@ -333,6 +369,7 @@ export default function ContactPage() {
                 </ul>
               </>
             )}
+            {permissions.has("compliance.manage") && <PreferenceLink contactId={id} />}
             {canWrite && (
               <form onSubmit={recordConsent} aria-label="Record consent">
                 <h3>Record a change</h3>

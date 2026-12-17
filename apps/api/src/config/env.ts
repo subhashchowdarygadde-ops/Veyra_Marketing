@@ -29,6 +29,8 @@ const EnvSchema = z.object({
   INVITATION_TTL_HOURS: z.coerce.number().positive().default(72),
   RATE_LIMIT_PER_MINUTE: z.coerce.number().int().positive().default(300),
   AUTH_RATE_LIMIT_PER_MINUTE: z.coerce.number().int().positive().default(10),
+  // Per IP, for anonymous writes: form submissions, double opt-in confirmations, preference changes.
+  PUBLIC_RATE_LIMIT_PER_MINUTE: z.coerce.number().int().positive().default(30),
   /** 32 random bytes, base64. Encrypts MFA secrets at rest. */
   MFA_ENCRYPTION_KEY: z.string(),
   /** Object storage: local (development and tests) or s3. */

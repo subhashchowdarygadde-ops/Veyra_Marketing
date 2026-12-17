@@ -49,6 +49,7 @@ export default defineConfig({
         // Every browser in the suite shares one address; the per-address limit is meant for real
         // clients (rate limiting itself is covered by the API tests).
         RATE_LIMIT_PER_MINUTE: "3000",
+        PUBLIC_RATE_LIMIT_PER_MINUTE: "3000",
       },
     },
     // The worker runs imports and exports. System emails are left queued (no mail server), so the

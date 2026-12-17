@@ -28,7 +28,7 @@ export type BrandScope = { all: true } | { all: false; brandIds: readonly string
  */
 export interface TenantContext {
   orgId: string;
-  actor: { type: "user" | "api_key" | "system"; id: string | null };
+  actor: { type: "user" | "api_key" | "system" | "contact"; id: string | null };
   /** users.id for user actors, null otherwise. */
   userId: string | null;
   /** organization_members.id for user actors, null otherwise. */
@@ -68,6 +68,26 @@ export function requireAllBrands(ctx: TenantContext): void {
 }
 
 /** Context for work done by VEYRA Marketing itself (jobs, verified webhooks). */
+/**
+ * A person acting for themselves on a public page (form, double opt-in confirmation, preference
+ * centre). No permissions: public services check what the person may do themselves.
+ */
+export function contactContext(
+  orgId: string,
+  contactId: string | null,
+  req: { requestId: string; ip: string | null; userAgent: string | null },
+): TenantContext {
+  return {
+    orgId,
+    actor: { type: "contact", id: contactId },
+    userId: null,
+    memberId: null,
+    permissions: new Set(),
+    brands: { all: true },
+    ...req,
+  };
+}
+
 export function systemContext(orgId: string, requestId: string): TenantContext {
   return {
     orgId,

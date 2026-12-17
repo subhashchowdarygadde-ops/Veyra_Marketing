@@ -14,6 +14,10 @@ const FORWARD_REQUEST = [
   "user-agent",
   "x-csrf-token",
   "idempotency-key",
+  // Public forms embedded on other sites: the API checks the origin and answers CORS preflights.
+  "origin",
+  "access-control-request-method",
+  "access-control-request-headers",
 ];
 const DROP_RESPONSE = new Set([
   "connection",
@@ -34,7 +38,7 @@ async function proxy(req: NextRequest, ctx: { params: Promise<{ path: string[] }
   }
   const forwardedFor = req.headers.get("x-forwarded-for");
   if (forwardedFor) headers.set("x-forwarded-for", forwardedFor);
-  const hasBody = !["GET", "HEAD"].includes(req.method);
+  const hasBody = !["GET", "HEAD", "OPTIONS"].includes(req.method);
   const res = await fetch(target, {
     method: req.method,
     headers,
@@ -56,4 +60,5 @@ export const POST = proxy;
 export const PUT = proxy;
 export const PATCH = proxy;
 export const DELETE = proxy;
+export const OPTIONS = proxy;
 export const dynamic = "force-dynamic";

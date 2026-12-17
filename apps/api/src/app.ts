@@ -43,7 +43,13 @@ import {
   platformRoutes,
   type ObjectStorage,
 } from "./modules/platform/index.js";
-import { ConsentService, SuppressionService, TopicService, consentRoutes } from "./modules/consent/index.js";
+import {
+  ConsentService,
+  PreferenceService,
+  SuppressionService,
+  TopicService,
+  consentRoutes,
+} from "./modules/consent/index.js";
 import {
   ContactService,
   CustomFieldService,
@@ -57,6 +63,7 @@ import {
 } from "./modules/audience/index.js";
 import { SegmentService, segmentationRoutes } from "./modules/segmentation/index.js";
 import { TrackingService, trackingRoutes } from "./modules/tracking/index.js";
+import { FormService, PublicFormService, formsRoutes } from "./modules/forms/index.js";
 
 export interface AppDeps {
   config: AppConfig;
@@ -70,6 +77,11 @@ declare module "fastify" {
   interface FastifyContextConfig {
     /** The route works without a session or API key. */
     public?: boolean;
+    /**
+     * Credentials are ignored, not just optional: public forms and the preference centre are used
+     * from other sites and by signed-out people, so a session cookie must neither help nor trip CSRF.
+     */
+    anonymous?: boolean;
   }
 }
 
@@ -158,6 +170,11 @@ export async function buildApp({ config, db, clock, breachCheck = noBreachCheck,
   const merges = new MergeService(db, clock, consent, tracking);
   const exportsService = new ExportService(db, clock, contacts, consent, files, tracking);
   const segments = new SegmentService(db, clock);
+  const preferences = new PreferenceService(db, clock, consent, config.SESSION_SECRET);
+  const forms = new FormService(db, clock);
+  const publicForms = new PublicFormService(db, clock, contacts, consent, preferences, {
+    webPublicUrl: config.WEB_PUBLIC_URL,
+  });
 
   // ----- HTTP plumbing -----
   await app.register(helmet, {
@@ -178,6 +195,10 @@ export async function buildApp({ config, db, clock, breachCheck = noBreachCheck,
 
   // Authentication: API key (Authorization: Bearer) or session cookie, then CSRF for cookie sessions.
   app.addHook("onRequest", async (req) => {
+    if (req.routeOptions.config?.anonymous) {
+      req.tenant = () => Promise.reject(new AppError("unauthenticated", "Sign in to continue"));
+      return;
+    }
     let apiKeyContext: TenantContext | null = null;
     const auth = req.headers.authorization;
     if (auth) {
@@ -294,6 +315,13 @@ export async function buildApp({ config, db, clock, breachCheck = noBreachCheck,
       consentRoutes(v1, { consent, topics, suppressions });
       segmentationRoutes(v1, { segments });
       trackingRoutes(v1, { tracking });
+      formsRoutes(v1, {
+        forms,
+        publicForms,
+        preferences,
+        webPublicUrl: config.WEB_PUBLIC_URL,
+        publicRateLimit: config.PUBLIC_RATE_LIMIT_PER_MINUTE,
+      });
     },
     { prefix: "/api/v1" },
   );
@@ -324,6 +352,9 @@ export async function buildApp({ config, db, clock, breachCheck = noBreachCheck,
       imports,
       segments,
       tracking,
+      forms,
+      publicForms,
+      preferences,
       merges,
       exports: exportsService,
     },

@@ -144,13 +144,32 @@ Errors name the condition: `details[].field` such as `rules.conditions.1.value`.
 
 Browser tracking with a publishable, origin-locked key is planned (P1); for now send events from your server with an API key.
 
-### Forms
+### Forms (slice 2d, built)
+| Method | Path | Permission | Notes |
+|---|---|---|---|
+| GET | `/forms` | forms.read | `?include_archived=true`; forms of brands the caller can access |
+| POST | `/forms` | forms.write | `{ name, brand_id, definition?, settings? }` → 201 draft with a random `public_key`. At most 200 active forms per organization; names unique per brand |
+| GET / PATCH | `/forms/{id}` | forms.read / forms.write | PATCH `{ name?, definition?, settings?, version? }` saves the working copy (`409` on a stale `version`); settings not given keep their value. Errors come by path, e.g. `definition.fields.2.maps_to` |
+| POST | `/forms/{id}/publish`, `/unpublish` | forms.publish | Publishing freezes the working copy as a new version; public pages use only published versions |
+| POST | `/forms/{id}/archive`, `/restore` | forms.write | |
+| GET | `/forms/{id}/submissions` | forms.read + contacts.read | Newest first, cursor paging, `?include_spam=true` |
+| GET | `/forms/{id}/submissions/export` | forms.read + contacts.export | CSV, formula-safe, newest 50,000, spam left out |
+| POST | `/contacts/{id}/preference-link` | compliance.manage | `{ brand_id \| null }` → `{ url, token, expires_at }`: a signed preference centre link (30 days) |
+
+Definition: `{ title?, description?, submit_label, fields: [...] }`, up to 30 fields. Field types: `email`, `phone`, `text`, `textarea`, `select`, `radio`, `checkboxes`, `checkbox`, `hidden`, `consent`. `maps_to` saves an answer to a contact field (`first_name`, `last_name`, `company_name`, `job_title`, `country`, `region`, `city`, `locale`) or `attributes.<custom key>`; an email field saves to `email`, a phone field to `phone`, and a form needs one of them. A `consent` field has `{ channel, topic_id?, text }` and is never ticked in advance. Settings: `success_message`, `redirect_url` (https), `list_ids`, `tag_ids`, `double_opt_in` (`off`, `on`, `countries` with `double_opt_in_countries`), `allowed_origins` (sites that may embed the form).
+
+**Public endpoints** (no sign-in, credentials are ignored, rate-limited per address):
+
 | Method | Path | Notes |
 |---|---|---|
-| GET/POST/PATCH | `/forms`, `/forms/{id}`, `POST /forms/{id}/publish` | |
-| GET | `/forms/{id}/submissions` | |
-| POST | `/public/forms/{public_key}/submit` | Public runtime; origin allow-list, spam checks, idempotent per submission token |
-| GET | `/public/confirm/{token}` | Double opt-in confirmation |
+| GET | `/public/forms/{public_key}` | What a page needs to render the published form (no field mapping, no hidden fields); counts a view |
+| POST | `/public/forms/{public_key}/submit` | `{ values, utm?, page_url?, _hp?, elapsed_ms? }` → `{ status: accepted \| confirmation_sent, message, redirect_url }`. Answers are checked first (`422` by field). A filled honeypot (`_hp`) or a submission under 1.5 s is stored as spam and answered like success. A new contact is created (source `form`); an existing one only gets values it lacks. Lists and tags apply at once; ticked consent boxes are recorded at once, or after confirmation when double opt-in applies |
+| OPTIONS | `/public/forms/{public_key}`, `.../submit` | CORS preflight. Only the form's `allowed_origins` and the app's own origin get `Access-Control-Allow-Origin`; other sites get `403` |
+| POST | `/public/double-opt-in` | `{ token }` from the confirmation email (valid 7 days) → `{ confirmed, already, preferences_url }`. Records the consent with source `double_opt_in` and marks the email verified |
+| POST | `/public/preferences/view` | `{ token }` → organization, brand, first name, masked address, channels and topics with their status |
+| POST | `/public/preferences` | `{ token, channels?: { email: opted_in \| opted_out, ... }, topics?: { <topic id>: ... } }` → the updated view. Changes go into the consent ledger with source `preference_centre` |
+
+Hosted pages in the web app: `/f/{public_key}` (form), `/confirm?token=` (double opt-in, confirmed with a click so mail scanners cannot confirm), `/preferences?token=`. Embed: `<div data-veyra-form="{public_key}"></div><script src="{web}/embed.js" async></script>` (no frames, no cookies, text set as text only).
 
 ### Content
 | Method | Path |
