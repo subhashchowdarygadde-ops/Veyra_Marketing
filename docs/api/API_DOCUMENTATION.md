@@ -171,12 +171,22 @@ Definition: `{ title?, description?, submit_label, fields: [...] }`, up to 30 fi
 
 Hosted pages in the web app: `/f/{public_key}` (form), `/confirm?token=` (double opt-in, confirmed with a click so mail scanners cannot confirm), `/preferences?token=`. Embed: `<div data-veyra-form="{public_key}"></div><script src="{web}/embed.js" async></script>` (no frames, no cookies, text set as text only).
 
-### Content
-| Method | Path |
-|---|---|
-| GET/POST/PATCH | `/templates`, `/saved-blocks`, `/content/{id}/versions` |
-| POST | `/content/render-preview` (document + contact id → HTML) |
-| GET/POST/DELETE | `/assets`, `/asset-folders` (P1), `/brand-kits` (P1) |
+### Content (Phase 3 slice 3a, built)
+| Method | Path | Permission | Notes |
+|---|---|---|---|
+| PUT | `/brands/{id}/kit` | brand_kit.manage | `{ logo_file_id?, primary_color?, text_color?, background_color?, font? }` (any subset). The logo must be an uploaded image asset of the same brand or shared. Brands now return `kit` with defaults filled in |
+| GET | `/email-templates` | content.read | `?brand_id=`, `?include_archived=true`; templates of brands the caller can access, with `issue_count` |
+| POST | `/email-templates` | content.write | `{ name, brand_id, subject?, preheader?, document? }` → 201. Without a document it starts from the brand kit. At most 1,000 active templates per organization; names unique per brand |
+| GET / PATCH | `/email-templates/{id}` | content.read / content.write | GET includes `issues: [{ path, message }]` (e.g. `document.sections.0.columns.0.blocks.2`, `subject`). PATCH `{ name?, subject?, preheader?, document?, version }`; `409` on a stale `version`. A template with issues can be saved; it cannot be sent until they are fixed |
+| POST | `/email-templates/{id}/duplicate`, `/archive`, `/restore` | content.write | |
+| POST | `/email-templates/{id}/preview` | content.read | `{ contact_id? }` → `{ subject, preheader, html, text, issues }`. Without a contact, sample values are used; with one, the caller also needs `contacts.read` |
+| POST | `/email-preview` | content.read | The same for an unsaved document: `{ brand_id, subject, preheader, document, contact_id? }` |
+| GET / POST | `/saved-sections` | content.read / content.write | `?brand_id=`; POST `{ brand_id, name, section }` (block ids are renewed). At most 500 per organization |
+| DELETE | `/saved-sections/{id}` | content.write | |
+
+Document: `{ schema_version: 1, settings, sections: [{ id, columns: [{ id, blocks }] }] }`, up to 40 sections, 4 columns and 30 blocks per column. Blocks: `heading`, `text` (limited HTML), `button`, `image` (an uploaded image or an https address), `logo`, `divider`, `spacer`, `html` (sanitised), `footer` (the brand's footer text, postal address, unsubscribe and preference links). Personalisation is Liquid with an allow-list of variables (`contact.*`, `contact.attributes.<key>`, `organization.name`, `brand.name`, `unsubscribe_url`, `preferences_url`), filters and tags; anything else is an issue.
+
+**Public:** `GET /public/images/{file_id}/{signature}` serves an uploaded image asset for use in emails (no sign-in; the signature is an HMAC of the file id, so addresses cannot be guessed; cached for a year).
 
 ### Campaigns and messaging
 | Method | Path | Notes |

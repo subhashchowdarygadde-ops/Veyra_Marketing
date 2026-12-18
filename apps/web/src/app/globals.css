@@ -573,3 +573,219 @@ table.table {
 textarea.mono {
   width: 100%;
 }
+
+/* Email editor: palette, canvas outline and properties panel. */
+.email-editor .grid-2 .row input {
+  flex: 1;
+}
+.editor-grid {
+  display: grid;
+  grid-template-columns: 200px minmax(0, 1fr) 300px;
+  gap: var(--s-4);
+  align-items: start;
+}
+.editor-palette,
+.editor-panel {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  padding: var(--s-4);
+  position: sticky;
+  top: var(--s-4);
+  max-height: calc(100vh - 32px);
+  overflow-y: auto;
+}
+.editor-palette h2 {
+  font-size: 13px;
+  margin-top: var(--s-4);
+}
+.editor-palette h2:first-child {
+  margin-top: 0;
+}
+.palette-items {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-2);
+  margin-bottom: var(--s-3);
+}
+.palette-item {
+  cursor: grab;
+  touch-action: none;
+}
+.editor-canvas {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  padding: var(--s-6) var(--s-3);
+  min-height: 400px;
+}
+.canvas-body {
+  margin: 0 auto;
+}
+.canvas-section {
+  outline: 1px dashed transparent;
+  position: relative;
+  margin-bottom: 2px;
+}
+.canvas-section:hover,
+.canvas-section.selected {
+  outline-color: var(--accent-500);
+}
+.section-bar,
+.block-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--s-2);
+  padding: 0 var(--s-2);
+  font-family: var(--font);
+  color: var(--text-muted);
+}
+.canvas-columns {
+  display: flex;
+  gap: var(--s-2);
+  padding: 0 var(--s-3);
+}
+.canvas-column {
+  flex: 1;
+  min-width: 0;
+  min-height: 48px;
+  border-radius: var(--radius);
+}
+.canvas-column.over {
+  background: var(--accent-50);
+}
+.drop-hint {
+  text-align: center;
+  padding: var(--s-3);
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius);
+}
+.canvas-block {
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+  margin: var(--s-1) 0;
+  background: inherit;
+}
+.canvas-block:hover {
+  border-color: var(--border-strong);
+}
+.canvas-block.selected {
+  border-color: var(--accent-600);
+  box-shadow: var(--focus-ring);
+}
+.canvas-block.has-issues {
+  border-color: var(--warning-600);
+}
+.block-content {
+  padding: var(--s-2) var(--s-3);
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.block-actions {
+  visibility: hidden;
+}
+.canvas-block:hover .block-actions,
+.canvas-block.selected .block-actions,
+.canvas-block:focus-within .block-actions {
+  visibility: visible;
+}
+.drag-handle {
+  cursor: grab;
+  touch-action: none;
+  padding: 0 var(--s-1);
+}
+.canvas-button {
+  display: inline-block;
+  padding: 10px 20px;
+  border-radius: 6px;
+  font-weight: 600;
+}
+.icon-button {
+  background: none;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  min-width: 24px;
+  height: 24px;
+  color: var(--text-muted);
+  font: inherit;
+}
+.icon-button:hover:not(:disabled) {
+  border-color: var(--border);
+  color: var(--text);
+}
+.icon-button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.link-button {
+  background: none;
+  border: 0;
+  padding: 0;
+  font: inherit;
+  color: var(--accent-600);
+  cursor: pointer;
+  text-align: start;
+}
+.link-button:hover {
+  text-decoration: underline;
+}
+.stack {
+  display: grid;
+  gap: var(--s-3);
+}
+.field .label {
+  font-weight: 500;
+}
+.rich-toolbar {
+  flex-wrap: wrap;
+  gap: var(--s-1);
+}
+.rich-text {
+  min-height: 140px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  padding: var(--s-2) var(--s-3);
+  background: var(--surface);
+  overflow-wrap: anywhere;
+}
+.rich-text:focus {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+.issue-list {
+  margin: var(--s-2) 0 0;
+  padding-inline-start: var(--s-5);
+}
+.preview-controls {
+  flex-wrap: wrap;
+  gap: var(--s-3);
+  margin-bottom: var(--s-2);
+}
+.btn[aria-pressed="true"] {
+  background: var(--accent-50);
+  border-color: var(--accent-500);
+}
+.preview-frame {
+  display: block;
+  height: 720px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--n-0);
+  margin: 0 auto;
+}
+.preview-text {
+  white-space: pre-wrap;
+  max-height: 720px;
+  overflow: auto;
+}
+@media (max-width: 1100px) {
+  .editor-grid {
+    grid-template-columns: 1fr;
+  }
+  .editor-palette,
+  .editor-panel {
+    position: static;
+    max-height: none;
+  }
+}

@@ -1,3 +1,4 @@
+import { createHmac, timingSafeEqual } from "node:crypto";
 import type { Readable } from "node:stream";
 import { audit } from "../../../shared/audit.js";
 import { scopeToBrands } from "../../../shared/brand-scope.js";
@@ -7,6 +8,7 @@ import {
   requirePermission,
   type TenantContext,
 } from "../../../shared/context.js";
+import { sql } from "kysely";
 import { withTenant, type Db } from "../../../shared/db.js";
 import { AppError, notFound, validation } from "../../../shared/errors.js";
 import { newId } from "../../../shared/ids.js";
@@ -71,7 +73,11 @@ export interface FileServiceConfig {
   /** Contact import CSVs have their own, higher limit. */
   maxImportUploadBytes: number;
   apiPublicUrl: string;
+  /** Signs public image links (emails). Derived from the session secret in the composition root. */
+  imageSigningKey?: string;
 }
+
+const IMAGE_TYPES = new Set(["image/png", "image/jpeg", "image/gif", "image/webp"]);
 
 /**
  * File metadata and upload flow: create (returns where to upload) → upload → complete. Binaries live
@@ -267,6 +273,46 @@ export class FileService {
   }
 
   /** Streams the content (local storage adapter only). */
+  /**
+   * Permanent public address of an uploaded image, for emails (mail clients fetch images without
+   * signing in). The signature stops anyone from reaching other files by changing the id.
+   */
+  publicImageUrl(id: string): string {
+    return `${this.config.apiPublicUrl}/api/v1/public/images/${id}/${this.imageSignature(id)}`;
+  }
+
+  /** The image behind a public link, or null when the link is wrong or the file is not a usable image. */
+  async readPublicImage(id: string, signature: string) {
+    const expected = Buffer.from(this.imageSignature(id));
+    const given = Buffer.from(signature);
+    if (given.length !== expected.length || !timingSafeEqual(given, expected)) return null;
+    const found = await this.db
+      .selectFrom(sql<{ id: string; organization_id: string }>`app_find_file(${id}::uuid)`.as("f"))
+      .selectAll()
+      .executeTakeFirst();
+    if (!found) return null;
+    const f = await withTenant(this.db, found.organization_id, (tx) =>
+      tx
+        .selectFrom("files")
+        .select(["storage_key", "mime_type", "size_bytes", "status", "purpose"])
+        .where("id", "=", id)
+        .executeTakeFirst(),
+    );
+    if (!f || f.status !== "uploaded" || f.purpose !== "asset" || !IMAGE_TYPES.has(f.mime_type)) return null;
+    return { stream: this.storage.read(f.storage_key), mimeType: f.mime_type, size: Number(f.size_bytes) };
+  }
+
+  /** Uploaded images of a brand (or shared) among the given ids, for content checks. */
+  static isImage(row: { status: string; purpose: string; mime_type: string }): boolean {
+    return row.status === "uploaded" && row.purpose === "asset" && IMAGE_TYPES.has(row.mime_type);
+  }
+
+  private imageSignature(id: string): string {
+    const key = this.config.imageSigningKey;
+    if (!key) throw new Error("imageSigningKey is not configured");
+    return createHmac("sha256", key).update(`image:${id}`).digest("base64url").slice(0, 32);
+  }
+
   async readContent(ctx: TenantContext, id: string) {
     if (this.storage.direct) throw new AppError("invalid_state_transition", "Use the download URL");
     const f = await this.row(ctx, id);

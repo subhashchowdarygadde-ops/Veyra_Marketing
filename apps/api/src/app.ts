@@ -11,7 +11,7 @@ import { sql } from "kysely";
 import type { AppConfig } from "./config/env.js";
 import type { Clock } from "./shared/clock.js";
 import type { Principal, TenantContext } from "./shared/context.js";
-import { SecretBox } from "./shared/crypto.js";
+import { SecretBox, deriveKey } from "./shared/crypto.js";
 import type { Db } from "./shared/db.js";
 import { AppError } from "./shared/errors.js";
 import { CSRF_HEADER, SESSION_COOKIE, clientInfo } from "./shared/http.js";
@@ -64,6 +64,7 @@ import {
 import { SegmentService, segmentationRoutes } from "./modules/segmentation/index.js";
 import { TrackingService, trackingRoutes } from "./modules/tracking/index.js";
 import { FormService, PublicFormService, formsRoutes } from "./modules/forms/index.js";
+import { EmailRendering, TemplateService, contentRoutes } from "./modules/content/index.js";
 
 export interface AppDeps {
   config: AppConfig;
@@ -155,6 +156,7 @@ export async function buildApp({ config, db, clock, breachCheck = noBreachCheck,
     maxUploadBytes: config.MAX_UPLOAD_BYTES,
     maxImportUploadBytes: config.MAX_IMPORT_UPLOAD_BYTES,
     apiPublicUrl: config.API_PUBLIC_URL,
+    imageSigningKey: deriveKey(config.SESSION_SECRET, "public-images"),
   });
   const auditLog = new AuditService(db);
   const consent = new ConsentService(db, clock);
@@ -176,6 +178,9 @@ export async function buildApp({ config, db, clock, breachCheck = noBreachCheck,
   const publicForms = new PublicFormService(db, clock, contacts, consent, preferences, {
     webPublicUrl: config.WEB_PUBLIC_URL,
   });
+  const templates = new TemplateService(db, new EmailRendering((id) => files.publicImageUrl(id)), (ctx, id) =>
+    contacts.get(ctx, id),
+  );
 
   // ----- HTTP plumbing -----
   await app.register(helmet, {
@@ -323,6 +328,7 @@ export async function buildApp({ config, db, clock, breachCheck = noBreachCheck,
         webPublicUrl: config.WEB_PUBLIC_URL,
         publicRateLimit: config.PUBLIC_RATE_LIMIT_PER_MINUTE,
       });
+      contentRoutes(v1, { templates });
     },
     { prefix: "/api/v1" },
   );
@@ -358,6 +364,7 @@ export async function buildApp({ config, db, clock, breachCheck = noBreachCheck,
       preferences,
       merges,
       exports: exportsService,
+      templates,
     },
   };
 }

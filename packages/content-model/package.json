@@ -1,0 +1,37 @@
+{
+  "name": "@veyra-marketing/content-model",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Block content model for emails (and later landing pages), personalization and email rendering (ADR-0009).",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./render": {
+      "types": "./dist/render/index.d.ts",
+      "default": "./dist/render/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "html-to-text": "^10.0.1",
+    "liquidjs": "^10.31.0",
+    "mjml": "^5.4.1",
+    "sanitize-html": "^2.19.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/html-to-text": "^9.0.4",
+    "@types/mjml": "^5.4.2",
+    "@types/sanitize-html": "^2.16.2",
+    "vitest": "^5.1.2"
+  }
+}

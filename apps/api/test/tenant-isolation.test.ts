@@ -82,6 +82,17 @@ beforeAll(async () => {
     }),
   ).id;
   ids.form = data(await b.client.post("/forms", { name: "B form", brand_id: b.defaultBrandId })).id;
+  ids.template = data(
+    await b.client.post("/email-templates", { name: "B template", brand_id: b.defaultBrandId }),
+  ).id;
+  const template = data(await b.client.get(`/email-templates/${ids.template}`));
+  ids.savedSection = data(
+    await b.client.post("/saved-sections", {
+      name: "B section",
+      brand_id: b.defaultBrandId,
+      section: template.document.sections[0],
+    }),
+  ).id;
 });
 afterAll(() => env.close());
 
@@ -102,6 +113,7 @@ describe("every route", () => {
     "POST /api/v1/public/double-opt-in",
     "POST /api/v1/public/preferences/view",
     "POST /api/v1/public/preferences",
+    "GET /api/v1/public/images/:id/:sig",
   ]);
 
   it("needs authentication unless it is explicitly public", async () => {
@@ -141,6 +153,8 @@ describe("every route", () => {
       "/api/v1/merges/": ids.merge!,
       "/api/v1/segments/": ids.segment!,
       "/api/v1/forms/": ids.form!,
+      "/api/v1/email-templates/": ids.template!,
+      "/api/v1/saved-sections/": ids.savedSection!,
     };
     // Bodies that pass validation, so the answer shows what the route does with a foreign id.
     const bodies: Record<string, unknown> = {
@@ -148,11 +162,14 @@ describe("every route", () => {
       "POST /api/v1/contacts/:id/merge": { contact_ids: ["00000000-0000-7000-8000-000000000000"] },
       "PATCH /api/v1/segments/:id": { name: "x" },
       "PATCH /api/v1/forms/:id": { name: "x" },
+      "PATCH /api/v1/email-templates/:id": { name: "x" },
       "POST /api/v1/contacts/:id/preference-link": { brand_id: null },
     };
     const idRoutes = env.routes.filter((r) => r.url.includes(":id"));
     expect(idRoutes.length).toBeGreaterThan(15);
     for (const r of idRoutes) {
+      // Public routes are reached by a key or signature, not by an organization's session.
+      if (PUBLIC.has(`${r.method} ${r.url}`)) continue;
       const prefix = Object.keys(byPrefix).find((p) => r.url.startsWith(p));
       expect(prefix, `no fixture for ${r.url}`).toBeDefined();
       const url = r.url.replace("/api/v1", "").replace(":id", byPrefix[prefix!]!);
@@ -193,6 +210,8 @@ describe("every route", () => {
       "/exports",
       "/segments",
       "/event-definitions",
+      "/email-templates",
+      "/saved-sections",
     ]) {
       const body = JSON.stringify(data(await a.client.get(path)));
       for (const id of Object.values(ids)) expect.soft(body.includes(id), `${path} leaks ${id}`).toBe(false);

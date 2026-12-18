@@ -1,4 +1,4 @@
-import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
+import { createCipheriv, createDecipheriv, createHmac, randomBytes } from "node:crypto";
 
 /** AES-256-GCM for small secrets at rest (MFA secrets). Format: v1.<iv>.<tag>.<ciphertext>, base64url. */
 export class SecretBox {
@@ -24,4 +24,9 @@ export class SecretBox {
     decipher.setAuthTag(Buffer.from(tag, "base64url"));
     return Buffer.concat([decipher.update(Buffer.from(ct, "base64url")), decipher.final()]).toString("utf8");
   }
+}
+
+/** A separate key for one purpose, derived from a server secret (so one leaked key reveals no other). */
+export function deriveKey(secret: string, purpose: string): string {
+  return createHmac("sha256", secret).update(`veyra-marketing:${purpose}`).digest("base64url");
 }

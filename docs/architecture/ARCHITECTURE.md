@@ -275,3 +275,12 @@ What the platform foundation actually does, where it refines the design above:
 - **Consent.** A ticked box records the channel and, when it names one, its topic, with the wording, form version, page and hashed address as evidence. With double opt-in the boxes wait in `double_opt_in_tokens` until the person clicks the emailed link; the confirmation email goes through the transactional system email pipeline, not marketing. In "countries" mode, a contact whose country is unknown confirms too.
 - **Preference centre links are stateless:** a payload (organization, contact, brand, expiry) signed with HMAC under a key derived from the server secret for this purpose only, valid 30 days.
 
+## 22. Phase 3 implementation notes (slice 3a: email content)
+
+- **One content model, shared by API and web.** `packages/content-model` holds the block document schema (Zod, `schema_version` 1), the brand kit, the variable catalogue and the renderer. The web editor validates with the same schema the API uses, and the renderer runs only on the server.
+- **Rendering.** Documents compile to MJML and then to HTML that works in common email clients, plus a plain-text part. Liquid is protected with placeholder tokens while MJML runs, then rendered with values escaped for HTML (plain for the text part). Rendering is a pure function of the document, the brand settings and the values, so a campaign can render each recipient in the worker without database access per message.
+- **Liquid is restricted.** Only allow-listed variables, filters and tags parse (no `include`, `render` or `layout`, no reaching into object prototypes), with limits on template size, render time and memory. Unknown variables are reported as issues while editing instead of failing at send time.
+- **Issues, not refusals.** Saving keeps unfinished work: the API stores the document and reports its issues by path (the editor highlights the block). Campaigns (3c) will refuse to send a template with issues.
+- **Images in emails** need addresses that work without a session, so image assets are served at a signed public address (HMAC of the file id with a key derived for this purpose only). Only uploaded image assets are served there.
+- **Module boundaries.** `content` owns templates and saved sections and reads brands, organizations, files and custom field definitions. The brand kit stays in `organization`, which reads `files` to check the logo. Preview as a contact goes through a narrow port onto `ContactService`.
+

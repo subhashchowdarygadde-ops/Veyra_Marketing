@@ -15,6 +15,7 @@ const ALL = [
   "0005_tracking",
   "0006_forms",
   "0007_load_indexes",
+  "0008_content",
 ];
 
 async function query<T extends pg.QueryResultRow>(sql: string): Promise<T[]> {

@@ -94,6 +94,8 @@ export interface BrandsTable {
   is_default: Generated<boolean>;
   legal_footer_text: string | null;
   footer_address: NullableJson<PostalAddress>;
+  /** Brand kit basics (logo, colours, font), merged with defaults in code. */
+  kit: Json;
   archived_at: NullableTimestamp;
   created_at: Generated<Date>;
   updated_at: Generated<Date>;
@@ -612,6 +614,34 @@ export interface FormsTable {
   updated_at: Generated<Date>;
 }
 
+export interface EmailTemplatesTable {
+  id: string;
+  organization_id: string;
+  brand_id: string;
+  name: string;
+  subject: Generated<string>;
+  preheader: Generated<string>;
+  document: Json;
+  issue_count: Generated<number>;
+  version: Generated<number>;
+  archived_at: NullableTimestamp;
+  created_by: string | null;
+  updated_by: string | null;
+  created_at: Generated<Date>;
+  updated_at: Generated<Date>;
+}
+
+export interface SavedSectionsTable {
+  id: string;
+  organization_id: string;
+  brand_id: string;
+  name: string;
+  section: Json;
+  created_by: string | null;
+  created_at: Generated<Date>;
+  updated_at: Generated<Date>;
+}
+
 export interface FormVersionsTable {
   organization_id: string;
   form_id: string;
@@ -700,4 +730,6 @@ export interface Database {
   form_versions: FormVersionsTable;
   form_submissions: FormSubmissionsTable;
   double_opt_in_tokens: DoubleOptInTokensTable;
+  email_templates: EmailTemplatesTable;
+  saved_sections: SavedSectionsTable;
 }
