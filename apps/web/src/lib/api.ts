@@ -1,3 +1,5 @@
+import type { BrandKit, EmailDocument, Section } from "@veyra-marketing/content-model";
+
 /**
  * Browser client for the VEYRA Marketing API (same origin, /api/v1). Sends the CSRF header that the
  * API checks on every cookie-authenticated change, and turns error envelopes into ApiError.
@@ -74,6 +76,7 @@ export async function api<T = unknown>(
 
 export const get = async <T>(path: string) => (await api<T>("GET", path)).data;
 export const post = async <T>(path: string, body?: unknown) => (await api<T>("POST", path, body ?? {})).data;
+export const put = async <T>(path: string, body: unknown) => (await api<T>("PUT", path, body)).data;
 export const patch = async <T>(path: string, body: unknown) => (await api<T>("PATCH", path, body)).data;
 /** Resolves to true, so `if (await action.run(() => del(...)))` can tell success from failure. */
 export const del = async (path: string): Promise<true> => {
@@ -119,7 +122,16 @@ export interface Brand {
   slug: string;
   is_default: boolean;
   legal_footer_text: string | null;
+  footer_address: PostalAddress | null;
+  kit: BrandKit;
   archived_at: string | null;
+}
+export interface PostalAddress {
+  lines: string[];
+  city?: string;
+  region?: string;
+  postal_code?: string;
+  country: string;
 }
 export interface Role {
   id: string;
@@ -574,4 +586,37 @@ export interface PublicForm {
     options: { value: string; label: string }[] | null;
     consent_text: string | null;
   }[];
+}
+
+// ----- content -----
+export interface ContentIssue {
+  path: string;
+  message: string;
+}
+export interface EmailTemplateSummary {
+  id: string;
+  brand_id: string;
+  name: string;
+  subject: string;
+  issue_count: number;
+  version: number;
+  archived_at: string | null;
+  updated_at: string;
+}
+export interface EmailTemplate extends EmailTemplateSummary {
+  preheader: string;
+  document: EmailDocument;
+  issues: ContentIssue[];
+}
+export interface EmailPreview {
+  issues: ContentIssue[];
+  subject: string | null;
+  html: string | null;
+  text: string | null;
+}
+export interface SavedSection {
+  id: string;
+  brand_id: string;
+  name: string;
+  section: Section;
 }

@@ -16,6 +16,7 @@ COPY apps/api/package.json apps/api/
 COPY apps/worker/package.json apps/worker/
 COPY apps/web/package.json apps/web/
 COPY packages/contracts/package.json packages/contracts/
+COPY packages/content-model/package.json packages/content-model/
 COPY database/package.json database/
 # Optional build secret "extra_ca": a corporate proxy CA bundle, for builds behind TLS-inspecting proxies.
 RUN --mount=type=secret,id=extra_ca \
@@ -23,10 +24,12 @@ RUN --mount=type=secret,id=extra_ca \
     pnpm install --frozen-lockfile
 COPY tsconfig.base.json ./
 COPY packages/contracts packages/contracts
+COPY packages/content-model packages/content-model
 COPY database database
 COPY apps/api apps/api
 COPY apps/worker apps/worker
 RUN pnpm --filter @veyra-marketing/contracts build \
+ && pnpm --filter @veyra-marketing/content-model build \
  && pnpm --filter @veyra-marketing/database build \
  && pnpm --filter @veyra-marketing/api build \
  && pnpm --filter @veyra-marketing/worker build

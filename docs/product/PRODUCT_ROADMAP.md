@@ -43,6 +43,15 @@ Delivered as four pull requests, each merged when CI passes:
 Content model + block email editor + templates + saved blocks (brand-scoped, using the brand kit basics: logo, colours, footer); Liquid personalization; sending domains + sender identities; messaging pipeline + eligibility + frequency caps + quiet hours; SES adapter + capture adapter + `SENDING_MODE` switch; tracking domain, click/open tracking, RFC 8058 unsubscribe; provider webhooks → events → suppression; campaigns (checklist, readiness, approvals, schedule incl. contact-local time, pause/cancel); campaign report + rollups; outbound webhooks; Home v1 (attention, KPIs, upcoming); reputation protection.
 **Exit:** J1 and J2 pass against the capture provider; one internal test send through SES to an allow-listed address **only after your explicit approval**.
 
+Delivered as four pull requests, each merged when CI passes:
+
+| Slice | Scope | Status |
+|---|---|---|
+| 3a | Content model, block email editor, templates, saved sections, brand kit basics, Liquid personalisation, previews | In progress |
+| 3b | Sending domains and sender identities, messaging pipeline (eligibility, caps, quiet hours), SES adapter (no credentials) and capture adapter, `SENDING_MODE`, provider webhooks, suppression | Planned |
+| 3c | Campaigns: checklist, readiness, approvals, scheduling (incl. contact-local time), pause and cancel; tracking domain, opens, clicks, RFC 8058 unsubscribe | Planned |
+| 3d | Campaign report and rollups, outbound webhooks, Home v1, reputation protection | Planned |
+
 ## Phase 4 — Journeys (5–6 weeks)
 Canvas builder, definition validator, versions, triggers index, run engine, waits/event waits, conditions, actions, goals/exits/re-entry, retries + dead-letter, trace, monitoring + Home integration, test mode, 5 playbooks (welcome, lead nurture, e-book follow-up, re-engagement, webinar).
 **Exit:** J4 passes (the brief's e-book journey) including version-change and failure scenarios.

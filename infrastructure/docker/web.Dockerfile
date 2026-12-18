@@ -11,13 +11,17 @@ COPY apps/api/package.json apps/api/
 COPY apps/worker/package.json apps/worker/
 COPY apps/web/package.json apps/web/
 COPY packages/contracts/package.json packages/contracts/
+COPY packages/content-model/package.json packages/content-model/
 COPY database/package.json database/
 # Optional build secret "extra_ca": a corporate proxy CA bundle, for builds behind TLS-inspecting proxies.
 RUN --mount=type=secret,id=extra_ca \
     if [ -f /run/secrets/extra_ca ]; then export NODE_EXTRA_CA_CERTS=/run/secrets/extra_ca; fi; \
     pnpm install --frozen-lockfile --filter @veyra-marketing/web...
+COPY tsconfig.base.json ./
+COPY packages/content-model packages/content-model
 COPY apps/web apps/web
-RUN pnpm --filter @veyra-marketing/web build
+RUN pnpm --filter @veyra-marketing/content-model build \
+ && pnpm --filter @veyra-marketing/web build
 
 FROM node:22-bookworm-slim AS web
 ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 PORT=3000 HOSTNAME=0.0.0.0

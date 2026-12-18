@@ -149,6 +149,16 @@ Functions: `app_ensure_contact_event_partitions(back, ahead)` and `app_drop_old_
 
 Not built yet from the design below: `accounts` (P1), `lists.double_opt_in` (with forms, 2d), expression indexes per segmentable custom field (added when the 1M-contact load test shows they are needed).
 
+### Content as built — `database/migrations/0008_content.up.sql` (Phase 3, slice 3a)
+
+| Table | Owner module | Key columns | Notes |
+|---|---|---|---|
+| `brands.kit` | organization | jsonb | Logo file, colours and font; defaults are filled in by the application |
+| `email_templates` | content | brand_id, name, subject, preheader, document jsonb, issue_count, version, archived_at, created_by, updated_by | Name unique per brand among active templates; `version` for optimistic saves; `issue_count` kept so lists show readiness without rendering |
+| `saved_sections` | content | brand_id, name, section jsonb, created_by | Name unique per brand |
+
+Both tables have forced row-level security on `organization_id`. `app_find_file(id)` (SECURITY DEFINER) finds a file's organization for the public image route; everything after that runs under row-level security. Content versions, assets and folders from the design below come with campaigns (versions frozen at send) and the Content Studio (Phase 6).
+
 ### Audience (`audience`, `consent`, `tracking`, `segmentation`) — Phase 0 design
 | Table | Key columns | Indexes |
 |---|---|---|

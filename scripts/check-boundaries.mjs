@@ -44,10 +44,14 @@ const OWNERSHIP = {
   segmentation: ["segments", "segment_versions", "segment_memberships", "segment_refreshes"],
   tracking: ["contact_events", "anonymous_profiles", "event_definitions"],
   forms: ["forms", "form_versions", "form_submissions", "double_opt_in_tokens"],
+  content: ["email_templates", "saved_sections"],
 };
 /** Reads of another module's tables that are allowed, with the reason. */
 const ALLOWED_READS = {
-  organization: { users: "member and invitation lists show names and emails" },
+  organization: {
+    users: "member and invitation lists show names and emails",
+    files: "a brand kit's logo must be an uploaded image of the brand",
+  },
   platform: {
     users: "audit log shows actor names",
     brands: "brand checks for files and API keys",
@@ -77,6 +81,12 @@ const ALLOWED_READS = {
   },
   tracking: {
     contacts: "projected events are recorded only for contacts that still exist",
+  },
+  content: {
+    brands: "templates belong to a brand and are rendered with its kit, footer and address",
+    organizations: "the organization's name is a personalization variable",
+    files: "images in emails must be uploaded images of the brand",
+    custom_field_definitions: "custom fields are personalization variables",
   },
   forms: {
     brands: "forms belong to a brand; archived brands take no new forms and serve none",

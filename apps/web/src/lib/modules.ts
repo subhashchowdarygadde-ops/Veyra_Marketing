@@ -30,7 +30,7 @@ export const MODULES: ModuleDef[] = [
   {
     slug: "content",
     label: "Content",
-    phase: "Phase 3 and 6",
+    phase: null,
     summary: "Email templates, saved blocks, assets and brand kits.",
   },
   {
@@ -70,4 +70,11 @@ export const AUDIENCE = [
   { slug: "imports", label: "Imports" },
   { slug: "exports", label: "Exports" },
   { slug: "suppressions", label: "Suppressions" },
+];
+
+/** Sections of the Content module. */
+export const CONTENT = [
+  { slug: "templates", label: "Email templates" },
+  { slug: "saved-sections", label: "Saved sections" },
+  { slug: "brand-kits", label: "Brand kits" },
 ];

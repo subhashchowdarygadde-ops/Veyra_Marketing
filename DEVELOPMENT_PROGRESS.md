@@ -3,7 +3,7 @@
 Statuses: **Not Started** · **Planned** · **In Progress** · **Implemented** · **Testing** · **Verified** · **Blocked**
 "Verified" means the listed tests were executed in CI and passed. "Implemented" without tests is never shown as Verified.
 
-Last updated: 17 Dec 2026 (Phase 2 slice 2d, part 3: 1M-contact load test)
+Last updated: 18 Dec 2026 (Phase 3 slice 3a: email content)
 
 ## How to update this tracker
 - One row per feature (requirement ids from `docs/product/PRODUCT_REQUIREMENTS.md`).
@@ -96,11 +96,14 @@ Part 3 (1M-contact load test) imported 1,000,000 contacts and refreshed four seg
 | Import, export and merge web screens | — | Verified | apps/web | E2E 1 / 1 / 1 (with the real worker) | — | — |
 | 1M-contact load test: import and segment refresh (Phase 2 exit) | — | Verified | audience, segmentation, consent | load test script, run at 1,000,000 contacts | LOAD_TEST | One organization at a time; pattern searches read the whole table (254 ms at 1M) |
 
-## Phase 3: Email campaigns — Planned
-| Feature | Req | Status |
+## Phase 3: Email campaigns — In Progress
+| Feature | Req | Status | Modules | Tests (written / executed / passed) | Docs | Known limitations |
+|---|---|---|---|---|---|---|
+| Content model, block email editor (click and drag, columns, saved sections), templates, brand kit basics, previews (desktop, mobile, plain text, as a contact) | EML-01, CNT-01 | Testing | content, organization, platform, content-model, apps/web | content-model 8 / 8 / 8 + content 4 / 4 / 4 + isolation + E2E | API, DATABASE_SCHEMA, ARCHITECTURE §22, content README | No content versions until campaigns; no asset library (Phase 6) |
+| Personalization (Liquid allow-list, issues by path) | EML-02 | Testing | content-model, content | in content-model and content suites | SECURITY, API | Web-safe fonts only |
+
+| Feature (rest of Phase 3) | Req | Status |
 |---|---|---|
-| Content model, email editor, templates | EML-01, CNT-01 | Planned |
-| Personalization | EML-02 | Planned |
 | Domains and sender identities | EML-05 | Planned |
 | Messaging pipeline, caps, quiet hours, reputation | MSG-01 … MSG-06 | Planned |
 | SES + capture adapters, sending mode switch | MSG-02 | Planned |

@@ -134,6 +134,12 @@ export function organizationRoutes(app: FastifyInstance, s: OrganizationServices
     ok(req, await s.brands.update(await req.tenant(), req.params.id, req.body)),
   );
 
+  r.put(
+    "/brands/:id/kit",
+    { schema: { params: IdParam, body: z.record(z.string(), z.unknown()) } },
+    async (req) => ok(req, await s.brands.updateKit(await req.tenant(), req.params.id, req.body as never)),
+  );
+
   r.post("/brands/:id/archive", { schema: { params: IdParam } }, async (req) =>
     ok(req, await s.brands.archive(await req.tenant(), req.params.id)),
   );

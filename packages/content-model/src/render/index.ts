@@ -1,0 +1,16 @@
+/** Server-side email rendering: validation, MJML compilation and Liquid personalization. */
+export {
+  validateEmail,
+  compileEmail,
+  renderEmail,
+  personalizationContext,
+  sampleContext,
+  type EmailSource,
+  type BrandInfo,
+  type CompileOptions,
+  type CompiledEmail,
+  type Issue,
+  type PersonalizationInput,
+} from "./compile.js";
+export { checkLiquid, isLinkVariable } from "./liquid.js";
+export { sanitizeText, sanitizeCustomHtml } from "./sanitize.js";

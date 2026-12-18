@@ -4,6 +4,13 @@ All notable changes to VEYRA Marketing. Format: [Keep a Changelog](https://keepa
 
 ## [Unreleased]
 
+### Added (Phase 3, slice 3a: email content)
+- `packages/content-model`: the block document for emails (sections with 1 to 4 columns; heading, text, button, image, logo, divider, spacer, HTML and footer blocks), brand kit, variable catalogue and a renderer (MJML to email HTML, plain text, Liquid with an allow-list).
+- Migration `0008_content`: `email_templates` and `saved_sections` with forced row-level security, `brands.kit`, and `app_find_file` for public images.
+- New `content` module: templates (create from the brand kit, save with version checks, duplicate, archive, restore), issues reported by path, previews with sample values or a real contact, saved sections. Permissions `content.write` and `brand_kit.manage` are now available.
+- `PUT /brands/{id}/kit` (logo, colours, font) and signed public addresses for image assets used in emails.
+- Web: Content › Email templates (block editor with drag and drop, variables, issues, desktop, mobile and plain-text previews), Saved sections and Brand kits.
+
 ### Changed (after the load test)
 - Contact import CSVs can be up to 100 MB (`MAX_IMPORT_UPLOAD_BYTES`); other uploads keep the 25 MB limit (`MAX_UPLOAD_BYTES`). Size errors now say the limit in MB.
 

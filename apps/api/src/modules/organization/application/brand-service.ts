@@ -7,10 +7,11 @@ import {
 import { isUniqueViolation, withTenant, type Db } from "../../../shared/db.js";
 import type { PostalAddress } from "../../../shared/db-schema.js";
 import { scopeToBrands } from "../../../shared/brand-scope.js";
-import { AppError, conflict, notFound } from "../../../shared/errors.js";
+import { AppError, conflict, notFound, validation } from "../../../shared/errors.js";
 import { newId } from "../../../shared/ids.js";
 import { audit } from "../../../shared/audit.js";
 import { enqueueEvent } from "../../../shared/outbox.js";
+import { BrandKit, resolveBrandKit } from "@veyra-marketing/content-model";
 import { slugify } from "../domain/naming.js";
 import type { PlanLimits } from "./ports.js";
 
@@ -27,6 +28,7 @@ const COLUMNS = [
   "is_default",
   "legal_footer_text",
   "footer_address",
+  "kit",
   "archived_at",
   "created_at",
   "updated_at",
@@ -53,7 +55,7 @@ export class BrandService {
           ctx.brands.brandIds.length ? [...ctx.brands.brandIds] : ["00000000-0000-0000-0000-000000000000"],
         );
       if (!opts.includeArchived) q = q.where("archived_at", "is", null);
-      return q.orderBy("is_default", "desc").orderBy("name").execute();
+      return (await q.orderBy("is_default", "desc").orderBy("name").execute()).map(withKit);
     });
   }
 
@@ -62,8 +64,73 @@ export class BrandService {
     return withTenant(this.db, ctx.orgId, async (tx) => {
       const brand = await tx.selectFrom("brands").select(COLUMNS).where("id", "=", id).executeTakeFirst();
       if (!brand) throw notFound("Brand");
-      return brand;
+      return withKit(brand);
     });
+  }
+
+  /**
+   * Brand kit basics: logo, colours and font, used by the email editor and renderer. The logo must
+   * be an uploaded image of this brand or a shared one.
+   */
+  async updateKit(ctx: TenantContext, id: string, input: Partial<BrandKit>) {
+    requirePermission(ctx, "brand_kit.manage");
+    assertBrandAccess(ctx, id, "Brand");
+    const parsed = BrandKit.partial().strict().safeParse(input);
+    if (!parsed.success)
+      throw validation(
+        "Check the brand kit",
+        parsed.error.issues.map((i) => ({
+          field: i.path.join(".") || "kit",
+          code: "invalid",
+          message: i.message,
+        })),
+      );
+    await withTenant(this.db, ctx.orgId, async (tx) => {
+      const brand = await tx
+        .selectFrom("brands")
+        .select(["archived_at", "kit"])
+        .where("id", "=", id)
+        .executeTakeFirst();
+      if (!brand) throw notFound("Brand");
+      if (brand.archived_at)
+        throw new AppError("invalid_state_transition", "Restore the brand before editing it");
+      const logo = parsed.data.logo_file_id;
+      if (logo) {
+        const f = await tx
+          .selectFrom("files")
+          .select(["brand_id", "status", "purpose", "mime_type"])
+          .where("id", "=", logo)
+          .executeTakeFirst();
+        const usable =
+          f &&
+          (f.brand_id === null || f.brand_id === id) &&
+          f.status === "uploaded" &&
+          f.purpose === "asset" &&
+          /^image\/(png|jpeg|gif|webp)$/.test(f.mime_type);
+        if (!usable)
+          throw validation("Check the brand kit", [
+            {
+              field: "logo_file_id",
+              code: "invalid",
+              message: "Upload a PNG, JPEG, GIF or WebP image for this brand",
+            },
+          ]);
+      }
+      const kit = { ...resolveBrandKit(brand.kit), ...parsed.data };
+      await tx
+        .updateTable("brands")
+        .set({ kit: JSON.stringify(kit) })
+        .where("id", "=", id)
+        .execute();
+      await audit(tx, ctx, {
+        action: "brand.kit_updated",
+        subjectType: "brand",
+        subjectId: id,
+        brandId: id,
+        changes: parsed.data,
+      });
+    });
+    return this.get(ctx, id);
   }
 
   async create(ctx: TenantContext, input: BrandInput) {
@@ -272,3 +339,7 @@ export class BrandService {
 
 /** Re-exported so other modules use the one brand-scope helper. */
 export { scopeToBrands };
+
+function withKit<T extends { kit: unknown }>(row: T): T & { kit: BrandKit } {
+  return { ...row, kit: resolveBrandKit(row.kit) };
+}

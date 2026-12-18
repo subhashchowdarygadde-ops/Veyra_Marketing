@@ -1,6 +1,7 @@
 import type { FastifyInstance } from "fastify";
 import type { ZodTypeProvider } from "fastify-type-provider-zod";
 import { z } from "zod";
+import { notFound } from "../../../shared/errors.js";
 import { ok } from "../../../shared/http.js";
 import { PageQuery } from "../../../shared/pagination.js";
 import type { ApiKeyService } from "../application/api-key-service.js";
@@ -130,6 +131,26 @@ export function platformRoutes(app: FastifyInstance, s: PlatformServices) {
     await s.files.remove(await req.tenant(), req.params.id);
     reply.code(204);
   });
+
+  // Images in emails: fetched by mail clients without credentials; the signed link names one image.
+  r.get(
+    "/public/images/:id/:sig",
+    {
+      schema: { params: z.object({ id: z.uuid(), sig: z.string().regex(/^[A-Za-z0-9_-]{32}$/) }) },
+      config: { public: true, anonymous: true },
+    },
+    async (req, reply) => {
+      const img = await s.files.readPublicImage(req.params.id, req.params.sig);
+      if (!img) throw notFound("Image");
+      reply
+        .header("content-type", img.mimeType)
+        .header("content-length", String(img.size))
+        .header("cache-control", "public, max-age=31536000, immutable")
+        .header("x-content-type-options", "nosniff")
+        .header("cross-origin-resource-policy", "cross-origin");
+      return reply.send(img.stream);
+    },
+  );
 
   r.get("/files/:id/content", { schema: { params: IdParam } }, async (req, reply) => {
     const c = await s.files.readContent(await req.tenant(), req.params.id);
