@@ -2,9 +2,18 @@
 
 import { useState } from "react";
 import { SendingModeNotice } from "@/components/sending-mode";
-import { DateTime, EmptyState, ErrorAlert, PageHeader } from "@/components/ui";
-import { get, type CapturedEmail, type CapturedEmailSummary } from "@/lib/api";
-import { useLoad } from "@/lib/use-async";
+import { DateTime, EmptyState, ErrorAlert, Notice, PageHeader } from "@/components/ui";
+import { get, post, type CapturedEmail, type CapturedEmailSummary } from "@/lib/api";
+import { useSession } from "@/lib/session";
+import { useAction, useLoad } from "@/lib/use-async";
+
+/** What a mailbox provider could report, to try bounces and complaints without real email. */
+const SIMULATE = [
+  { type: "delivered", label: "Delivered" },
+  { type: "bounced_soft", label: "Soft bounce" },
+  { type: "bounced_hard", label: "Hard bounce" },
+  { type: "complained", label: "Complaint" },
+] as const;
 
 /**
  * The capture provider's inbox: every email the organization "sent" while sending is in capture
@@ -18,6 +27,25 @@ export default function TestInboxPage() {
     [openId],
   );
   const [view, setView] = useState<"html" | "text">("html");
+  const { permissions } = useSession();
+  const simulate = useAction();
+  const [simulated, setSimulated] = useState<string | null>(null);
+
+  async function report(type: string, label: string) {
+    if (!openId) return;
+    setSimulated(null);
+    const r = await simulate.run(() =>
+      post<{ result: string }>(`/captured-emails/${openId}/simulate`, { type }),
+    );
+    if (r)
+      setSimulated(
+        r.result.includes("sending paused")
+          ? `${label} recorded. The address is suppressed, and marketing sending is now paused.`
+          : r.result.includes("suppressed")
+            ? `${label} recorded. The address is now suppressed.`
+            : `${label} recorded.`,
+      );
+  }
 
   return (
     <>
@@ -26,7 +54,7 @@ export default function TestInboxPage() {
         description="Emails kept instead of delivered while sending is in capture mode, for 7 days."
       />
       <SendingModeNotice />
-      <ErrorAlert error={list.error ?? email.error} />
+      <ErrorAlert error={list.error ?? email.error ?? simulate.error} />
       <div className="inbox-grid">
         <div className="section">
           {list.data?.length === 0 ? (
@@ -39,7 +67,10 @@ export default function TestInboxPage() {
                 <li key={m.id}>
                   <button
                     className={`inbox-item${openId === m.id ? " active" : ""}`}
-                    onClick={() => setOpenId(m.id)}
+                    onClick={() => {
+                      setOpenId(m.id);
+                      setSimulated(null);
+                    }}
                   >
                     <strong>{m.subject}</strong>
                     <span className="small">To {m.to_address}</span>
@@ -69,6 +100,22 @@ export default function TestInboxPage() {
                 <dt>Subject</dt>
                 <dd data-testid="captured-subject">{email.data.subject}</dd>
               </dl>
+              {permissions.has("channels.manage") && (
+                <div className="row small" style={{ marginBottom: 8, flexWrap: "wrap" }}>
+                  <span className="muted">Simulate what the provider reports:</span>
+                  {SIMULATE.map((s) => (
+                    <button
+                      key={s.type}
+                      className="btn btn-sm"
+                      disabled={simulate.pending}
+                      onClick={() => void report(s.type, s.label)}
+                    >
+                      {s.label}
+                    </button>
+                  ))}
+                </div>
+              )}
+              {simulated && <Notice>{simulated}</Notice>}
               <div className="row" role="tablist" style={{ marginBottom: 8 }}>
                 <button
                   className={`btn btn-sm${view === "html" ? " btn-primary" : ""}`}

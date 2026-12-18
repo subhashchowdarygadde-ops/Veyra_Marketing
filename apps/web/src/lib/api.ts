@@ -682,3 +682,38 @@ export interface TestSendResult {
   mode: SendingStatus["mode"];
   messages: { id: string; to_address: string; status: string }[];
 }
+export interface SendingPolicy {
+  frequency_cap_count: number | null;
+  frequency_cap_days: number;
+  quiet_hours_start: string | null;
+  quiet_hours_end: string | null;
+  paused_at: string | null;
+  pause_reason: string | null;
+  reputation: {
+    window_days: number;
+    accepted: number;
+    delivered: number;
+    bounced_hard: number;
+    complained: number;
+    bounce_rate: number;
+    complaint_rate: number;
+    limits: { bounce_rate: number; complaint_rate: number };
+  };
+}
+export interface MessageSummary {
+  id: string;
+  brand_id: string | null;
+  category: "marketing" | "transactional" | "test";
+  source_type: "test" | "campaign" | "journey";
+  source_id: string | null;
+  to_address: string;
+  subject: string;
+  provider: string | null;
+  status: string;
+  status_reason: string | null;
+  status_at: string;
+  created_at: string;
+}
+export interface MessageDetail extends MessageSummary {
+  events: { type: string; data: Record<string, string>; occurred_at: string }[];
+}

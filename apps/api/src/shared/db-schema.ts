@@ -770,6 +770,7 @@ export interface MessageEventsTable {
   type: MessageStatus | "opened" | "clicked" | "unsubscribed";
   data: Json;
   occurred_at: Generated<Date>;
+  dedupe_key: string | null;
 }
 
 export interface CapturedEmailsTable {
@@ -784,6 +785,39 @@ export interface CapturedEmailsTable {
   text: string;
   headers: Json<Record<string, string>>;
   captured_at: Generated<Date>;
+}
+
+type TimeOfDay = ColumnType<string | null, string | null | undefined, string | null>;
+
+export interface SendingPoliciesTable {
+  organization_id: string;
+  frequency_cap_count: number | null;
+  frequency_cap_days: Generated<number>;
+  quiet_hours_start: TimeOfDay;
+  quiet_hours_end: TimeOfDay;
+  paused_at: NullableTimestamp;
+  pause_reason: string | null;
+  updated_by: string | null;
+  created_at: Generated<Date>;
+  updated_at: Generated<Date>;
+}
+
+export interface SendReputationDailyTable {
+  organization_id: string;
+  day: ColumnType<string, string, string>;
+  accepted: Generated<number>;
+  delivered: Generated<number>;
+  bounced_hard: Generated<number>;
+  complained: Generated<number>;
+}
+
+export interface InboundWebhooksTable {
+  id: string;
+  provider: "ses" | "capture";
+  received_at: Generated<Date>;
+  body: Json;
+  processed_at: NullableTimestamp;
+  result: string | null;
 }
 
 export interface Database {
@@ -843,4 +877,7 @@ export interface Database {
   message_payloads: MessagePayloadsTable;
   message_events: MessageEventsTable;
   captured_emails: CapturedEmailsTable;
+  sending_policies: SendingPoliciesTable;
+  send_reputation_daily: SendReputationDailyTable;
+  inbound_webhooks: InboundWebhooksTable;
 }

@@ -86,3 +86,67 @@ test("sending domain, sender address, test send to the test inbox", async ({ pag
   await page.getByRole("tab", { name: "Plain text" }).click();
   await expect(page.locator(".preview-text")).toContainText("first-flush");
 });
+
+test("simulated bounce suppresses the address; message log and sending policy", async ({ page }) => {
+  await page.setViewportSize({ width: 1400, height: 1000 });
+  const email = await signUpWithOrganization(page, { name: "Leela Iyer", org: "Coorg Coffee" });
+
+  await page.goto("/settings/sending-domains");
+  await page.getByLabel("Domain").fill("coorg-coffee.test");
+  await page.getByRole("button", { name: "Add domain" }).click();
+  await expect(page.getByRole("row", { name: /coorg-coffee\.test/ }).first()).toContainText("Verified");
+  await page.goto("/settings/senders");
+  await page.getByLabel("From name").fill("Coorg Coffee");
+  await page.getByLabel("From address").fill("hello@coorg-coffee.test");
+  await page.getByRole("button", { name: "Add sender address" }).click();
+  await expect(page.getByRole("row", { name: /hello@coorg-coffee\.test/ })).toBeVisible();
+
+  // A template without a logo block and with a real link, so it is ready.
+  await page.goto("/content/templates");
+  await page.getByRole("button", { name: "New template" }).click();
+  await page.getByLabel("Name").fill("Beans");
+  await page.getByRole("button", { name: "Create template" }).click();
+  await page.getByLabel("Subject line").fill("Fresh beans");
+  // No logo in the brand kit: remove the starter's logo block.
+  const logo = page.locator(".canvas-block", { has: page.getByRole("button", { name: /^Logo/ }) });
+  await logo.getByRole("button", { name: /^Logo/ }).click();
+  await logo.getByRole("button", { name: "Delete block" }).click();
+  await page
+    .getByRole("button", { name: "Use a full address starting with https://, or mailto: or tel:" })
+    .click();
+  await page.getByLabel("Link", { exact: true }).fill("https://coorg-coffee.example/beans");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByText("Ready", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Send test" }).click();
+  const panel = page.getByRole("form", { name: "Send a test email" });
+  await panel.getByRole("button", { name: "Send test" }).click();
+  await expect(panel.getByText(`Test sent to ${email}.`)).toBeVisible();
+
+  await page.goto("/content/test-inbox");
+  await expect(async () => {
+    await page.reload();
+    await expect(page.getByRole("button", { name: /\[Test\] Fresh beans/ })).toBeVisible({ timeout: 1000 });
+  }).toPass({ timeout: 20_000 });
+  await page.getByRole("button", { name: /\[Test\] Fresh beans/ }).click();
+  await page.getByRole("button", { name: "Hard bounce" }).click();
+  await expect(page.getByText("Hard bounce recorded. The address is now suppressed.")).toBeVisible();
+
+  await page.goto("/settings/messages");
+  await expect(page.getByRole("row", { name: new RegExp(email.replace(/[.+]/g, "\\$&")) })).toContainText(
+    "Hard bounce",
+  );
+  await page.goto("/audience/suppressions");
+  await expect(page.getByRole("cell", { name: /Hard bounce|hard_bounce/i }).first()).toBeVisible();
+
+  await page.goto("/settings/sending-policy");
+  await expect(page.getByTestId("bounce-rate")).toContainText("1 ·");
+  await page.getByLabel("At most").fill("2");
+  await page.getByText("Hold marketing emails during quiet hours").click();
+  await page.getByLabel("From", { exact: true }).fill("21:00");
+  await page.getByLabel("Until").fill("08:00");
+  await page.getByRole("button", { name: "Save sending policy" }).click();
+  await expect(page.getByText("Sending policy saved.")).toBeVisible();
+  await page.reload();
+  await expect(page.getByLabel("At most")).toHaveValue("2");
+  await expect(page.getByLabel("Until")).toHaveValue("08:00");
+});

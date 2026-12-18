@@ -61,6 +61,11 @@ const EnvSchema = z.object({
   /** Comma-separated addresses or @domains that may receive email in allowlist mode. */
   SENDING_ALLOWLIST: z.string().default(""),
   SES_CONFIGURATION_SET: z.string().optional(),
+  /** SNS topic of the configuration set's event destination; SES webhooks from other topics are refused. */
+  SES_EVENTS_TOPIC_ARN: z
+    .string()
+    .regex(/^arn:aws[a-z-]*:sns:[a-z0-9-]+:\d{12}:[A-Za-z0-9_-]{1,256}$/)
+    .optional(),
   /** Development and tests: domains under .test count as verified without DNS lookups. */
   DNS_TEST_DOMAINS: bool.default(false),
   LOG_LEVEL: z.enum(["fatal", "error", "warn", "info", "debug", "trace", "silent"]).default("info"),

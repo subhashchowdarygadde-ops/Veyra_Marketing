@@ -8,6 +8,7 @@ import { newId } from "../../../shared/ids.js";
 import { enqueueJob } from "../../../shared/jobs.js";
 import { decodeCursor, encodeCursor } from "../../../shared/pagination.js";
 import { isAllowListed, type SendingMode } from "../domain/domains.js";
+import type { PolicyService } from "./policy-service.js";
 import type { EmailProvider } from "./providers.js";
 import type { SenderService } from "./sender-service.js";
 
@@ -65,8 +66,9 @@ function fromHeader(name: string, email: string): string {
  * The messaging pipeline (ADR-0007), first part: messages are created with their rendered content
  * and an idempotency key, and the worker hands them to the provider. Before that, every message is
  * checked against hard suppression and the sending mode: in capture mode emails go to the test
- * inbox, in allowlist mode only listed addresses are sent to. Eligibility for marketing (consent,
- * frequency caps, quiet hours) and delivery events come with campaigns (slice 3b part 2 and 3c).
+ * inbox, in allowlist mode only listed addresses are sent to. Marketing messages also respect the
+ * automatic pause, the frequency cap and quiet hours (PolicyService); consent is checked when
+ * campaigns choose recipients (3c). Delivery events are applied by DeliveryService.
  */
 export class MessagingService {
   constructor(
@@ -76,6 +78,7 @@ export class MessagingService {
     private readonly policy: SendingPolicy,
     private readonly senders: SenderService,
     private readonly ports: MessagingPorts,
+    private readonly policies: PolicyService,
   ) {}
 
   status() {
@@ -187,6 +190,9 @@ export class MessagingService {
         .select([
           "messages.id",
           "messages.status",
+          "messages.category",
+          "messages.contact_id",
+          "messages.created_at",
           "messages.to_address",
           "message_payloads.from_header",
           "message_payloads.reply_to",
@@ -204,6 +210,24 @@ export class MessagingService {
         return this.finish(tx, orgId, m.id, "rejected", "suppressed");
       if (this.policy.mode === "allowlist" && !isAllowListed(m.to_address, this.policy.allowlist))
         return this.finish(tx, orgId, m.id, "rejected", "not_on_allowlist");
+      // Marketing only: the automatic pause, the frequency cap and quiet hours (MSG-05, MSG-06).
+      if (m.category === "marketing") {
+        const e = await this.policies.eligibility(tx, orgId, m);
+        if (!e.ok && "reject" in e) return this.finish(tx, orgId, m.id, "rejected", e.reject);
+        if (!e.ok) {
+          await this.event(tx, orgId, m.id, "deferred", {
+            reason: "quiet_hours",
+            until: e.deferUntil.toISOString(),
+          });
+          await enqueueJob(
+            tx,
+            MESSAGE_SEND_TASK,
+            { organization_id: orgId, message_id: m.id },
+            { jobKey: `message:${m.id}:${e.deferUntil.getTime()}`, runAt: e.deferUntil, maxAttempts: 8 },
+          );
+          return `deferred until ${e.deferUntil.toISOString()} (quiet hours)`;
+        }
+      }
 
       const result = await this.provider.send(tx, {
         organizationId: orgId,
@@ -222,6 +246,7 @@ export class MessagingService {
           .set({ provider: this.provider.name, provider_message_id: result.providerMessageId })
           .where("id", "=", m.id)
           .execute();
+        await this.policies.count(tx, orgId, "accepted");
         return this.finish(tx, orgId, m.id, "accepted", null);
       }
       if (result.status === "rejected") return this.finish(tx, orgId, m.id, "rejected", result.reason);
@@ -357,7 +382,7 @@ export class MessagingService {
     tx: Tx,
     orgId: string,
     messageId: string,
-    type: "queued" | "accepted" | "rejected" | "failed",
+    type: "queued" | "accepted" | "rejected" | "failed" | "deferred",
     data: Record<string, unknown> = {},
   ) {
     await tx

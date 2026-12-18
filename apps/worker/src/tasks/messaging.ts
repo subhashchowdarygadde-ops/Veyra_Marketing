@@ -3,14 +3,15 @@ import {
   MESSAGE_SEND_TASK,
   MESSAGING_MAINTENANCE_TASK,
   SENDING_DOMAINS_CHECK_TASK,
+  WEBHOOK_PROCESS_TASK,
   type JobHandlers,
 } from "@veyra-marketing/api/jobs";
 
-export { MESSAGE_SEND_TASK, MESSAGING_MAINTENANCE_TASK, SENDING_DOMAINS_CHECK_TASK };
+export { MESSAGE_SEND_TASK, MESSAGING_MAINTENANCE_TASK, SENDING_DOMAINS_CHECK_TASK, WEBHOOK_PROCESS_TASK };
 
 /**
  * Messaging jobs: sending one queued message through the configured provider (capture or SES, with
- * the sending mode's limits), the hourly DNS re-check of sending domains, and the hourly clean-up of
+ * the sending mode's limits), applying stored provider webhooks (delivery events), the hourly DNS re-check of sending domains, and the hourly clean-up of
  * the test inbox. The work is done by the API's messaging module (createJobHandlers).
  */
 export function messagingTasks(handlers: JobHandlers): TaskList {
@@ -20,6 +21,12 @@ export function messagingTasks(handlers: JobHandlers): TaskList {
       const result = await handlers[MESSAGE_SEND_TASK](payload, { lastAttempt });
       if (result === false) helpers.logger.error(`Dropped ${MESSAGE_SEND_TASK} job with a malformed payload`);
       else helpers.logger.debug(`Message ${(payload as { message_id: string }).message_id}: ${result}`);
+    },
+    [WEBHOOK_PROCESS_TASK]: async (payload, helpers) => {
+      const result = await handlers[WEBHOOK_PROCESS_TASK](payload);
+      if (result === false)
+        helpers.logger.error(`Dropped ${WEBHOOK_PROCESS_TASK} job with a malformed payload`);
+      else helpers.logger.debug(`Webhook ${(payload as { webhook_id: string }).webhook_id}: ${result}`);
     },
     [SENDING_DOMAINS_CHECK_TASK]: async (_payload, helpers) => {
       const n = await handlers[SENDING_DOMAINS_CHECK_TASK]();

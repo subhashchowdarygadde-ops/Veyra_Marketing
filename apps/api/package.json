@@ -16,7 +16,8 @@
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run",
-    "load-test": "tsx load/load-test.ts"
+    "load-test": "tsx load/load-test.ts",
+    "ops:resume-sending": "tsx ops/resume-sending.ts"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1192.0",

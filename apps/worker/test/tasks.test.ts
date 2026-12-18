@@ -11,7 +11,12 @@ import { AUDIENCE_CLEANUP_TASK, IMPORT_TASK, audienceTasks } from "../src/tasks/
 import { MAINTENANCE_TASK, maintenanceTask } from "../src/tasks/maintenance.js";
 import { SEGMENT_REFRESH_TASK, SEGMENTS_SCHEDULE_TASK, segmentTasks } from "../src/tasks/segments.js";
 import { TIMELINE_PROJECT_TASK, TRACKING_MAINTENANCE_TASK, trackingTasks } from "../src/tasks/tracking.js";
-import { MESSAGE_SEND_TASK, MESSAGING_MAINTENANCE_TASK, messagingTasks } from "../src/tasks/messaging.js";
+import {
+  MESSAGE_SEND_TASK,
+  MESSAGING_MAINTENANCE_TASK,
+  WEBHOOK_PROCESS_TASK,
+  messagingTasks,
+} from "../src/tasks/messaging.js";
 import { SYSTEM_EMAIL_TASK, systemEmailTask, type SystemEmail } from "../src/tasks/system-email.js";
 import { OWNER_URL, appUrl } from "./env.js";
 
@@ -350,6 +355,23 @@ describe("messaging tasks", () => {
       await runOnce({ connectionString: appUrl(), taskList: tasks });
       const f = await owner.query("SELECT status, status_reason FROM messages WHERE id = $1", [failing]);
       expect(f.rows[0]).toEqual({ status: "failed", status_reason: "throttled" });
+
+      // A stored provider webhook (a hard bounce) is applied: status and suppression.
+      const webhook = randomUUID();
+      await owner.query("INSERT INTO inbound_webhooks (id, provider, body) VALUES ($1, 'capture', $2)", [
+        webhook,
+        JSON.stringify({ provider_message_id: `p-${ok}`, type: "bounced_hard" }),
+      ]);
+      await owner.query("UPDATE messages SET provider = 'capture' WHERE id = $1", [ok]);
+      await quickAddJob({ connectionString: appUrl() }, WEBHOOK_PROCESS_TASK, { webhook_id: webhook });
+      await runOnce({ connectionString: appUrl(), taskList: tasks });
+      const bounced = await owner.query("SELECT status FROM messages WHERE id = $1", [ok]);
+      expect(bounced.rows[0].status).toBe("bounced_hard");
+      const sup = await owner.query(
+        "SELECT reason FROM suppressions WHERE organization_id = $1 AND source_ref = $2",
+        [org, `message:${ok}`],
+      );
+      expect(sup.rows).toEqual([{ reason: "hard_bounce" }]);
 
       await quickAddJob({ connectionString: appUrl() }, MESSAGING_MAINTENANCE_TASK, {});
       await runOnce({ connectionString: appUrl(), taskList: tasks });

@@ -14,6 +14,15 @@ export {
   type TestContent,
 } from "./application/messaging-service.js";
 export type { EmailProvider, OutgoingEmail, SendResult } from "./application/providers.js";
+export { PolicyService, type PolicyInput } from "./application/policy-service.js";
+export {
+  DeliveryService,
+  WEBHOOK_PROCESS_TASK,
+  type DeliverySettings,
+  type SuppressPort,
+} from "./application/delivery-service.js";
+export { SnsVerifier, fetchCert, type CertFetcher, type SnsMessage } from "./infrastructure/sns.js";
+export { parseSesEvent, pauseReason, quietUntil, nextStatus } from "./domain/delivery.js";
 export { CaptureProvider } from "./infrastructure/capture.js";
 export { SesProvider, type SesClientLike, type SesSettings } from "./infrastructure/ses.js";
 export { nodeDns } from "./infrastructure/node-dns.js";
@@ -40,6 +49,7 @@ export function sendingSettingsFrom(env: {
   SENDING_MODE: SendingMode;
   SENDING_ALLOWLIST: string;
   SES_CONFIGURATION_SET?: string;
+  SES_EVENTS_TOPIC_ARN?: string;
   AWS_REGION?: string;
 }): SendingSettings & { allowlist: string[] } {
   if (env.SENDING_MODE === "live")
@@ -58,6 +68,7 @@ export function sendingSettingsFrom(env: {
     mode: env.SENDING_MODE,
     region: env.AWS_REGION ?? "",
     sesConfigurationSet: env.SES_CONFIGURATION_SET || undefined,
+    sesEventsTopicArn: env.SES_EVENTS_TOPIC_ARN || undefined,
     allowlist,
   };
 }
@@ -66,6 +77,7 @@ export interface SendingSettings {
   mode: SendingMode;
   region: string;
   sesConfigurationSet?: string;
+  sesEventsTopicArn?: string;
 }
 
 /** Capture mode stores emails in the test inbox; the other modes send through Amazon SES. */

@@ -58,6 +58,8 @@ export const SETTINGS = [
   { slug: "subscription-topics", label: "Subscription topics" },
   { slug: "sending-domains", label: "Sending domains" },
   { slug: "senders", label: "Sender addresses" },
+  { slug: "sending-policy", label: "Sending policy" },
+  { slug: "messages", label: "Message log" },
   { slug: "usage", label: "Plan & usage" },
   { slug: "audit-log", label: "Audit log" },
   { slug: "security", label: "Your account" },

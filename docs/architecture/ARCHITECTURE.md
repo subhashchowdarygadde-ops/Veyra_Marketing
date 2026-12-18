@@ -292,3 +292,12 @@ What the platform foundation actually does, where it refines the design above:
 - **Credentials.** SES is reached with the runtime's IAM role through the AWS SDK's default chain. No provider credentials are configured or stored.
 - **Test sends** go only to members of the organization, so the feature cannot be used to send to arbitrary addresses.
 - **Local development.** `DNS_TEST_DOMAINS=true` lets domains under the reserved `.test` TLD verify without DNS; refused in production.
+
+## 24. Phase 3 implementation notes (slice 3b part 2: delivery events and the sending policy)
+
+- **Store, then process.** SES reports through an SNS topic. The public webhook checks the SNS signature (certificate only from an `sns.*.amazonaws.com` address, cached), the configured topic and the message age, stores the event as received in `inbound_webhooks`, and queues `messaging:process_webhook`. The worker finds the message by the provider's id and applies the event in the organization's transaction, so a slow database never makes SNS give up, and a failed processing is retried.
+- **One path for real and simulated events.** In capture mode, members simulate what a provider reports on emails in the test inbox; the simulation is stored and processed exactly like an SES event, so bounces, complaints, suppression and the pause can be tried end to end without sending mail.
+- **Status rules.** Only a delivery event makes a message "delivered" (MSG-03). Outcomes are ranked, so a late "delivered" never hides a bounce or complaint.
+- **Suppression within a minute (MSG-04).** Hard bounces and complaints suppress the address through `SuppressionService.suppressInTx`, in the same transaction as the event.
+- **Policy (MSG-05, MSG-06).** Marketing messages are checked in the worker just before sending: the automatic pause, the frequency cap (messages to the same contact in the period), and quiet hours in the contact's time zone, else the organization's; a message inside quiet hours is re-queued for the end of the window. Test and transactional messages skip these checks; hard suppression applies to all. The pause is evaluated after each hard bounce or complaint from daily counts; only operators resume (`pnpm --filter @veyra-marketing/api run ops:resume-sending`), with a note that is audited.
+
