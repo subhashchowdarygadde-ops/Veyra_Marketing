@@ -20,6 +20,7 @@
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1192.0",
+    "@aws-sdk/client-sesv2": "^3.1193.0",
     "@aws-sdk/lib-storage": "^3.1192.0",
     "@aws-sdk/s3-request-presigner": "^3.1192.0",
     "@fastify/cookie": "^11.1.6",
@@ -33,11 +34,13 @@
     "fastify": "^5.12.10",
     "fastify-type-provider-zod": "^7.0.0",
     "kysely": "^0.29.10",
+    "nodemailer": "^10.6.7",
     "pg": "^8.23.1",
     "uuid": "^14.0.3",
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@types/nodemailer": "^8.0.2",
     "@types/pg": "^8.23.1",
     "@veyra-marketing/database": "workspace:*"
   }

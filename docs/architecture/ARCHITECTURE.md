@@ -284,3 +284,11 @@ What the platform foundation actually does, where it refines the design above:
 - **Images in emails** need addresses that work without a session, so image assets are served at a signed public address (HMAC of the file id with a key derived for this purpose only). Only uploaded image assets are served there.
 - **Module boundaries.** `content` owns templates and saved sections and reads brands, organizations, files and custom field definitions. The brand kit stays in `organization`, which reads `files` to check the logo. Preview as a contact goes through a narrow port onto `ContactService`.
 
+## 23. Phase 3 implementation notes (slice 3b part 1: sending setup and the pipeline)
+
+- **Sending modes (ADR-0010).** `SENDING_MODE` is `capture` by default: the capture provider stores each email in the organization's test inbox and nothing leaves the system. `allowlist` sends through Amazon SES, only to `SENDING_ALLOWLIST`. `live` is refused at start-up until the product owner approves it. The mode is checked in the worker for every message, after suppression.
+- **DKIM keys are ours.** Each sending domain gets its own 2048-bit key pair; the private key is sealed with a key derived for this purpose only and handed to SES as "bring your own DKIM". DNS records therefore do not change with the provider, and the check is a plain DNS lookup. The return path is a custom MAIL FROM subdomain (`bounce.{domain}`) pointing at SES in the hosting region from configuration, so SPF aligns.
+- **Pipeline.** A send creates the message (with an idempotency key), its rendered payload and a `queued` event in one transaction, and queues `messaging:send`. The worker locks the message, checks suppression and the sending mode, hands it to the provider, and records accepted, rejected (with the reason) or, after the last retry, failed. The payload is deleted once the message has left. Provider SDK types stay inside the adapters.
+- **Credentials.** SES is reached with the runtime's IAM role through the AWS SDK's default chain. No provider credentials are configured or stored.
+- **Test sends** go only to members of the organization, so the feature cannot be used to send to arbitrary addresses.
+- **Local development.** `DNS_TEST_DOMAINS=true` lets domains under the reserved `.test` TLD verify without DNS; refused in production.

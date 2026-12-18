@@ -49,10 +49,14 @@ export default defineConfig({
         // Every browser in the suite shares one address; the per-address limit is meant for real
         // clients (rate limiting itself is covered by the API tests).
         RATE_LIMIT_PER_MINUTE: "3000",
+        AUTH_RATE_LIMIT_PER_MINUTE: "100",
         PUBLIC_RATE_LIMIT_PER_MINUTE: "3000",
+        // Emails go to the test inbox; .test sending domains verify without DNS.
+        SENDING_MODE: "capture",
+        DNS_TEST_DOMAINS: "true",
       },
     },
-    // The worker runs imports and exports. System emails are left queued (no mail server), so the
+    // The worker runs imports, exports and sends (to the test inbox). System emails are left queued (no mail server), so the
     // tests read them from the queue.
     {
       command: "pnpm --filter @veyra-marketing/worker exec tsx src/main.ts",
@@ -68,6 +72,8 @@ export default defineConfig({
         SMTP_URL: "smtp://127.0.0.1:9",
         STORAGE_LOCAL_DIR: "/tmp/veyra-marketing-e2e-files",
         LOG_LEVEL: "warn",
+        SENDING_MODE: "capture",
+        DNS_TEST_DOMAINS: "true",
       },
     },
     {

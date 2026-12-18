@@ -620,3 +620,65 @@ export interface SavedSection {
   name: string;
   section: Section;
 }
+
+// ----- Sending (messaging module, Phase 3 slice 3b) -----
+export type DnsStatus = "pending" | "verified" | "failed";
+export interface DnsRecord {
+  purpose: "dkim" | "mail_from_mx" | "mail_from_spf" | "dmarc";
+  type: "TXT" | "MX";
+  name: string;
+  value: string;
+  priority?: number;
+  required: boolean;
+}
+export interface SendingDomain {
+  id: string;
+  domain: string;
+  status: DnsStatus;
+  dkim_selector: string;
+  mail_from_domain: string;
+  dkim_status: DnsStatus;
+  mail_from_status: DnsStatus;
+  dmarc_status: DnsStatus;
+  check_details: { found?: Record<string, string[]>; provider_error?: string | null };
+  provider_status: string | null;
+  last_checked_at: string | null;
+  verified_at: string | null;
+  created_at: string;
+  records: DnsRecord[];
+  test_domain: boolean;
+}
+export interface SenderIdentity {
+  id: string;
+  brand_id: string | null;
+  sending_domain_id: string;
+  from_name: string;
+  from_email: string;
+  reply_to: string | null;
+  archived_at: string | null;
+  domain: string;
+  domain_status: DnsStatus;
+}
+export interface SendingStatus {
+  mode: "capture" | "allowlist" | "live";
+  provider: "capture" | "ses";
+  allowlist_size: number;
+}
+export interface CapturedEmailSummary {
+  id: string;
+  message_id: string | null;
+  from_header: string;
+  to_address: string;
+  subject: string;
+  captured_at: string;
+}
+export interface CapturedEmail extends CapturedEmailSummary {
+  reply_to: string | null;
+  html: string;
+  text: string;
+  headers: Record<string, string>;
+}
+export interface TestSendResult {
+  mode: SendingStatus["mode"];
+  messages: { id: string; to_address: string; status: string }[];
+}

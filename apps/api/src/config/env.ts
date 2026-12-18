@@ -53,6 +53,16 @@ const EnvSchema = z.object({
   TRUST_PROXY: bool.default(false),
   /** Plan for new organizations (trial = Pro limits until billing exists, D-09). */
   DEFAULT_PLAN: z.enum(["free", "growth", "pro", "business", "trial"]).default("trial"),
+  /**
+   * Email sending (ADR-0010): capture (default; emails go to each organization's test inbox),
+   * allowlist (Amazon SES, only to SENDING_ALLOWLIST) or live (refused until approved).
+   */
+  SENDING_MODE: z.enum(["capture", "allowlist", "live"]).default("capture"),
+  /** Comma-separated addresses or @domains that may receive email in allowlist mode. */
+  SENDING_ALLOWLIST: z.string().default(""),
+  SES_CONFIGURATION_SET: z.string().optional(),
+  /** Development and tests: domains under .test count as verified without DNS lookups. */
+  DNS_TEST_DOMAINS: bool.default(false),
   LOG_LEVEL: z.enum(["fatal", "error", "warn", "info", "debug", "trace", "silent"]).default("info"),
 });
 
@@ -75,6 +85,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     if (c.SESSION_SECRET.length < 48 || c.SESSION_SECRET.startsWith("replace-"))
       throw new Error("SESSION_SECRET must be a long random value in production (48+ characters)");
     if (c.STORAGE_DRIVER !== "s3") throw new Error("STORAGE_DRIVER must be s3 in production");
+    if (c.DNS_TEST_DOMAINS) throw new Error("DNS_TEST_DOMAINS is not allowed in production");
     if (Buffer.from(c.MFA_ENCRYPTION_KEY, "base64").every((b) => b === 0))
       throw new Error("MFA_ENCRYPTION_KEY must be a random value in production (openssl rand -base64 32)");
   }

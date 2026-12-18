@@ -1,4 +1,5 @@
 import pg from "pg";
+import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   Client,
@@ -22,7 +23,7 @@ let b: Awaited<ReturnType<typeof ownerWithOrg>>;
 const ids: Record<string, string> = {};
 
 beforeAll(async () => {
-  env = await createTestEnv();
+  env = await createTestEnv({ DNS_TEST_DOMAINS: "true" });
   a = await ownerWithOrg(env, "Tenant A");
   b = await ownerWithOrg(env, "Tenant B");
   // Give B one object of every kind.
@@ -93,6 +94,26 @@ beforeAll(async () => {
       section: template.document.sections[0],
     }),
   ).id;
+  ids.sendingDomain = data(await b.client.post("/sending-domains", { domain: "tenant-b.test" })).id;
+  ids.sender = data(
+    await b.client.post("/sender-identities", {
+      from_name: "B",
+      from_email: "b@tenant-b.test",
+      brand_id: null,
+    }),
+  ).id;
+  ids.message = randomUUID();
+  ids.captured = randomUUID();
+  await env.owner.query(
+    `INSERT INTO messages (id, organization_id, category, source_type, to_address, idempotency_key)
+     VALUES ($1, $2, 'test', 'test', 'x.b@example.test', $3)`,
+    [ids.message, b.orgId, `key-${ids.message}`],
+  );
+  await env.owner.query(
+    `INSERT INTO captured_emails (id, organization_id, message_id, from_header, to_address, subject, html, text)
+     VALUES ($1, $2, $3, 'b@tenant-b.test', 'x.b@example.test', 'S', '<p>x</p>', 'x')`,
+    [ids.captured, b.orgId, ids.message],
+  );
 });
 afterAll(() => env.close());
 
@@ -155,6 +176,10 @@ describe("every route", () => {
       "/api/v1/forms/": ids.form!,
       "/api/v1/email-templates/": ids.template!,
       "/api/v1/saved-sections/": ids.savedSection!,
+      "/api/v1/sending-domains/": ids.sendingDomain!,
+      "/api/v1/sender-identities/": ids.sender!,
+      "/api/v1/messages/": ids.message!,
+      "/api/v1/captured-emails/": ids.captured!,
     };
     // Bodies that pass validation, so the answer shows what the route does with a foreign id.
     const bodies: Record<string, unknown> = {
@@ -163,6 +188,11 @@ describe("every route", () => {
       "PATCH /api/v1/segments/:id": { name: "x" },
       "PATCH /api/v1/forms/:id": { name: "x" },
       "PATCH /api/v1/email-templates/:id": { name: "x" },
+      "PATCH /api/v1/sender-identities/:id": { from_name: "x" },
+      "POST /api/v1/email-templates/:id/test-send": {
+        sender_identity_id: "00000000-0000-7000-8000-000000000000",
+        to: ["x@example.test"],
+      },
       "POST /api/v1/contacts/:id/preference-link": { brand_id: null },
     };
     const idRoutes = env.routes.filter((r) => r.url.includes(":id"));
@@ -212,6 +242,10 @@ describe("every route", () => {
       "/event-definitions",
       "/email-templates",
       "/saved-sections",
+      "/sending-domains",
+      "/sender-identities",
+      "/messages",
+      "/captured-emails",
     ]) {
       const body = JSON.stringify(data(await a.client.get(path)));
       for (const id of Object.values(ids)) expect.soft(body.includes(id), `${path} leaks ${id}`).toBe(false);

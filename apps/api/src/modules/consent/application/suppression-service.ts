@@ -193,6 +193,12 @@ export class SuppressionService {
     });
   }
 
+  /** Whether an address is suppressed, in the caller's transaction (the messaging pipeline). */
+  async isSuppressedInTx(tx: Tx, orgId: string, channel: Channel, identifier: string): Promise<boolean> {
+    const normalised = requireIdentifier(channelIdentifier(channel), identifier, "identifier");
+    return Boolean(await this.active(tx, orgId, channel, normalised));
+  }
+
   private active(tx: Tx, orgId: string, channel: Channel, normalised: string) {
     return tx
       .selectFrom("suppressions")

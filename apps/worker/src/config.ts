@@ -16,6 +16,14 @@ const EnvSchema = z.object({
   EMAIL_TRANSPORT: z.enum(["smtp", "log"]).default("smtp"),
   SMTP_URL: z.string().default("smtp://localhost:1025"),
   EMAIL_FROM: z.string().default("VEYRA Marketing <no-reply@marketing.veyra.local>"),
+  /** Marketing email sending, as for the API (ADR-0010): capture, allowlist, or live (refused). */
+  SENDING_MODE: z.enum(["capture", "allowlist", "live"]).default("capture"),
+  SENDING_ALLOWLIST: z.string().default(""),
+  SES_CONFIGURATION_SET: z.string().optional(),
+  DNS_TEST_DOMAINS: z
+    .enum(["true", "false"])
+    .default("false")
+    .transform((v) => v === "true"),
   LOG_LEVEL: z.enum(["error", "warn", "info", "debug"]).default("info"),
   /** Object storage, as for the API (imports read uploaded files; exports write files). */
   STORAGE_DRIVER: z.enum(["local", "s3"]).default("local"),
@@ -41,6 +49,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): WorkerConfig {
     throw new Error("EMAIL_TRANSPORT=log is not allowed in production");
   if (c.STORAGE_DRIVER === "s3" && (!c.S3_BUCKET || !c.AWS_REGION))
     throw new Error("S3_BUCKET and AWS_REGION are required when STORAGE_DRIVER=s3");
+  if (c.NODE_ENV === "production" && c.DNS_TEST_DOMAINS)
+    throw new Error("DNS_TEST_DOMAINS is not allowed in production");
   if (c.NODE_ENV === "production" && c.STORAGE_DRIVER !== "s3")
     throw new Error("STORAGE_DRIVER must be s3 in production");
   return c;

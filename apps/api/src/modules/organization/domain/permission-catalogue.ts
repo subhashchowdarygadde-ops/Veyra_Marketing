@@ -55,7 +55,7 @@ export const PERMISSIONS: readonly PermissionDef[] = [
   p("journeys.read", "Journeys", "View journeys"),
   p("journeys.write", "Journeys", "Create and edit journeys"),
   p("journeys.publish", "Journeys", "Publish journeys"),
-  p("channels.manage", "Channels", "Manage sending domains and channels"),
+  p("channels.manage", "Channels", "Manage sending domains, sender addresses and the message log", true),
   p("analytics.read", "Analytics", "View reports"),
   p("analytics.export", "Analytics", "Export reports"),
   // Later phases

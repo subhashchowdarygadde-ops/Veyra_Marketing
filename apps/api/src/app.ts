@@ -65,6 +65,17 @@ import { SegmentService, segmentationRoutes } from "./modules/segmentation/index
 import { TrackingService, trackingRoutes } from "./modules/tracking/index.js";
 import { FormService, PublicFormService, formsRoutes } from "./modules/forms/index.js";
 import { EmailRendering, TemplateService, contentRoutes } from "./modules/content/index.js";
+import {
+  DomainService,
+  MessagingService,
+  SenderService,
+  createEmailProvider,
+  messagingRoutes,
+  nodeDns,
+  sendingSettingsFrom,
+  type DnsLookup,
+  type EmailProvider,
+} from "./modules/messaging/index.js";
 
 export interface AppDeps {
   config: AppConfig;
@@ -72,6 +83,9 @@ export interface AppDeps {
   clock: Clock;
   breachCheck?: BreachedPasswordCheck;
   storage?: ObjectStorage;
+  /** Tests replace DNS lookups and the email provider. */
+  dns?: DnsLookup;
+  emailProvider?: EmailProvider;
 }
 
 declare module "fastify" {
@@ -93,7 +107,15 @@ const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
  * (ports such as PlanLimits are satisfied by another module's service), so no module imports another
  * module's internals and each can later be extracted without rewiring the others.
  */
-export async function buildApp({ config, db, clock, breachCheck = noBreachCheck, storage }: AppDeps) {
+export async function buildApp({
+  config,
+  db,
+  clock,
+  breachCheck = noBreachCheck,
+  storage,
+  dns,
+  emailProvider,
+}: AppDeps) {
   const app = Fastify({
     logger:
       config.LOG_LEVEL === "silent"
@@ -181,6 +203,28 @@ export async function buildApp({ config, db, clock, breachCheck = noBreachCheck,
   const templates = new TemplateService(db, new EmailRendering((id) => files.publicImageUrl(id)), (ctx, id) =>
     contacts.get(ctx, id),
   );
+
+  const sending = sendingSettingsFrom(config);
+  const provider = emailProvider ?? createEmailProvider(sending);
+  const domains = new DomainService(
+    db,
+    clock,
+    new SecretBox(deriveKey(config.MFA_ENCRYPTION_KEY, "dkim-keys")),
+    dns ?? nodeDns(),
+    provider,
+    { region: config.AWS_REGION, testDomains: config.DNS_TEST_DOMAINS },
+  );
+  const senders = new SenderService(db);
+  const messaging = new MessagingService(db, clock, provider, sending, senders, {
+    renderTest: async (ctx, templateId) => {
+      const t = await templates.get(ctx, templateId);
+      const p = await templates.preview(ctx, { template_id: templateId });
+      return { brand_id: t.brand_id, name: t.name, ...p };
+    },
+    memberEmails: async (ctx) =>
+      (await members.list(ctx)).filter((m) => m.status === "active").map((m) => m.email),
+    isSuppressed: (tx, orgId, address) => suppressions.isSuppressedInTx(tx, orgId, "email", address),
+  });
 
   // ----- HTTP plumbing -----
   await app.register(helmet, {
@@ -329,6 +373,7 @@ export async function buildApp({ config, db, clock, breachCheck = noBreachCheck,
         publicRateLimit: config.PUBLIC_RATE_LIMIT_PER_MINUTE,
       });
       contentRoutes(v1, { templates });
+      messagingRoutes(v1, { domains, senders, messaging });
     },
     { prefix: "/api/v1" },
   );
@@ -365,6 +410,9 @@ export async function buildApp({ config, db, clock, breachCheck = noBreachCheck,
       merges,
       exports: exportsService,
       templates,
+      domains,
+      senders,
+      messaging,
     },
   };
 }

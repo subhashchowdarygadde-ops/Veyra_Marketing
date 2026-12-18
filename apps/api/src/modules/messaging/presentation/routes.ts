@@ -1,0 +1,162 @@
+import type { FastifyInstance } from "fastify";
+import type { ZodTypeProvider } from "fastify-type-provider-zod";
+import { z } from "zod";
+import { ok } from "../../../shared/http.js";
+import type { DomainService } from "../application/domain-service.js";
+import type { MessagingService } from "../application/messaging-service.js";
+import type { SenderService } from "../application/sender-service.js";
+
+export interface MessagingServices {
+  domains: DomainService;
+  senders: SenderService;
+  messaging: MessagingService;
+}
+
+const IdParam = z.object({ id: z.uuid() });
+const Email = z.string().trim().max(254);
+const Page = {
+  cursor: z.string().max(200).optional(),
+  limit: z.coerce.number().int().min(1).max(100).default(25),
+};
+
+export function messagingRoutes(app: FastifyInstance, s: MessagingServices) {
+  const r = app.withTypeProvider<ZodTypeProvider>();
+
+  // Any member: the app shows the sending mode (capture, allow-list) wherever emails can be sent.
+  r.get("/sending/status", async (req) => {
+    await req.tenant();
+    return ok(req, s.messaging.status());
+  });
+
+  r.get("/sending-domains", async (req) => ok(req, await s.domains.list(await req.tenant())));
+  r.post(
+    "/sending-domains",
+    { schema: { body: z.object({ domain: z.string().trim().min(1).max(253) }).strict() } },
+    async (req, reply) => {
+      const d = await s.domains.create(await req.tenant(), req.body);
+      reply.code(201);
+      return ok(req, d);
+    },
+  );
+  r.get("/sending-domains/:id", { schema: { params: IdParam } }, async (req) =>
+    ok(req, await s.domains.get(await req.tenant(), req.params.id)),
+  );
+  r.post("/sending-domains/:id/check", { schema: { params: IdParam } }, async (req) =>
+    ok(req, await s.domains.check(await req.tenant(), req.params.id)),
+  );
+  r.delete("/sending-domains/:id", { schema: { params: IdParam } }, async (req, reply) => {
+    await s.domains.remove(await req.tenant(), req.params.id);
+    reply.code(204);
+  });
+
+  r.get(
+    "/sender-identities",
+    {
+      schema: {
+        querystring: z.object({
+          brand_id: z.uuid().optional(),
+          include_archived: z.enum(["true", "false"]).optional(),
+        }),
+      },
+    },
+    async (req) =>
+      ok(
+        req,
+        await s.senders.list(await req.tenant(), {
+          brand_id: req.query.brand_id,
+          include_archived: req.query.include_archived === "true",
+        }),
+      ),
+  );
+  r.post(
+    "/sender-identities",
+    {
+      schema: {
+        body: z
+          .object({
+            from_name: z.string().max(100),
+            from_email: Email,
+            reply_to: Email.nullable().optional(),
+            brand_id: z.uuid().nullable(),
+          })
+          .strict(),
+      },
+    },
+    async (req, reply) => {
+      const sender = await s.senders.create(await req.tenant(), req.body);
+      reply.code(201);
+      return ok(req, sender);
+    },
+  );
+  r.get("/sender-identities/:id", { schema: { params: IdParam } }, async (req) =>
+    ok(req, await s.senders.get(await req.tenant(), req.params.id)),
+  );
+  r.patch(
+    "/sender-identities/:id",
+    {
+      schema: {
+        params: IdParam,
+        body: z
+          .object({
+            from_name: z.string().max(100).optional(),
+            from_email: Email.optional(),
+            reply_to: Email.nullable().optional(),
+          })
+          .strict(),
+      },
+    },
+    async (req) => ok(req, await s.senders.update(await req.tenant(), req.params.id, req.body)),
+  );
+  r.post("/sender-identities/:id/archive", { schema: { params: IdParam } }, async (req) =>
+    ok(req, await s.senders.archive(await req.tenant(), req.params.id, true)),
+  );
+  r.post("/sender-identities/:id/restore", { schema: { params: IdParam } }, async (req) =>
+    ok(req, await s.senders.archive(await req.tenant(), req.params.id, false)),
+  );
+
+  r.post(
+    "/email-templates/:id/test-send",
+    {
+      schema: {
+        params: IdParam,
+        body: z.object({ sender_identity_id: z.uuid(), to: z.array(Email).min(1).max(5) }).strict(),
+      },
+    },
+    async (req, reply) => {
+      const result = await s.messaging.sendTest(await req.tenant(), {
+        template_id: req.params.id,
+        ...req.body,
+      });
+      reply.code(202);
+      return ok(req, result);
+    },
+  );
+
+  r.get(
+    "/messages",
+    {
+      schema: {
+        querystring: z.object({
+          source_type: z.enum(["test", "campaign", "journey"]).optional(),
+          source_id: z.uuid().optional(),
+          ...Page,
+        }),
+      },
+    },
+    async (req) => {
+      const page = await s.messaging.listMessages(await req.tenant(), req.query);
+      return ok(req, page.data, { next_cursor: page.next_cursor });
+    },
+  );
+  r.get("/messages/:id", { schema: { params: IdParam } }, async (req) =>
+    ok(req, await s.messaging.getMessage(await req.tenant(), req.params.id)),
+  );
+
+  r.get("/captured-emails", { schema: { querystring: z.object(Page) } }, async (req) => {
+    const page = await s.messaging.listCaptured(await req.tenant(), req.query);
+    return ok(req, page.data, { next_cursor: page.next_cursor });
+  });
+  r.get("/captured-emails/:id", { schema: { params: IdParam } }, async (req) =>
+    ok(req, await s.messaging.getCaptured(await req.tenant(), req.params.id)),
+  );
+}

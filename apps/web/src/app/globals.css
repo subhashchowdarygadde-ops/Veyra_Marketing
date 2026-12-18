@@ -789,3 +789,58 @@ textarea.mono {
     max-height: none;
   }
 }
+
+/* Sending (Phase 3 slice 3b) */
+.dns-records code {
+  font-size: 12px;
+  word-break: break-all;
+}
+.dns-value {
+  display: inline-block;
+  max-width: 520px;
+}
+.inbox-grid {
+  display: grid;
+  grid-template-columns: minmax(260px, 1fr) 2fr;
+  gap: 16px;
+  align-items: start;
+}
+.inbox-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.inbox-item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+  text-align: left;
+  padding: 10px 12px;
+  border: 0;
+  border-bottom: 1px solid var(--border, #e5e7eb);
+  background: none;
+  cursor: pointer;
+  font: inherit;
+}
+.inbox-item.active,
+.inbox-item:hover {
+  background: var(--surface-muted, #f3f4f6);
+}
+.email-headers {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 4px 12px;
+  margin: 0 0 12px;
+}
+.email-headers dt {
+  font-weight: 600;
+}
+.email-headers dd {
+  margin: 0;
+}
+@media (max-width: 900px) {
+  .inbox-grid {
+    grid-template-columns: 1fr;
+  }
+}
