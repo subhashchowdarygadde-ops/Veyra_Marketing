@@ -1,9 +1,16 @@
 import { run } from "graphile-worker";
-import { createDb, createJobHandlers, createStorage, systemClock } from "@veyra-marketing/api/jobs";
+import {
+  createDb,
+  createJobHandlers,
+  createStorage,
+  sendingSettingsFrom,
+  systemClock,
+} from "@veyra-marketing/api/jobs";
 import { loadConfig } from "./config.js";
 import { logMailer, smtpMailer } from "./mailer.js";
 import { AUDIENCE_CLEANUP_TASK, audienceTasks } from "./tasks/audience.js";
 import { MAINTENANCE_TASK, maintenanceTask } from "./tasks/maintenance.js";
+import { MESSAGING_MAINTENANCE_TASK, SENDING_DOMAINS_CHECK_TASK, messagingTasks } from "./tasks/messaging.js";
 import { SEGMENTS_SCHEDULE_TASK, segmentTasks } from "./tasks/segments.js";
 import { TIMELINE_PROJECT_TASK, TRACKING_MAINTENANCE_TASK, trackingTasks } from "./tasks/tracking.js";
 import { SYSTEM_EMAIL_TASK, systemEmailTask } from "./tasks/system-email.js";
@@ -26,6 +33,8 @@ const handlers = createJobHandlers({
     region: config.AWS_REGION,
     endpoint: config.S3_ENDPOINT,
   }),
+  sending: sendingSettingsFrom(config),
+  dnsTestDomains: config.DNS_TEST_DOMAINS,
 });
 
 const options = {
@@ -38,6 +47,7 @@ const options = {
     ...audienceTasks(handlers),
     ...segmentTasks(handlers),
     ...trackingTasks(handlers),
+    ...messagingTasks(handlers),
   },
   crontab: [
     `17 * * * * ${MAINTENANCE_TASK}`,
@@ -45,6 +55,8 @@ const options = {
     `7 * * * * ${SEGMENTS_SCHEDULE_TASK}`,
     `* * * * * ${TIMELINE_PROJECT_TASK}`,
     `41 * * * * ${TRACKING_MAINTENANCE_TASK}`,
+    `29 * * * * ${SENDING_DOMAINS_CHECK_TASK}`,
+    `53 * * * * ${MESSAGING_MAINTENANCE_TASK}`,
   ].join("\n"),
 };
 

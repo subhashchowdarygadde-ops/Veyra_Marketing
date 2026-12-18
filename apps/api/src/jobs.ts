@@ -27,7 +27,22 @@ import {
   TrackingService,
 } from "./modules/tracking/index.js";
 
+import {
+  DomainService,
+  MESSAGE_SEND_TASK,
+  MESSAGING_MAINTENANCE_TASK,
+  MessagingService,
+  SenderService,
+  createEmailProvider,
+  nodeDns,
+  type DnsLookup,
+  type EmailProvider,
+  type SendingSettings,
+} from "./modules/messaging/index.js";
+import { SuppressionService } from "./modules/consent/index.js";
+
 export { createDb } from "./shared/db.js";
+export { sendingSettingsFrom } from "./modules/messaging/index.js";
 export { systemClock } from "./shared/clock.js";
 export {
   IMPORT_TASK,
@@ -36,7 +51,12 @@ export {
   SEGMENTS_SCHEDULE_TASK,
   TIMELINE_PROJECT_TASK,
   TRACKING_MAINTENANCE_TASK,
+  MESSAGE_SEND_TASK,
+  MESSAGING_MAINTENANCE_TASK,
 };
+
+/** Hourly: DNS re-checks of sending domains. */
+export const SENDING_DOMAINS_CHECK_TASK = "messaging:check_domains";
 
 /** Hourly clean-up of audience data that expires: export files and merge snapshots. */
 export const AUDIENCE_CLEANUP_TASK = "audience:cleanup";
@@ -45,6 +65,12 @@ export interface JobDeps {
   db: Db;
   clock: Clock;
   storage: ObjectStorage;
+  sending: SendingSettings & { allowlist: string[] };
+  /** DNS_TEST_DOMAINS (development and tests): .test domains stay verified without lookups. */
+  dnsTestDomains?: boolean;
+  /** Tests replace DNS lookups and the email provider. */
+  dns?: DnsLookup;
+  emailProvider?: EmailProvider;
 }
 
 export interface StorageSettings {
@@ -69,7 +95,15 @@ export function createStorage(s: StorageSettings): ObjectStorage {
  * Handlers are built from the same services the HTTP API uses, so a job follows the same rules
  * (tenant isolation, consent, audit) as a request. Payloads are validated here.
  */
-export function createJobHandlers({ db, clock, storage }: JobDeps) {
+export function createJobHandlers({
+  db,
+  clock,
+  storage,
+  sending,
+  dnsTestDomains = false,
+  dns,
+  emailProvider,
+}: JobDeps) {
   const entitlements = new EntitlementService(db, clock);
   // Jobs only store and read files; upload limits and public URLs do not apply.
   const files = new FileService(db, clock, storage, entitlements, {
@@ -84,6 +118,17 @@ export function createJobHandlers({ db, clock, storage }: JobDeps) {
   const exports = new ExportService(db, clock, contacts, consent, files, tracking);
   const merges = new MergeService(db, clock, consent, tracking);
   const segments = new SegmentService(db, clock);
+  const provider = emailProvider ?? createEmailProvider(sending);
+  const suppressions = new SuppressionService(db, clock);
+  const domains = new DomainService(db, clock, null, dns ?? nodeDns(), provider, {
+    region: sending.region,
+    testDomains: dnsTestDomains,
+  });
+  const messaging = new MessagingService(db, clock, provider, sending, new SenderService(db), {
+    renderTest: () => Promise.reject(new Error("Test sends are queued by the API")),
+    memberEmails: () => Promise.reject(new Error("Test sends are queued by the API")),
+    isSuppressed: (tx, orgId, address) => suppressions.isSuppressedInTx(tx, orgId, "email", address),
+  });
 
   const ids = (payload: unknown, key: string): { org: string; id: string } | null => {
     const p = payload as Record<string, unknown> | null;
@@ -120,6 +165,18 @@ export function createJobHandlers({ db, clock, storage }: JobDeps) {
     [TIMELINE_PROJECT_TASK]: async (): Promise<number> => tracking.projectTimeline(),
     [TRACKING_MAINTENANCE_TASK]: async (): Promise<{ created: number; dropped: number }> =>
       tracking.maintain(),
+    /** Sends one queued message; throws to retry when the provider asks for it. */
+    [MESSAGE_SEND_TASK]: async (
+      payload: unknown,
+      opts: { lastAttempt: boolean },
+    ): Promise<string | false> => {
+      const p = ids(payload, "message_id");
+      if (!p) return false;
+      return messaging.deliver(p.org, p.id, opts.lastAttempt);
+    },
+    [SENDING_DOMAINS_CHECK_TASK]: async (): Promise<number> => domains.checkDue(),
+    [MESSAGING_MAINTENANCE_TASK]: async (): Promise<{ captured: number; payloads: number }> =>
+      messaging.maintain(),
     [AUDIENCE_CLEANUP_TASK]: async (): Promise<{
       exports_expired: number;
       merge_snapshots_cleared: number;

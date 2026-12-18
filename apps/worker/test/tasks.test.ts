@@ -11,8 +11,11 @@ import { AUDIENCE_CLEANUP_TASK, IMPORT_TASK, audienceTasks } from "../src/tasks/
 import { MAINTENANCE_TASK, maintenanceTask } from "../src/tasks/maintenance.js";
 import { SEGMENT_REFRESH_TASK, SEGMENTS_SCHEDULE_TASK, segmentTasks } from "../src/tasks/segments.js";
 import { TIMELINE_PROJECT_TASK, TRACKING_MAINTENANCE_TASK, trackingTasks } from "../src/tasks/tracking.js";
+import { MESSAGE_SEND_TASK, MESSAGING_MAINTENANCE_TASK, messagingTasks } from "../src/tasks/messaging.js";
 import { SYSTEM_EMAIL_TASK, systemEmailTask, type SystemEmail } from "../src/tasks/system-email.js";
 import { OWNER_URL, appUrl } from "./env.js";
+
+const CAPTURE = { mode: "capture" as const, region: "test-region-1", allowlist: [] };
 
 let owner: pg.Pool;
 beforeAll(() => (owner = new pg.Pool({ connectionString: OWNER_URL, max: 2 })));
@@ -115,6 +118,7 @@ describe("audience tasks", () => {
         db,
         clock: systemClock,
         storage: createStorage({ driver: "local", localDir: dir }),
+        sending: CAPTURE,
       }),
     );
     try {
@@ -174,6 +178,7 @@ describe("segment tasks", () => {
         db,
         clock: systemClock,
         storage: createStorage({ driver: "local", localDir: tmpdir() }),
+        sending: CAPTURE,
       }),
     );
     try {
@@ -237,6 +242,7 @@ describe("tracking tasks", () => {
         db,
         clock: systemClock,
         storage: createStorage({ driver: "local", localDir: tmpdir() }),
+        sending: CAPTURE,
       }),
     );
     try {
@@ -270,7 +276,104 @@ describe("tracking tasks", () => {
   });
 });
 
+describe("messaging tasks", () => {
+  async function queuedMessage(org: string) {
+    const id = randomUUID();
+    await owner.query(
+      `INSERT INTO messages (id, organization_id, category, source_type, to_address, subject, idempotency_key)
+       VALUES ($1, $2, 'test', 'test', 'member@msg.test', 'Hi', $3)`,
+      [id, org, `k-${id}`],
+    );
+    await owner.query(
+      `INSERT INTO message_payloads (message_id, organization_id, from_header, subject, html, text)
+       VALUES ($1, $2, '"T" <t@msg.test>', 'Hi', '<p>Hi</p>', 'Hi')`,
+      [id, org],
+    );
+    return id;
+  }
+
+  it("sends a queued message through the provider as the application role, once", async () => {
+    const { db } = createDb(appUrl(), 2);
+    const sent: string[] = [];
+    let answer: "accepted" | "retryable" = "accepted";
+    const tasks = messagingTasks(
+      createJobHandlers({
+        db,
+        clock: systemClock,
+        storage: createStorage({ driver: "local", localDir: tmpdir() }),
+        sending: CAPTURE,
+        emailProvider: {
+          name: "ses",
+          registerDomain: async () => "pending",
+          send: async (_tx, e) => {
+            sent.push(e.to);
+            return answer === "accepted"
+              ? { status: "accepted", providerMessageId: `p-${e.messageId}` }
+              : { status: "retryable", reason: "throttled" };
+          },
+        },
+      }),
+    );
+    try {
+      const org = randomUUID();
+      await owner.query(
+        `INSERT INTO organizations (id, slug, legal_name, display_name, country, default_locale, time_zone, currency, data_region)
+         VALUES ($1, $2, 'M', 'M', 'IN', 'en-IN', 'Asia/Kolkata', 'INR', 'ap-south-1')`,
+        [org, `m-${org.slice(0, 8)}`],
+      );
+      const ok = await queuedMessage(org);
+      await quickAddJob({ connectionString: appUrl() }, MESSAGE_SEND_TASK, {
+        organization_id: org,
+        message_id: ok,
+      });
+      await quickAddJob({ connectionString: appUrl() }, MESSAGE_SEND_TASK, {
+        organization_id: org,
+        message_id: ok,
+      });
+      await runOnce({ connectionString: appUrl(), taskList: tasks });
+      expect(sent).toEqual(["member@msg.test"]);
+      const m = await owner.query(
+        "SELECT status, provider, provider_message_id FROM messages WHERE id = $1",
+        [ok],
+      );
+      expect(m.rows[0]).toEqual({ status: "accepted", provider: "ses", provider_message_id: `p-${ok}` });
+
+      // A provider that keeps asking to retry: the last attempt marks the message failed.
+      answer = "retryable";
+      const failing = await queuedMessage(org);
+      await quickAddJob(
+        { connectionString: appUrl() },
+        MESSAGE_SEND_TASK,
+        { organization_id: org, message_id: failing },
+        { maxAttempts: 1 },
+      );
+      await runOnce({ connectionString: appUrl(), taskList: tasks });
+      const f = await owner.query("SELECT status, status_reason FROM messages WHERE id = $1", [failing]);
+      expect(f.rows[0]).toEqual({ status: "failed", status_reason: "throttled" });
+
+      await quickAddJob({ connectionString: appUrl() }, MESSAGING_MAINTENANCE_TASK, {});
+      await runOnce({ connectionString: appUrl(), taskList: tasks });
+    } finally {
+      await owner.query("DELETE FROM graphile_worker._private_jobs");
+      await db.destroy();
+    }
+  });
+});
+
 describe("configuration", () => {
+  it("refuses .test domains without DNS in production", () => {
+    expect(() =>
+      loadConfig({
+        NODE_ENV: "production",
+        DATABASE_URL: "postgres://x@y/z",
+        STORAGE_DRIVER: "s3",
+        S3_BUCKET: "b",
+        AWS_REGION: "ap-south-1",
+        DNS_TEST_DOMAINS: "true",
+      }),
+    ).toThrow(/DNS_TEST_DOMAINS/);
+  });
+
   it("needs S3 storage in production", () => {
     expect(() =>
       loadConfig({ NODE_ENV: "production", DATABASE_URL: "postgres://x@y/z", STORAGE_DRIVER: "local" }),

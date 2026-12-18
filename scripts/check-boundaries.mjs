@@ -45,6 +45,14 @@ const OWNERSHIP = {
   tracking: ["contact_events", "anonymous_profiles", "event_definitions"],
   forms: ["forms", "form_versions", "form_submissions", "double_opt_in_tokens"],
   content: ["email_templates", "saved_sections"],
+  messaging: [
+    "sending_domains",
+    "sender_identities",
+    "messages",
+    "message_payloads",
+    "message_events",
+    "captured_emails",
+  ],
 };
 /** Reads of another module's tables that are allowed, with the reason. */
 const ALLOWED_READS = {

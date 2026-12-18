@@ -47,8 +47,8 @@ Delivered as four pull requests, each merged when CI passes:
 
 | Slice | Scope | Status |
 |---|---|---|
-| 3a | Content model, block email editor, templates, saved sections, brand kit basics, Liquid personalisation, previews | In progress |
-| 3b | Sending domains and sender identities, messaging pipeline (eligibility, caps, quiet hours), SES adapter (no credentials) and capture adapter, `SENDING_MODE`, provider webhooks, suppression | Planned |
+| 3a | Content model, block email editor, templates, saved sections, brand kit basics, Liquid personalisation, previews | Implemented (PR #11, merged) |
+| 3b | Part 1: sending domains and sender identities, messaging pipeline, SES adapter (no credentials) and capture adapter, `SENDING_MODE`, test sends and test inbox. Part 2: provider webhooks, bounces and complaints to suppression, frequency caps, quiet hours, reputation pause | Part 1 in progress |
 | 3c | Campaigns: checklist, readiness, approvals, scheduling (incl. contact-local time), pause and cancel; tracking domain, opens, clicks, RFC 8058 unsubscribe | Planned |
 | 3d | Campaign report and rollups, outbound webhooks, Home v1, reputation protection | Planned |
 

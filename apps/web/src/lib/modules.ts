@@ -56,6 +56,8 @@ export const SETTINGS = [
   { slug: "api-keys", label: "API keys" },
   { slug: "contact-fields", label: "Contact fields" },
   { slug: "subscription-topics", label: "Subscription topics" },
+  { slug: "sending-domains", label: "Sending domains" },
+  { slug: "senders", label: "Sender addresses" },
   { slug: "usage", label: "Plan & usage" },
   { slug: "audit-log", label: "Audit log" },
   { slug: "security", label: "Your account" },
@@ -77,4 +79,5 @@ export const CONTENT = [
   { slug: "templates", label: "Email templates" },
   { slug: "saved-sections", label: "Saved sections" },
   { slug: "brand-kits", label: "Brand kits" },
+  { slug: "test-inbox", label: "Test inbox" },
 ];

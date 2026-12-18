@@ -681,6 +681,111 @@ export interface DoubleOptInTokensTable {
   created_at: Generated<Date>;
 }
 
+export type DnsStatus = "pending" | "verified" | "failed";
+
+export interface SendingDomainsTable {
+  id: string;
+  organization_id: string;
+  domain: string;
+  status: Generated<DnsStatus>;
+  dkim_selector: string;
+  dkim_public_key: string;
+  dkim_private_key: string;
+  mail_from_domain: string;
+  dkim_status: Generated<DnsStatus>;
+  mail_from_status: Generated<DnsStatus>;
+  dmarc_status: Generated<DnsStatus>;
+  check_details: Json;
+  provider_status: string | null;
+  last_checked_at: NullableTimestamp;
+  verified_at: NullableTimestamp;
+  created_by: string | null;
+  created_at: Generated<Date>;
+  updated_at: Generated<Date>;
+}
+
+export interface SenderIdentitiesTable {
+  id: string;
+  organization_id: string;
+  brand_id: string | null;
+  sending_domain_id: string;
+  from_name: string;
+  from_email: string;
+  reply_to: string | null;
+  archived_at: NullableTimestamp;
+  created_by: string | null;
+  created_at: Generated<Date>;
+  updated_at: Generated<Date>;
+}
+
+export type MessageStatus =
+  | "queued"
+  | "accepted"
+  | "delivered"
+  | "deferred"
+  | "bounced_soft"
+  | "bounced_hard"
+  | "complained"
+  | "rejected"
+  | "failed";
+
+export interface MessagesTable {
+  id: string;
+  organization_id: string;
+  brand_id: string | null;
+  channel: Generated<"email">;
+  category: "marketing" | "transactional" | "test";
+  source_type: "test" | "campaign" | "journey";
+  source_id: string | null;
+  contact_id: string | null;
+  to_address: string;
+  sender_identity_id: string | null;
+  subject: Generated<string>;
+  provider: string | null;
+  provider_message_id: string | null;
+  status: Generated<MessageStatus>;
+  status_reason: string | null;
+  status_at: Generated<Date>;
+  idempotency_key: string;
+  created_by: string | null;
+  created_at: Generated<Date>;
+}
+
+export interface MessagePayloadsTable {
+  message_id: string;
+  organization_id: string;
+  from_header: string;
+  reply_to: string | null;
+  subject: string;
+  html: string;
+  text: string;
+  headers: Json<Record<string, string>>;
+  created_at: Generated<Date>;
+}
+
+export interface MessageEventsTable {
+  id: string;
+  organization_id: string;
+  message_id: string;
+  type: MessageStatus | "opened" | "clicked" | "unsubscribed";
+  data: Json;
+  occurred_at: Generated<Date>;
+}
+
+export interface CapturedEmailsTable {
+  id: string;
+  organization_id: string;
+  message_id: string | null;
+  from_header: string;
+  to_address: string;
+  reply_to: string | null;
+  subject: string;
+  html: string;
+  text: string;
+  headers: Json<Record<string, string>>;
+  captured_at: Generated<Date>;
+}
+
 export interface Database {
   users: UsersTable;
   user_tokens: UserTokensTable;
@@ -732,4 +837,10 @@ export interface Database {
   double_opt_in_tokens: DoubleOptInTokensTable;
   email_templates: EmailTemplatesTable;
   saved_sections: SavedSectionsTable;
+  sending_domains: SendingDomainsTable;
+  sender_identities: SenderIdentitiesTable;
+  messages: MessagesTable;
+  message_payloads: MessagePayloadsTable;
+  message_events: MessageEventsTable;
+  captured_emails: CapturedEmailsTable;
 }

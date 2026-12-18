@@ -188,7 +188,26 @@ Document: `{ schema_version: 1, settings, sections: [{ id, columns: [{ id, block
 
 **Public:** `GET /public/images/{file_id}/{signature}` serves an uploaded image asset for use in emails (no sign-in; the signature is an HMAC of the file id, so addresses cannot be guessed; cached for a year).
 
-### Campaigns and messaging
+### Sending (Phase 3 slice 3b part 1, built)
+| Method | Path | Permission | Notes |
+|---|---|---|---|
+| GET | `/sending/status` | any member | `{ mode: capture \| allowlist \| live, provider, allowlist_size }`: where emails go now |
+| GET | `/sending-domains` | content.read | With the DNS `records` to publish and the status of each part |
+| POST | `/sending-domains` | channels.manage, all brands | `{ domain }` → 201. Creates a 2048-bit DKIM key (selector `vm…`), the return path `bounce.{domain}`, and checks at once. At most 50 per organization |
+| GET | `/sending-domains/{id}` | content.read | |
+| POST | `/sending-domains/{id}/check` | channels.manage | Looks the records up now and registers the domain with the email provider. Also done hourly for 7 days, then daily for verified domains |
+| DELETE | `/sending-domains/{id}` | channels.manage, all brands | `409` while active sender addresses use it |
+| GET / POST | `/sender-identities` | content.read / channels.manage | `?brand_id=` (that brand's and shared ones), `?include_archived=true`; POST `{ from_name, from_email, reply_to?, brand_id \| null }`: the address must be at a sending domain of the organization |
+| GET / PATCH | `/sender-identities/{id}` | content.read / channels.manage | PATCH `{ from_name?, from_email?, reply_to? }` |
+| POST | `/sender-identities/{id}/archive`, `/restore` | channels.manage | |
+| POST | `/email-templates/{id}/test-send` | content.write | `{ sender_identity_id, to: [1..5 addresses] }` → `202 { mode, messages: [{ id, to_address, status }] }`. Only to members of the organization, with sample personalisation and "[Test]" before the subject; the template must have no issues and the sender's domain must be verified |
+| GET | `/messages` | channels.manage | `?source_type=test\|campaign\|journey`, `?source_id=`, cursor paging. Status: queued, accepted, delivered, deferred, bounced_soft, bounced_hard, complained, rejected, failed (with `status_reason`) |
+| GET | `/messages/{id}` | channels.manage | With its events |
+| GET | `/captured-emails`, `/captured-emails/{id}` | content.read | The test inbox (capture mode): emails of the last 7 days with HTML, text and headers |
+
+A domain is **verified** when DKIM (`TXT {selector}._domainkey.{domain}`) and the return path (`MX` and SPF `TXT` on `bounce.{domain}`, pointing at Amazon SES in the hosting region) are published. DMARC (`TXT _dmarc.{domain}`) is reported; mailbox providers expect it for bulk email and campaign readiness (3c) will require it. Records that disappear turn a verified domain to `failed`.
+
+### Campaigns and messaging (design)
 | Method | Path | Notes |
 |---|---|---|
 | GET/POST/PATCH | `/campaigns`, `/campaigns/{id}` | |

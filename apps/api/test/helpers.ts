@@ -4,7 +4,7 @@ import { join } from "node:path";
 import type { FastifyInstance, LightMyRequestResponse } from "fastify";
 import pg from "pg";
 import { expect } from "vitest";
-import { buildApp } from "../src/app.js";
+import { buildApp, type AppDeps } from "../src/app.js";
 import { loadConfig } from "../src/config/env.js";
 import { TestClock } from "../src/shared/clock.js";
 import { createDb, type Db } from "../src/shared/db.js";
@@ -22,7 +22,10 @@ export interface TestEnv {
   close(): Promise<void>;
 }
 
-export async function createTestEnv(overrides: Record<string, string> = {}): Promise<TestEnv> {
+export async function createTestEnv(
+  overrides: Record<string, string> = {},
+  deps: Pick<AppDeps, "dns" | "emailProvider"> = {},
+): Promise<TestEnv> {
   const config = loadConfig({
     NODE_ENV: "test",
     DATABASE_URL: testAppUrl(),
@@ -39,7 +42,12 @@ export async function createTestEnv(overrides: Record<string, string> = {}): Pro
   });
   const { db } = createDb(config.DATABASE_URL, 5);
   const clock = new TestClock(new Date());
-  const { app, services, routes } = await buildApp({ config, db, clock });
+  // Tests never look up real DNS: unless a test brings its own, every name is "not found".
+  const noDns = {
+    txt: () => Promise.reject(new Error("ENOTFOUND")),
+    mx: () => Promise.reject(new Error("ENOTFOUND")),
+  };
+  const { app, services, routes } = await buildApp({ config, db, clock, dns: noDns, ...deps });
   await app.ready();
   const owner = new pg.Pool({ connectionString: TEST_OWNER_URL, max: 2 });
   return {

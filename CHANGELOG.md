@@ -4,6 +4,16 @@ All notable changes to VEYRA Marketing. Format: [Keep a Changelog](https://keepa
 
 ## [Unreleased]
 
+### Added (Phase 3, slice 3b part 1: sending setup and test sends)
+- Migration `0009_messaging`: sending domains, sender identities, messages with payloads and events, and the test inbox (`captured_emails`), all with forced row-level security.
+- New `messaging` module. Sending domains get their own DKIM key and a return path; DNS records are checked on request and hourly. Sender addresses at those domains, shared or per brand. `channels.manage` is now available.
+- Messaging pipeline: messages with idempotency keys, sent by the worker after hard-suppression and sending-mode checks. Providers: capture (test inbox, the default) and Amazon SES (IAM role, bring-your-own DKIM, raw MIME). `SENDING_MODE=live` is refused until approved.
+- Test sends of a template to members of the organization, and the Test inbox to read them.
+- Web: Settings › Sending domains and Sender addresses, Content › Test inbox, and Send test in the template editor.
+
+### Changed
+- End-to-end tests allow 100 sign-ins per minute from one address (every browser in the suite shares it).
+
 ### Added (Phase 3, slice 3a: email content)
 - `packages/content-model`: the block document for emails (sections with 1 to 4 columns; heading, text, button, image, logo, divider, spacer, HTML and footer blocks), brand kit, variable catalogue and a renderer (MJML to email HTML, plain text, Liquid with an allow-list).
 - Migration `0008_content`: `email_templates` and `saved_sections` with forced row-level security, `brands.kit`, and `app_find_file` for public images.

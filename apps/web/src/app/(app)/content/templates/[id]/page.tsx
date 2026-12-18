@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { EmailEditor, type EditorValue } from "@/components/email-editor";
+import { TestSendPanel } from "@/components/test-send";
 import { Badge, ErrorAlert, Notice, PageHeader } from "@/components/ui";
 import { ApiError, get, patch, post, type Brand, type EmailTemplate } from "@/lib/api";
 import { useSession } from "@/lib/session";
@@ -20,6 +21,7 @@ export default function TemplateEditorPage() {
   const [name, setName] = useState("");
   const [dirty, setDirty] = useState(false);
   const [savedAt, setSavedAt] = useState<number | null>(null);
+  const [testing, setTesting] = useState(false);
   const brand = useLoad(
     async () => (template ? get<Brand>(`/brands/${template.brand_id}`) : null),
     [template?.brand_id],
@@ -91,6 +93,16 @@ export default function TemplateEditorPage() {
                 {save.pending ? "Saving…" : dirty ? "Save" : "Saved"}
               </button>
             )}
+            {permissions.has("content.write") && !template.archived_at && (
+              <button
+                className="btn"
+                disabled={dirty || template.issue_count > 0}
+                title={dirty ? "Save first" : template.issue_count > 0 ? "Fix the issues first" : undefined}
+                onClick={() => setTesting(true)}
+              >
+                Send test
+              </button>
+            )}
             {permissions.has("content.write") && (
               <button
                 className="btn"
@@ -139,6 +151,13 @@ export default function TemplateEditorPage() {
       )}
       {!stale && <ErrorAlert error={save.error ?? action.error ?? brand.error} />}
       {savedAt && !dirty && <Notice>Saved.</Notice>}
+      {testing && (
+        <TestSendPanel
+          templateId={template.id}
+          brandId={template.brand_id}
+          onClose={() => setTesting(false)}
+        />
+      )}
       {!readOnly && (
         <div className="field" style={{ maxWidth: 420 }}>
           <label htmlFor="template-name">Template name</label>
