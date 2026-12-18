@@ -172,6 +172,17 @@ Both tables have forced row-level security on `organization_id`. `app_find_file(
 
 All six have forced row-level security. Functions: `app_sending_domains_due(limit)` (domains the hourly check should look at) and `app_messaging_cleanup()` (retention), both SECURITY DEFINER and returning ids or counts only.
 
+### Delivery as built — `database/migrations/0010_delivery.up.sql` (Phase 3, slice 3b part 2)
+
+| Table | Owner module | Key columns | Notes |
+|---|---|---|---|
+| `sending_policies` | messaging | organization_id (PK), frequency_cap_count, frequency_cap_days, quiet_hours_start/end, paused_at, pause_reason | Created with defaults on first read (3 per 7 days) |
+| `send_reputation_daily` | messaging | (organization_id, day), accepted, delivered, bounced_hard, complained | Rolling 7-day sums decide the automatic pause |
+| `inbound_webhooks` | messaging | provider, received_at, body, processed_at, result | Store-then-process; no organization (found from the message); kept 30 days |
+| `message_events.dedupe_key` | messaging | `{webhook}:{type}` | Unique per message: redelivered webhooks are recorded once |
+
+Function `app_find_message_by_provider_id(provider, id)` (SECURITY DEFINER) finds a message's organization for a provider event; `app_messaging_cleanup()` now also drops webhooks older than 30 days.
+
 ### Audience (`audience`, `consent`, `tracking`, `segmentation`) — Phase 0 design
 | Table | Key columns | Indexes |
 |---|---|---|

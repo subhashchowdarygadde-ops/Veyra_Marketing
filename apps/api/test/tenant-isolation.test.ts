@@ -135,6 +135,8 @@ describe("every route", () => {
     "POST /api/v1/public/preferences/view",
     "POST /api/v1/public/preferences",
     "GET /api/v1/public/images/:id/:sig",
+    // Provider webhooks: verified by the provider's signature, not a session (messaging module).
+    "POST /api/v1/public/webhooks/ses",
   ]);
 
   it("needs authentication unless it is explicitly public", async () => {
@@ -189,6 +191,7 @@ describe("every route", () => {
       "PATCH /api/v1/forms/:id": { name: "x" },
       "PATCH /api/v1/email-templates/:id": { name: "x" },
       "PATCH /api/v1/sender-identities/:id": { from_name: "x" },
+      "POST /api/v1/captured-emails/:id/simulate": { type: "delivered" },
       "POST /api/v1/email-templates/:id/test-send": {
         sender_identity_id: "00000000-0000-7000-8000-000000000000",
         to: ["x@example.test"],

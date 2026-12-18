@@ -90,6 +90,10 @@ const ALLOWED_READS = {
   tracking: {
     contacts: "projected events are recorded only for contacts that still exist",
   },
+  messaging: {
+    organizations: "quiet hours use the organization's time zone when the contact has none",
+    contacts: "quiet hours use the contact's time zone",
+  },
   content: {
     brands: "templates belong to a brand and are rendered with its kit, footer and address",
     organizations: "the organization's name is a personalization variable",

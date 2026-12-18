@@ -205,6 +205,17 @@ Document: `{ schema_version: 1, settings, sections: [{ id, columns: [{ id, block
 | GET | `/messages/{id}` | channels.manage | With its events |
 | GET | `/captured-emails`, `/captured-emails/{id}` | content.read | The test inbox (capture mode): emails of the last 7 days with HTML, text and headers |
 
+Added in part 2:
+
+| Method | Path | Permission | Notes |
+|---|---|---|---|
+| GET | `/sending/policy` | content.read | `{ frequency_cap_count \| null, frequency_cap_days, quiet_hours_start \| null, quiet_hours_end \| null, paused_at, pause_reason, reputation: { window_days, accepted, delivered, bounced_hard, complained, bounce_rate, complaint_rate, limits } }`. Defaults: 3 marketing emails per contact in 7 days, no quiet hours |
+| PUT | `/sending/policy` | channels.manage, all brands | `{ frequency_cap_count, frequency_cap_days, quiet_hours_start, quiet_hours_end }` (times `HH:MM`, both or neither). Applies to marketing messages only |
+| POST | `/captured-emails/{id}/simulate` | channels.manage | Capture mode only: `{ type: delivered \| deferred \| bounced_soft \| bounced_hard \| complained }` → `{ result }`, processed exactly like a provider's event |
+| POST | `/public/webhooks/ses` | none (SNS signature) | Amazon SNS messages (`text/plain` JSON) from `SES_EVENTS_TOPIC_ARN`. The signature (certificate from an `sns.*.amazonaws.com` address), the topic and the age (2 h) are checked, then the event is stored and processed by the worker (`202`). Subscription confirmations are confirmed at the SNS address only. `403` otherwise |
+
+Delivery events: a message becomes `delivered` only from the provider's delivery event; a hard bounce or complaint is never replaced by a weaker status. Hard bounces and complaints add a suppression (`hard_bounce`, `complaint`, with `source_ref: message:{id}`) as the event is processed. When, over 7 days and at least 100 accepted emails, hard bounces pass 5% or complaints 0.3%, marketing sending pauses until an operator resumes it.
+
 A domain is **verified** when DKIM (`TXT {selector}._domainkey.{domain}`) and the return path (`MX` and SPF `TXT` on `bounce.{domain}`, pointing at Amazon SES in the hosting region) are published. DMARC (`TXT _dmarc.{domain}`) is reported; mailbox providers expect it for bulk email and campaign readiness (3c) will require it. Records that disappear turn a verified domain to `failed`.
 
 ### Campaigns and messaging (design)

@@ -28,8 +28,12 @@ import {
 } from "./modules/tracking/index.js";
 
 import {
+  DeliveryService,
   DomainService,
   MESSAGE_SEND_TASK,
+  PolicyService,
+  SnsVerifier,
+  WEBHOOK_PROCESS_TASK,
   MESSAGING_MAINTENANCE_TASK,
   MessagingService,
   SenderService,
@@ -53,6 +57,7 @@ export {
   TRACKING_MAINTENANCE_TASK,
   MESSAGE_SEND_TASK,
   MESSAGING_MAINTENANCE_TASK,
+  WEBHOOK_PROCESS_TASK,
 };
 
 /** Hourly: DNS re-checks of sending domains. */
@@ -124,11 +129,29 @@ export function createJobHandlers({
     region: sending.region,
     testDomains: dnsTestDomains,
   });
-  const messaging = new MessagingService(db, clock, provider, sending, new SenderService(db), {
-    renderTest: () => Promise.reject(new Error("Test sends are queued by the API")),
-    memberEmails: () => Promise.reject(new Error("Test sends are queued by the API")),
-    isSuppressed: (tx, orgId, address) => suppressions.isSuppressedInTx(tx, orgId, "email", address),
-  });
+  const policies = new PolicyService(db, clock);
+  // Processes stored webhooks only: receiving and verifying them is the API's job.
+  const delivery = new DeliveryService(
+    db,
+    clock,
+    policies,
+    (tx, ctx, address, reason, ref) => suppressions.suppressInTx(tx, ctx, address, reason, ref),
+    new SnsVerifier(() => Promise.reject(new Error("The worker does not verify webhooks"))),
+    { mode: sending.mode },
+  );
+  const messaging = new MessagingService(
+    db,
+    clock,
+    provider,
+    sending,
+    new SenderService(db),
+    {
+      renderTest: () => Promise.reject(new Error("Test sends are queued by the API")),
+      memberEmails: () => Promise.reject(new Error("Test sends are queued by the API")),
+      isSuppressed: (tx, orgId, address) => suppressions.isSuppressedInTx(tx, orgId, "email", address),
+    },
+    policies,
+  );
 
   const ids = (payload: unknown, key: string): { org: string; id: string } | null => {
     const p = payload as Record<string, unknown> | null;
@@ -175,6 +198,12 @@ export function createJobHandlers({
       return messaging.deliver(p.org, p.id, opts.lastAttempt);
     },
     [SENDING_DOMAINS_CHECK_TASK]: async (): Promise<number> => domains.checkDue(),
+    /** Applies one stored provider webhook (delivery, bounce, complaint). */
+    [WEBHOOK_PROCESS_TASK]: async (payload: unknown): Promise<string | false> => {
+      const id = (payload as { webhook_id?: unknown } | null)?.webhook_id;
+      if (typeof id !== "string" || !/^[0-9a-f-]{36}$/i.test(id)) return false;
+      return delivery.process(id);
+    },
     [MESSAGING_MAINTENANCE_TASK]: async (): Promise<{ captured: number; payloads: number }> =>
       messaging.maintain(),
     [AUDIENCE_CLEANUP_TASK]: async (): Promise<{

@@ -193,6 +193,22 @@ export class SuppressionService {
     });
   }
 
+  /**
+   * A provider reported a hard bounce or complaint (messaging module): suppresses the email address
+   * unless it already is. Returns whether a suppression was added.
+   */
+  async suppressInTx(
+    tx: Tx,
+    ctx: TenantContext,
+    address: string,
+    reason: "hard_bounce" | "complaint",
+    sourceRef: string,
+  ): Promise<boolean> {
+    if (await this.isSuppressedInTx(tx, ctx.orgId, "email", address)) return false;
+    await this.addInTx(tx, ctx, { channel: "email", identifier: address, reason, source_ref: sourceRef });
+    return true;
+  }
+
   /** Whether an address is suppressed, in the caller's transaction (the messaging pipeline). */
   async isSuppressedInTx(tx: Tx, orgId: string, channel: Channel, identifier: string): Promise<boolean> {
     const normalised = requireIdentifier(channelIdentifier(channel), identifier, "identifier");

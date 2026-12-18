@@ -3,7 +3,7 @@
 Statuses: **Not Started** · **Planned** · **In Progress** · **Implemented** · **Testing** · **Verified** · **Blocked**
 "Verified" means the listed tests were executed in CI and passed. "Implemented" without tests is never shown as Verified.
 
-Last updated: 18 Dec 2026 (Phase 3 slice 3b part 1: sending setup and test sends)
+Last updated: 18 Dec 2026 (Phase 3 slice 3b part 2: delivery events and sending policy)
 
 ## How to update this tracker
 - One row per feature (requirement ids from `docs/product/PRODUCT_REQUIREMENTS.md`).
@@ -101,12 +101,12 @@ Part 3 (1M-contact load test) imported 1,000,000 contacts and refreshed four seg
 |---|---|---|---|---|---|---|
 | Content model, block email editor (click and drag, columns, saved sections), templates, brand kit basics, previews (desktop, mobile, plain text, as a contact) | EML-01, CNT-01 | Verified (PR #11, CI passed) | content, organization, platform, content-model, apps/web | content-model 8 / 8 / 8 + content 4 / 4 / 4 + isolation + E2E | API, DATABASE_SCHEMA, ARCHITECTURE §22, content README | No content versions until campaigns; no asset library (Phase 6) |
 | Personalization (Liquid allow-list, issues by path) | EML-02 | Verified (PR #11, CI passed) |
-| Sending domains (own DKIM key, return path, DMARC check, hourly re-checks) and sender addresses | EML-05 | Testing | messaging, apps/web | messaging 13 / 13 / 13 + isolation + E2E | API, DATABASE_SCHEMA, ARCHITECTURE §23, messaging README | Provider status shown only when SES is the provider |
-| Messaging pipeline part 1: messages, idempotency, suppression and sending-mode checks, capture and SES adapters, `SENDING_MODE` (live refused), test sends and test inbox | MSG-01, MSG-02 | Testing | messaging, worker | messaging suite + worker 1 / 1 / 1 + E2E | SECURITY, ARCHITECTURE §23 | No delivery events, caps, quiet hours or reputation pause yet (part 2) | content-model, content | in content-model and content suites | SECURITY, API | Web-safe fonts only |
+| Sending domains (own DKIM key, return path, DMARC check, hourly re-checks) and sender addresses | EML-05 | Verified (PR #12, CI passed) | messaging, apps/web | messaging 13 / 13 / 13 + isolation + E2E | API, DATABASE_SCHEMA, ARCHITECTURE §23, messaging README | Provider status shown only when SES is the provider |
+| Messaging pipeline part 1: messages, idempotency, suppression and sending-mode checks, capture and SES adapters, `SENDING_MODE` (live refused), test sends and test inbox | MSG-01, MSG-02 | Verified (PR #12, CI passed) | messaging, worker | messaging suite + worker 1 / 1 / 1 + E2E | SECURITY, ARCHITECTURE §23 | No delivery events, caps, quiet hours or reputation pause yet (part 2) | content-model, content | in content-model and content suites | SECURITY, API | Web-safe fonts only |
 
 | Feature (rest of Phase 3) | Req | Status |
 |---|---|---|
-| Delivery events, bounces and complaints to suppression, caps, quiet hours, reputation pause | MSG-03 … MSG-06 | Planned |
+| Delivery events (SES through signed SNS webhooks, simulated in capture mode), status rules, bounces and complaints to suppression, frequency cap, quiet hours, automatic pause with operator resume; sending policy and message log screens | MSG-03 … MSG-06 | Testing |
 | Tracking and unsubscribe | EML-03, EML-04 | Planned |
 | Campaign lifecycle, readiness, approvals, scheduling | CMP-01 … CMP-08 | Planned |
 | Campaign reporting, metric catalogue | ANL-01, ANL-02 | Planned |

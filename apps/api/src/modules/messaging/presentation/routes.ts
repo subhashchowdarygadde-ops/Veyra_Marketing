@@ -2,7 +2,9 @@ import type { FastifyInstance } from "fastify";
 import type { ZodTypeProvider } from "fastify-type-provider-zod";
 import { z } from "zod";
 import { ok } from "../../../shared/http.js";
+import type { DeliveryService } from "../application/delivery-service.js";
 import type { DomainService } from "../application/domain-service.js";
+import type { PolicyService } from "../application/policy-service.js";
 import type { MessagingService } from "../application/messaging-service.js";
 import type { SenderService } from "../application/sender-service.js";
 
@@ -10,6 +12,8 @@ export interface MessagingServices {
   domains: DomainService;
   senders: SenderService;
   messaging: MessagingService;
+  policies: PolicyService;
+  delivery: DeliveryService;
 }
 
 const IdParam = z.object({ id: z.uuid() });
@@ -151,6 +155,55 @@ export function messagingRoutes(app: FastifyInstance, s: MessagingServices) {
   r.get("/messages/:id", { schema: { params: IdParam } }, async (req) =>
     ok(req, await s.messaging.getMessage(await req.tenant(), req.params.id)),
   );
+
+  r.post(
+    "/captured-emails/:id/simulate",
+    {
+      schema: {
+        params: IdParam,
+        body: z
+          .object({ type: z.enum(["delivered", "deferred", "bounced_soft", "bounced_hard", "complained"]) })
+          .strict(),
+      },
+    },
+    async (req) => ok(req, await s.delivery.simulate(await req.tenant(), req.params.id, req.body.type)),
+  );
+
+  r.get("/sending/policy", async (req) => ok(req, await s.policies.get(await req.tenant())));
+  r.put(
+    "/sending/policy",
+    {
+      schema: {
+        body: z
+          .object({
+            frequency_cap_count: z.number().int().min(1).max(100).nullable(),
+            frequency_cap_days: z.number().int().min(1).max(90),
+            quiet_hours_start: z.string().max(8).nullable(),
+            quiet_hours_end: z.string().max(8).nullable(),
+          })
+          .strict(),
+      },
+    },
+    async (req) => ok(req, await s.policies.update(await req.tenant(), req.body)),
+  );
+
+  // Amazon SES events through SNS: signed by SNS, sent as text/plain JSON. Anonymous by design; the
+  // signature, the topic and the age of the message are checked before anything is stored.
+  app.register(async (scope) => {
+    scope.removeAllContentTypeParsers();
+    scope.addContentTypeParser("*", { parseAs: "string", bodyLimit: 256 * 1024 }, (_req, body, done) =>
+      done(null, body),
+    );
+    scope.post(
+      "/public/webhooks/ses",
+      { config: { public: true, anonymous: true, rateLimit: { max: 600, timeWindow: "1 minute" } } },
+      async (req, reply) => {
+        const result = await s.delivery.receiveSes(String(req.body ?? ""));
+        reply.code(result === "queued" ? 202 : 200);
+        return { status: result };
+      },
+    );
+  });
 
   r.get("/captured-emails", { schema: { querystring: z.object(Page) } }, async (req) => {
     const page = await s.messaging.listCaptured(await req.tenant(), req.query);

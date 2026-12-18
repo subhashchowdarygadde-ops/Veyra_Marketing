@@ -66,8 +66,11 @@ import { TrackingService, trackingRoutes } from "./modules/tracking/index.js";
 import { FormService, PublicFormService, formsRoutes } from "./modules/forms/index.js";
 import { EmailRendering, TemplateService, contentRoutes } from "./modules/content/index.js";
 import {
+  DeliveryService,
   DomainService,
   MessagingService,
+  PolicyService,
+  SnsVerifier,
   SenderService,
   createEmailProvider,
   messagingRoutes,
@@ -83,9 +86,10 @@ export interface AppDeps {
   clock: Clock;
   breachCheck?: BreachedPasswordCheck;
   storage?: ObjectStorage;
-  /** Tests replace DNS lookups and the email provider. */
+  /** Tests replace DNS lookups, the email provider and SNS's certificates. */
   dns?: DnsLookup;
   emailProvider?: EmailProvider;
+  snsVerifier?: SnsVerifier;
 }
 
 declare module "fastify" {
@@ -115,6 +119,7 @@ export async function buildApp({
   storage,
   dns,
   emailProvider,
+  snsVerifier,
 }: AppDeps) {
   const app = Fastify({
     logger:
@@ -215,16 +220,33 @@ export async function buildApp({
     { region: config.AWS_REGION, testDomains: config.DNS_TEST_DOMAINS },
   );
   const senders = new SenderService(db);
-  const messaging = new MessagingService(db, clock, provider, sending, senders, {
-    renderTest: async (ctx, templateId) => {
-      const t = await templates.get(ctx, templateId);
-      const p = await templates.preview(ctx, { template_id: templateId });
-      return { brand_id: t.brand_id, name: t.name, ...p };
+  const policies = new PolicyService(db, clock);
+  const delivery = new DeliveryService(
+    db,
+    clock,
+    policies,
+    (tx, ctx, address, reason, sourceRef) => suppressions.suppressInTx(tx, ctx, address, reason, sourceRef),
+    snsVerifier ?? new SnsVerifier(),
+    { mode: sending.mode, sesEventsTopicArn: sending.sesEventsTopicArn },
+  );
+  const messaging = new MessagingService(
+    db,
+    clock,
+    provider,
+    sending,
+    senders,
+    {
+      renderTest: async (ctx, templateId) => {
+        const t = await templates.get(ctx, templateId);
+        const p = await templates.preview(ctx, { template_id: templateId });
+        return { brand_id: t.brand_id, name: t.name, ...p };
+      },
+      memberEmails: async (ctx) =>
+        (await members.list(ctx)).filter((m) => m.status === "active").map((m) => m.email),
+      isSuppressed: (tx, orgId, address) => suppressions.isSuppressedInTx(tx, orgId, "email", address),
     },
-    memberEmails: async (ctx) =>
-      (await members.list(ctx)).filter((m) => m.status === "active").map((m) => m.email),
-    isSuppressed: (tx, orgId, address) => suppressions.isSuppressedInTx(tx, orgId, "email", address),
-  });
+    policies,
+  );
 
   // ----- HTTP plumbing -----
   await app.register(helmet, {
@@ -373,7 +395,7 @@ export async function buildApp({
         publicRateLimit: config.PUBLIC_RATE_LIMIT_PER_MINUTE,
       });
       contentRoutes(v1, { templates });
-      messagingRoutes(v1, { domains, senders, messaging });
+      messagingRoutes(v1, { domains, senders, messaging, policies, delivery });
     },
     { prefix: "/api/v1" },
   );
@@ -413,6 +435,8 @@ export async function buildApp({
       domains,
       senders,
       messaging,
+      policies,
+      delivery,
     },
   };
 }

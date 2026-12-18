@@ -4,6 +4,13 @@ All notable changes to VEYRA Marketing. Format: [Keep a Changelog](https://keepa
 
 ## [Unreleased]
 
+### Added (Phase 3, slice 3b part 2: delivery events and sending policy)
+- Migration `0010_delivery`: sending policies, daily reputation counts, stored provider webhooks, de-duplicated message events.
+- Amazon SES events through SNS (`POST /public/webhooks/ses`): signature, topic and age checked, stored, then applied by the worker. Messages become delivered only from a delivery event; hard bounces and complaints suppress the address at once.
+- In capture mode, simulate delivered, delayed, bounced and complained on emails in the Test inbox.
+- Sending policy: frequency cap (default 3 marketing emails per contact in 7 days) and quiet hours in the contact's time zone; automatic pause of marketing sending above 5% hard bounces or 0.3% complaints over 7 days, resumed only by operators (`ops:resume-sending`).
+- Web: Settings › Sending policy and Message log; simulate buttons in the Test inbox.
+
 ### Added (Phase 3, slice 3b part 1: sending setup and test sends)
 - Migration `0009_messaging`: sending domains, sender identities, messages with payloads and events, and the test inbox (`captured_emails`), all with forced row-level security.
 - New `messaging` module. Sending domains get their own DKIM key and a return path; DNS records are checked on request and hourly. Sender addresses at those domains, shared or per brand. `channels.manage` is now available.
