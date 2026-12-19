@@ -147,6 +147,7 @@ export class PolicyService {
     const { n } = await tx
       .selectFrom("messages")
       .select((eb) => eb.fn.countAll<string>().as("n"))
+      .where("organization_id", "=", orgId)
       .where("category", "=", "marketing")
       .where("created_at", ">=", since)
       .executeTakeFirstOrThrow();

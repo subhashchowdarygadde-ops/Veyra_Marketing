@@ -1,7 +1,7 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 
 /**
- * Click and open tracking (messaging module, EML-05). Pure: tokens, the link rewriting and the
+ * Click and open tracking (messaging module, EML-04). Pure: tokens, the link rewriting and the
  * scanner heuristics. A tracked link is `/api/v1/public/r/<token>` and the open pixel
  * `/api/v1/public/o/<token>`. The token names the organization, the message and the link, signed with
  * a key of its own; the address a click goes to is looked up, so a token cannot be turned into a

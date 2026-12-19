@@ -209,7 +209,7 @@ export function messagingRoutes(app: FastifyInstance, s: MessagingServices) {
     );
   });
 
-  // Tracked links and the open pixel (EML-05): anonymous, signed tokens, no cookies. A click goes on
+  // Tracked links and the open pixel (EML-04): anonymous, signed tokens, no cookies. A click goes on
   // to the address stored for the link; a token that is not valid gets a plain page, never a redirect.
   const Token = z.object({ token: z.string().max(100) });
   r.route({
@@ -239,10 +239,7 @@ export function messagingRoutes(app: FastifyInstance, s: MessagingServices) {
     },
     async (req, reply) => {
       await s.engagement.open(req.params.token);
-      return reply
-        .header("Cache-Control", "no-store, private")
-        .type("image/gif")
-        .send(PIXEL_GIF);
+      return reply.header("Cache-Control", "no-store, private").type("image/gif").send(PIXEL_GIF);
     },
   );
 

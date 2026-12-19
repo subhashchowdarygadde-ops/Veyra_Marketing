@@ -1,5 +1,5 @@
 /**
- * Sending at each contact's local time (CMP-04). The campaign's scheduled_at, read as a clock time in
+ * Sending at each contact's local time (CMP-06). The campaign's scheduled_at, read as a clock time in
  * the organization's time zone, is the clock time every contact gets in their own time zone. Pure.
  */
 
@@ -52,11 +52,22 @@ function offsetMinutes(at: Date, timeZone: string): number {
  */
 export function zonedInstant(w: WallTime, timeZone: string): Date {
   const naive = Date.UTC(w.year, w.month - 1, w.day, w.hour, w.minute);
-  let guess = naive - offsetMinutes(new Date(naive), timeZone) * 60_000;
-  // A second pass settles instants near a daylight-saving change.
-  const second = naive - offsetMinutes(new Date(guess), timeZone) * 60_000;
-  if (second !== guess) guess = Math.min(guess, second);
-  return new Date(guess);
+  // The zone's offsets half a day either side cover any daylight-saving change on that day.
+  const before = naive - offsetMinutes(new Date(naive - 43_200_000), timeZone) * 60_000;
+  const after = naive - offsetMinutes(new Date(naive + 43_200_000), timeZone) * 60_000;
+  const same = (t: number) => {
+    const x = wallTime(new Date(t), timeZone);
+    return (
+      x.year === w.year &&
+      x.month === w.month &&
+      x.day === w.day &&
+      x.hour === w.hour &&
+      x.minute === w.minute
+    );
+  };
+  const valid = [before, after].filter(same);
+  // Skipped (no valid instant): the old offset, which lands after the change.
+  return new Date(valid.length ? Math.min(...valid) : before);
 }
 
 /** When one contact's email is due: the campaign's clock time in their zone (else the organization's). */

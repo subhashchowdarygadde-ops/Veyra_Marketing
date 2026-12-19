@@ -4,6 +4,17 @@ All notable changes to VEYRA Marketing. Format: [Keep a Changelog](https://keepa
 
 ## [Unreleased]
 
+### Added (Phase 3, slice 3c part 2: engagement and send time)
+- Migration `0012_engagement`: tracked links and click counts, first open and click on messages, the hourly limit on sending policies, and tracking and send-time options on campaigns.
+- Click tracking (on by default per campaign): links in campaign emails go through signed tracking addresses (`/public/r/{token}`) and on to the stored address; first clicks become `message.clicked` and appear on the contact's activity. Clicks that look like link scanners still go through but are not counted.
+- Open tracking (off by default): an invisible image (`/public/o/{token}`); the first open becomes `message.opened`.
+- Sending at each contact's local time: the chosen clock time in every contact's own time zone, starting in the earliest zone; consent and suppression are checked again just before each email.
+- Hourly limit for campaign emails in the sending policy (100 to 1,000,000 an hour).
+- Web: Track clicks, Track opens and "send at this clock time in each contact's own time zone" in the campaign checklist; Sending rate in Settings › Sending policy.
+
+### Changed
+- New optional `TRACKING_PUBLIC_URL` for the API and the worker (same value in both; empty means `API_PUBLIC_URL`).
+
 ### Added (Phase 3, slice 3c part 1: campaigns)
 - Migration `0011_campaigns`: campaign settings, campaigns, recipients (the snapshot) and the review trail, with forced row-level security.
 - New `campaigns` module: drafts from a template or the starter email, the checklist (audience include and exclude, sender, subject and preview text, content, UTM, schedule), the readiness check, test sends to up to 10 addresses, optional approvals (four eyes, comments), launch with the typed recipient count from 10,000, scheduling in the organization's time zone, unschedule, pause, resume and cancel, duplicate and archive. `campaigns.read`, `campaigns.write`, `campaigns.send` and `campaigns.approve` are now available.

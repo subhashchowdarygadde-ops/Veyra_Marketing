@@ -687,6 +687,7 @@ export interface SendingPolicy {
   frequency_cap_days: number;
   quiet_hours_start: string | null;
   quiet_hours_end: string | null;
+  max_per_hour: number | null;
   paused_at: string | null;
   pause_reason: string | null;
   reputation: {
@@ -752,6 +753,9 @@ export interface Campaign extends CampaignSummary {
   template_id: string | null;
   audience: CampaignAudience;
   utm: { source: string; medium: string; campaign: string } | null;
+  track_clicks: boolean;
+  track_opens: boolean;
+  send_time: "organization" | "contact_local";
   submitted_by: string | null;
   approved_by: string | null;
   content_version: number;

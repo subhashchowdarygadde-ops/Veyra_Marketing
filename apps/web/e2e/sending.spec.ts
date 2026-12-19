@@ -144,9 +144,12 @@ test("simulated bounce suppresses the address; message log and sending policy", 
   await page.getByText("Hold marketing emails during quiet hours").click();
   await page.getByLabel("From", { exact: true }).fill("21:00");
   await page.getByLabel("Until").fill("08:00");
+  await page.getByText("Limit how many campaign emails go out each hour").click();
+  await page.getByLabel("Emails an hour").fill("5000");
   await page.getByRole("button", { name: "Save sending policy" }).click();
   await expect(page.getByText("Sending policy saved.")).toBeVisible();
   await page.reload();
   await expect(page.getByLabel("At most")).toHaveValue("2");
   await expect(page.getByLabel("Until")).toHaveValue("08:00");
+  await expect(page.getByLabel("Emails an hour")).toHaveValue("5000");
 });

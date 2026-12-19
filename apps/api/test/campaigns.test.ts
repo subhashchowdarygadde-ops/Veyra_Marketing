@@ -1,5 +1,6 @@
 import { starterDocument } from "@veyra-marketing/content-model";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { wallTime, zonedInstant } from "../src/modules/campaigns/domain/local-time.js";
 import { DispatchService, addUtm, canTransition } from "../src/modules/campaigns/index.js";
 import { addMember, createTestEnv, data, expectStatus, ownerWithOrg, type TestEnv } from "./helpers.js";
 
@@ -296,7 +297,13 @@ describe("sending a campaign", () => {
       )
     ).rows[0];
     expect(msg.subject).toBe("Hello Person 101");
-    expect(msg.html).toContain("https://shop.example.com/offer?x=1&amp;utm_source=newsletter");
+    // Click tracking is on by default: the shop link (with its UTM parameters) is behind a tracked link.
+    expect(msg.html).not.toContain("https://shop.example.com/offer");
+    expect(msg.html).toMatch(/http:\/\/localhost:4000\/api\/v1\/public\/r\/[A-Za-z0-9_-]+/);
+    const link = await env.owner.query("SELECT url FROM tracked_links WHERE source_id = $1", [c.id]);
+    expect(link.rows.map((l) => l.url)).toEqual([
+      "https://shop.example.com/offer?x=1&utm_source=newsletter&utm_medium=email&utm_campaign=spring",
+    ]);
     expect(msg.html).toContain("http://localhost:3000/unsubscribe?token=");
     expect(msg.headers["List-Unsubscribe-Post"]).toBe("List-Unsubscribe=One-Click");
     const oneClick = /^<(.+)>$/.exec(msg.headers["List-Unsubscribe"])![1]!;
@@ -604,5 +611,209 @@ describe("duplicate, archive and permissions", () => {
     const editor = await addMember(env, o.client, "content_editor");
     expectStatus(await editor.client.post(`/campaigns/${hidden.id}/launch`, {}), 403);
     expectStatus(await editor.client.post("/campaigns", { name: "X", brand_id: o.defaultBrandId }), 403);
+  });
+});
+
+describe("engagement and send time (3c part 2)", () => {
+  const person = "Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0) AppleWebKit/605.1.15 Safari/605.1.15";
+
+  async function emailOf(campaignId: string, contactId: string) {
+    return (
+      await env.owner.query<{ id: string; html: string }>(
+        `SELECT m.id, p.html FROM messages m JOIN message_payloads p ON p.message_id = m.id
+         WHERE m.source_id = $1 AND m.contact_id = $2`,
+        [campaignId, contactId],
+      )
+    ).rows[0]!;
+  }
+  const path = (u: string) => new URL(u).pathname;
+
+  it("EML-04: tracked clicks go to the address once recorded; opens are recorded once; scanners do not count", async () => {
+    const o = await sendingOrg("Engage Co");
+    const { listId, contacts } = await seedList(o, 3);
+    const c = await readyCampaign(o, listId, { track_opens: true });
+    expect(c).toMatchObject({ track_clicks: true, track_opens: true, send_time: "organization" });
+    await o.client.post(`/campaigns/${c.id}/launch`, {});
+    await runDispatch(o.orgId, c.id);
+
+    const who = contacts[0]!;
+    const msg = await emailOf(c.id, who.id);
+    const click = /href="(http:\/\/localhost:4000\/api\/v1\/public\/r\/[^"]+)"/.exec(msg.html)![1]!;
+    const pixel = /<img src="(http:\/\/localhost:4000\/api\/v1\/public\/o\/[^"]+)"/.exec(msg.html)![1]!;
+    // Our own links are not tracked.
+    expect(msg.html).toContain("http://localhost:3000/unsubscribe?token=");
+
+    const go = (url: string, method: "GET" | "HEAD" = "GET", ua: string | undefined = person) =>
+      env.app.inject({ method, url: path(url), headers: ua ? { "user-agent": ua } : {} });
+
+    // A link scanner first (HEAD): it still gets the address, but is kept apart.
+    const scan = await go(click, "HEAD");
+    expect(scan.statusCode).toBe(302);
+    expect(scan.headers.location).toBe("https://shop.example.com/offer?x=1");
+    // The person clicks twice.
+    for (let i = 0; i < 2; i++) {
+      const res = await go(click);
+      expect(res.statusCode).toBe(302);
+      expect(res.headers.location).toBe("https://shop.example.com/offer?x=1");
+      expect(res.headers["cache-control"]).toBe("no-store");
+    }
+    const counts = await env.owner.query("SELECT clicks FROM link_clicks WHERE message_id = $1", [msg.id]);
+    expect(counts.rows).toEqual([{ clicks: 2 }]);
+    const events = await env.owner.query(
+      "SELECT type, data->>'automated' AS automated FROM message_events WHERE message_id = $1 AND type IN ('clicked', 'opened') ORDER BY occurred_at",
+      [msg.id],
+    );
+    expect(events.rows).toEqual([
+      { type: "clicked", automated: "true" },
+      { type: "clicked", automated: "false" },
+    ]);
+
+    // Opens: the pixel is a GIF and is recorded once.
+    for (let i = 0; i < 2; i++) {
+      const res = await go(pixel);
+      expect(res.statusCode).toBe(200);
+      expect(res.headers["content-type"]).toBe("image/gif");
+    }
+    const m = await env.owner.query("SELECT first_opened_at, first_clicked_at FROM messages WHERE id = $1", [
+      msg.id,
+    ]);
+    expect(m.rows[0].first_opened_at).not.toBeNull();
+    expect(m.rows[0].first_clicked_at).not.toBeNull();
+    const outbox = await env.owner.query(
+      "SELECT event_type, payload FROM outbox_events WHERE subject_id = $1 ORDER BY occurred_at",
+      [msg.id],
+    );
+    expect(outbox.rows.map((r) => r.event_type)).toEqual(["message.clicked", "message.opened"]);
+    expect(outbox.rows[0].payload).toMatchObject({
+      contact_id: who.id,
+      source_type: "campaign",
+      source_id: c.id,
+      url: "https://shop.example.com/offer?x=1",
+    });
+
+    // Both appear on the contact's timeline.
+    await env.services.tracking.projectTimeline();
+    const timeline = await env.owner.query(
+      "SELECT type FROM contact_events WHERE contact_id = $1 AND type LIKE 'message.%' ORDER BY type",
+      [who.id],
+    );
+    expect(timeline.rows.map((r) => r.type)).toEqual(["message.clicked", "message.opened"]);
+
+    // Forged tokens, and the pixel's token used as a link, never redirect.
+    const token = click.split("/").pop()!;
+    const forged = token.slice(0, 10) + (token[10] === "A" ? "B" : "A") + token.slice(11);
+    const bad = await env.app.inject({ method: "GET", url: `/api/v1/public/r/${forged}` });
+    expect(bad.statusCode).toBe(404);
+    expect(bad.headers.location).toBeUndefined();
+    expect((await go(pixel.replace("/public/o/", "/public/r/"))).statusCode).toBe(404);
+    // A forged pixel still answers with the GIF, and records nothing.
+    expect((await env.app.inject({ method: "GET", url: `/api/v1/public/o/${forged}` })).statusCode).toBe(200);
+  });
+
+  it("leaves links alone when click tracking is off, and adds no pixel unless opens are tracked", async () => {
+    const o = await sendingOrg("Plain Co");
+    const { listId, contacts } = await seedList(o, 1);
+    const c = await readyCampaign(o, listId, { track_clicks: false });
+    await o.client.post(`/campaigns/${c.id}/launch`, {});
+    await runDispatch(o.orgId, c.id);
+    const msg = await emailOf(c.id, contacts[0]!.id);
+    expect(msg.html).toContain('href="https://shop.example.com/offer?x=1"');
+    expect(msg.html).not.toContain("/public/r/");
+    expect(msg.html).not.toContain("/public/o/");
+  });
+
+  it("MSG-06: the hourly limit holds sending back and tries again later", async () => {
+    const o = await sendingOrg("Rate Co");
+    const base = {
+      frequency_cap_count: 3,
+      frequency_cap_days: 7,
+      quiet_hours_start: null,
+      quiet_hours_end: null,
+    };
+    expectStatus(await o.client.req("PUT", "/sending/policy", { ...base, max_per_hour: 50 }), 422);
+    const p = data(await o.client.req("PUT", "/sending/policy", { ...base, max_per_hour: 100 }));
+    expect(p.max_per_hour).toBe(100);
+    const { listId } = await seedList(o, 150);
+    const c = await readyCampaign(o, listId);
+    await o.client.post(`/campaigns/${c.id}/launch`, {});
+    expect(await dispatcher.dispatch(o.orgId, c.id)).toBe("snapshot: 150 recipients, 0 excluded");
+    expect(await dispatcher.dispatch(o.orgId, c.id)).toBe("queued 100, 50 left");
+    expect(await dispatcher.dispatch(o.orgId, c.id)).toBe("waiting (hourly limit reached)");
+    const job = await env.owner.query("SELECT run_at FROM graphile_worker.jobs WHERE key = $1", [
+      `campaign:${c.id}`,
+    ]);
+    expect(new Date(job.rows[0].run_at).getTime()).toBeGreaterThan(env.clock.now().getTime() + 4 * 60_000);
+    // Without a limit the rest goes.
+    expectStatus(await o.client.req("PUT", "/sending/policy", { ...base, max_per_hour: null }), 200);
+    expect(await dispatcher.dispatch(o.orgId, c.id)).toBe("queued 50, 0 left");
+  });
+
+  // Last in the file: it moves the test clock forward by most of a day.
+  it("CMP-06: sends at the same clock time in each contact's time zone", async () => {
+    const o = await sendingOrg("Local Co");
+    const { listId, contacts } = await seedList(o, 3);
+    const [india, newYork, unknown] = contacts as [
+      (typeof contacts)[0],
+      (typeof contacts)[0],
+      (typeof contacts)[0],
+    ];
+    await env.owner.query("UPDATE contacts SET time_zone = 'Asia/Kolkata' WHERE id = $1", [india.id]);
+    await env.owner.query("UPDATE contacts SET time_zone = 'America/New_York' WHERE id = $1", [newYork.id]);
+
+    // A clock time that UTC+14 reaches in 2 minutes, chosen in the organization's zone (Berlin).
+    const wall = wallTime(new Date(env.clock.now().getTime() + 2 * 60_000 + 59_000), "Etc/GMT-14");
+    const start = zonedInstant(wall, "Etc/GMT-14");
+    const scheduledAt = zonedInstant(wall, "Europe/Berlin");
+
+    // Contact-local sending needs a time, and one far enough ahead.
+    const draft = await readyCampaign(o, listId, { send_time: "contact_local" });
+    const blocked = data(await o.client.get(`/campaigns/${draft.id}/readiness`));
+    expect(blocked.blocking.map((b: { code: string }) => b.code)).toContain("local_time_needs_schedule");
+    const soon = new Date(env.clock.now().getTime() + 30 * 60_000).toISOString();
+    expectStatus(await o.client.patch(`/campaigns/${draft.id}`, { scheduled_at: soon }), 200);
+    const tooSoon = data(await o.client.get(`/campaigns/${draft.id}/readiness`));
+    expect(tooSoon.blocking.map((b: { code: string }) => b.code)).toContain("schedule_in_past");
+
+    const c = await readyCampaign(o, listId, {
+      send_time: "contact_local",
+      scheduled_at: scheduledAt.toISOString(),
+    });
+    expect(data(await o.client.post(`/campaigns/${c.id}/launch`, {})).status).toBe("scheduled");
+    const job = await env.owner.query("SELECT run_at FROM graphile_worker.jobs WHERE key = $1", [
+      `campaign:${c.id}`,
+    ]);
+    expect(new Date(job.rows[0].run_at).toISOString()).toBe(start.toISOString());
+    expect(await dispatcher.dispatch(o.orgId, c.id)).toBe("skipped (not due)");
+
+    env.clock.advance(start.getTime() + 1000 - env.clock.now().getTime());
+    expect(await dispatcher.dispatch(o.orgId, c.id)).toBe("snapshot: 3 recipients, 0 excluded");
+    const due = (
+      await env.owner.query<{ contact_id: string; send_at: Date }>(
+        "SELECT contact_id, send_at FROM campaign_recipients WHERE campaign_id = $1",
+        [c.id],
+      )
+    ).rows;
+    const at = (id: string) => due.find((d) => d.contact_id === id)!.send_at.toISOString();
+    expect(at(india.id)).toBe(zonedInstant(wall, "Asia/Kolkata").toISOString());
+    expect(at(newYork.id)).toBe(zonedInstant(wall, "America/New_York").toISOString());
+    expect(at(unknown.id)).toBe(scheduledAt.toISOString());
+
+    // Nobody is due yet (India is the earliest of the three): the next run waits for India.
+    expect(await dispatcher.dispatch(o.orgId, c.id)).toBe("queued 0, 3 left");
+    const next = await env.owner.query("SELECT run_at FROM graphile_worker.jobs WHERE key = $1", [
+      `campaign:${c.id}`,
+    ]);
+    expect(new Date(next.rows[0].run_at).toISOString()).toBe(at(india.id));
+
+    for (const [id, left] of [
+      [india.id, 2],
+      [unknown.id, 1],
+      [newYork.id, 0],
+    ] as const) {
+      env.clock.advance(new Date(at(id)).getTime() + 1000 - env.clock.now().getTime());
+      expect(await dispatcher.dispatch(o.orgId, c.id)).toBe(`queued 1, ${left} left`);
+    }
+    const done = await env.owner.query("SELECT status FROM campaigns WHERE id = $1", [c.id]);
+    expect(done.rows[0].status).toBe("completed");
   });
 });

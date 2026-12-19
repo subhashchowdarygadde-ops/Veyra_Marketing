@@ -20,6 +20,8 @@ export default function SendingPolicyPage() {
   const [quietOn, setQuietOn] = useState(false);
   const [start, setStart] = useState("21:00");
   const [end, setEnd] = useState("08:00");
+  const [rateOn, setRateOn] = useState(false);
+  const [perHour, setPerHour] = useState(10000);
   const [saved, setSaved] = useState(false);
   const fields = save.error instanceof ApiError ? save.error.fieldErrors() : {};
 
@@ -32,6 +34,8 @@ export default function SendingPolicyPage() {
     setQuietOn(p.quiet_hours_start !== null);
     setStart(p.quiet_hours_start ?? "21:00");
     setEnd(p.quiet_hours_end ?? "08:00");
+    setRateOn(p.max_per_hour !== null);
+    setPerHour(p.max_per_hour ?? 10000);
   }, [policy.data]);
 
   async function submit(e: FormEvent) {
@@ -43,6 +47,7 @@ export default function SendingPolicyPage() {
         frequency_cap_days: days,
         quiet_hours_start: quietOn ? start : null,
         quiet_hours_end: quietOn ? end : null,
+        max_per_hour: rateOn ? perHour : null,
       }),
     );
     if (p) {
@@ -172,6 +177,29 @@ export default function SendingPolicyPage() {
                 />
               </Field>
             </div>
+          )}
+          <h2>Sending rate</h2>
+          <label className="row">
+            <input
+              type="checkbox"
+              checked={rateOn}
+              disabled={!canManage}
+              onChange={(e) => setRateOn(e.target.checked)}
+            />
+            Limit how many campaign emails go out each hour (useful while a new domain warms up)
+          </label>
+          {rateOn && (
+            <Field label="Emails an hour (100 to 1,000,000)" name="max-per-hour" error={fields.max_per_hour}>
+              <input
+                id="max-per-hour"
+                type="number"
+                min={100}
+                max={1000000}
+                value={perHour}
+                disabled={!canManage}
+                onChange={(e) => setPerHour(Number(e.target.value))}
+              />
+            </Field>
           )}
           {saved && <Notice>Sending policy saved.</Notice>}
           {canManage && (

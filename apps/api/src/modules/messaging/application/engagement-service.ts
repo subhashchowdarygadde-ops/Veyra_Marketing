@@ -24,7 +24,7 @@ export interface TrackingOptions {
 }
 
 /**
- * Click and open tracking (EML-05). When a message is queued its web links are replaced by signed
+ * Click and open tracking (EML-04). When a message is queued its web links are replaced by signed
  * redirect links and, if asked, the open pixel is added. A click records the first click on each
  * link (`message.clicked`, once per link) and goes on to the address; an open records the first open
  * (`message.opened`). Clicks that look like link scanners are kept apart and not reported.
@@ -99,7 +99,11 @@ export class EngagementService {
         tx,
       );
       if (!message.first_clicked_at)
-        await tx.updateTable("messages").set({ first_clicked_at: now }).where("id", "=", message.id).execute();
+        await tx
+          .updateTable("messages")
+          .set({ first_clicked_at: now })
+          .where("id", "=", message.id)
+          .execute();
       if (recorded && message.contact_id && message.source_id && isSource(message.source_type))
         await enqueueEvent(tx, systemContext(claims.orgId, newId()), {
           type: "message.clicked",
@@ -125,7 +129,10 @@ export class EngagementService {
     return withTenant(this.db, claims.orgId, async (tx) => {
       const message = await this.message(tx, claims.messageId);
       if (!message) return true;
-      const recorded = await this.recordEvent(tx, claims.orgId, message.id, "opened", { dedupe: "open", data: {} });
+      const recorded = await this.recordEvent(tx, claims.orgId, message.id, "opened", {
+        dedupe: "open",
+        data: {},
+      });
       if (!recorded) return true;
       await tx
         .updateTable("messages")
@@ -181,7 +188,9 @@ export class EngagementService {
         dedupe_key: e.dedupe,
         occurred_at: this.clock.now(),
       })
-      .onConflict((oc) => oc.columns(["message_id", "dedupe_key"]).where("dedupe_key", "is not", null).doNothing())
+      .onConflict((oc) =>
+        oc.columns(["message_id", "dedupe_key"]).where("dedupe_key", "is not", null).doNothing(),
+      )
       .returning("id")
       .executeTakeFirst();
     return !!inserted;

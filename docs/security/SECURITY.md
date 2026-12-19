@@ -79,6 +79,7 @@ Approval workflows (org policy): campaigns above N recipients, journey publishes
 - Auto-pause: org bounce rate > 5% or complaint rate > 0.3% in rolling 24 h (warning at 2% / 0.1%). Resume requires ops review.
 - Content checks: links scanned against Safe Browsing-type lists (adapter), known phishing patterns, URL shorteners flagged.
 - Built (Phase 3 slice 3c): campaign recipients need email consent and an address that is not suppressed; launching from 10,000 recipients asks for the count to be typed; optional four-eyes approval; every campaign email has a signed unsubscribe link and RFC 8058 one-click headers, and must show the brand's postal address. Unsubscribe tokens use their own HMAC key, carry no personal data in clear beyond ids, and the page needs a click (link scanners do not unsubscribe people).
+- Built (Phase 3 slice 3c part 2): tracked links and the open pixel use signed tokens (HMAC key of their own, 96-bit tag) that name only ids; the address a click goes to is stored when the email is queued and looked up, so the redirect endpoint cannot be used as an open redirect, and a token that is not valid gets a plain page, never a redirect. Redirects send `Referrer-Policy: no-referrer` and `Cache-Control: no-store`; no cookies are set. Open tracking is off by default and labelled as unreliable. Clicks that look like link scanners are not counted. Both endpoints are rate limited per IP.
 - Ops console for VEYRA staff: review queue, org sending status, kill switch per org.
 
 ## 5. Privacy and compliance support

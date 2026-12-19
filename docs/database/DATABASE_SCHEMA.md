@@ -194,6 +194,19 @@ All four have forced row-level security.
 
 Function `app_find_message_by_provider_id(provider, id)` (SECURITY DEFINER) finds a message's organization for a provider event; `app_messaging_cleanup()` now also drops webhooks older than 30 days.
 
+### Engagement as built — `database/migrations/0012_engagement.up.sql` (Phase 3, slice 3c part 2)
+
+| Table / column | Owner module | Notes |
+|---|---|---|
+| `tracked_links` | messaging | id, source_type (campaign, journey), source_id, url (http(s), ≤ 2,048). Unique (org, source_type, source_id, url): one row per distinct address of a campaign |
+| `link_clicks` | messaging | PK (message_id, link_id), clicks, first_at, last_at. Clicks by people only (scanner clicks are only in `message_events`) |
+| `messages.first_opened_at`, `messages.first_clicked_at` | messaging | Set once, for reports |
+| `sending_policies.max_per_hour` | messaging | 100 to 1,000,000 or null (no limit) |
+| `campaigns.track_clicks` (default true), `track_opens` (default false), `send_time` (organization, contact_local) | campaigns | |
+| `campaign_recipients.send_at` | campaigns | When the email is due (contact-local sending); partial index (campaign_id, send_at) on pending rows |
+
+Both tables have forced row-level security. `message_events` gets `opened` and `clicked` events with dedupe keys `open`, `click:{link}` and `automated-click:{link}`.
+
 ### Audience (`audience`, `consent`, `tracking`, `segmentation`) — Phase 0 design
 | Table | Key columns | Indexes |
 |---|---|---|

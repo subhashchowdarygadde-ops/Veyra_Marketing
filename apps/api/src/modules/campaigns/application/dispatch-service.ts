@@ -185,7 +185,7 @@ export class DispatchService {
     if (!prepared.render)
       return this.fail(tx, orgId, c.id, "The content can no longer be rendered: fix it in a copy");
 
-    // The organization's hourly limit, if it has one (MSG-05): wait and try again when it is reached.
+    // The organization's hourly limit, if it has one (MSG-06): wait and try again when it is reached.
     const allowance = await this.ports.hourlyAllowance(tx, orgId);
     if (allowance === 0) {
       await this.next(tx, orgId, c.id, new Date(this.clock.now().getTime() + RATE_LIMIT_WAIT_MS));
