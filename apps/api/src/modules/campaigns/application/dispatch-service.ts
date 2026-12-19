@@ -1,0 +1,344 @@
+import { EmailDocument } from "@veyra-marketing/content-model";
+import { personalizationContext } from "@veyra-marketing/content-model/render";
+import { audit } from "../../../shared/audit.js";
+import type { Clock } from "../../../shared/clock.js";
+import { systemContext } from "../../../shared/context.js";
+import { withTenant, type Db, type Tx } from "../../../shared/db.js";
+import type { CampaignAudience, CampaignUtm } from "../../../shared/db-schema.js";
+import { AppError } from "../../../shared/errors.js";
+import { newId } from "../../../shared/ids.js";
+import { enqueueJob } from "../../../shared/jobs.js";
+import { addUtm, ownHosts } from "../domain/campaign.js";
+import { resolveAudience } from "./audience.js";
+import { CAMPAIGN_DISPATCH_TASK } from "./campaign-service.js";
+import type { CampaignPorts } from "./ports.js";
+
+/** Messages queued per job run; the next batch is a new job (and a new transaction). */
+export const DISPATCH_BATCH = 500;
+
+/**
+ * Sends a launched campaign (worker, campaigns:dispatch). Each run does one step in one transaction:
+ * start a scheduled campaign when it is due, take the audience snapshot (CMP-03), or render and queue
+ * the next batch of recipients through the messaging pipeline. Pausing or cancelling takes effect at
+ * the next step. Every marketing email carries the unsubscribe link and the RFC 8058 one-click
+ * List-Unsubscribe headers (EML-03).
+ */
+export class DispatchService {
+  constructor(
+    private readonly db: Db,
+    private readonly clock: Clock,
+    private readonly ports: CampaignPorts,
+  ) {}
+
+  async dispatch(orgId: string, campaignId: string, lastAttempt = false): Promise<string> {
+    try {
+      return await withTenant(this.db, orgId, (tx) => this.step(tx, orgId, campaignId));
+    } catch (err) {
+      if (!lastAttempt) throw err;
+      // Out of retries: the campaign stops as failed instead of staying "sending" for ever.
+      await withTenant(this.db, orgId, async (tx) => {
+        await this.fail(
+          tx,
+          orgId,
+          campaignId,
+          "Sending stopped because of an internal error. Contact support.",
+        );
+      });
+      return `failed (${(err as Error).message})`;
+    }
+  }
+
+  private async step(tx: Tx, orgId: string, id: string): Promise<string> {
+    const c = await tx
+      .selectFrom("campaigns")
+      .selectAll()
+      .where("id", "=", id)
+      .forUpdate()
+      .executeTakeFirst();
+    if (!c) return "skipped (not found)";
+    const now = this.clock.now();
+    if (c.status === "scheduled") {
+      // A job left over from an earlier schedule: the current one runs at the new time.
+      if (c.scheduled_at && c.scheduled_at.getTime() > now.getTime()) return "skipped (not due)";
+      await tx
+        .updateTable("campaigns")
+        .set({ status: "sending", sending_started_at: now, version: c.version + 1 })
+        .where("id", "=", id)
+        .execute();
+      c.status = "sending";
+      c.version += 1;
+    }
+    if (c.status !== "sending") return `skipped (${c.status})`;
+
+    const paused = await this.ports.sendingPaused(tx, orgId);
+    if (paused) {
+      await tx
+        .updateTable("campaigns")
+        .set({
+          status: "paused",
+          status_reason: `Sending is paused for your organization: ${paused}`,
+          version: c.version + 1,
+        })
+        .where("id", "=", id)
+        .execute();
+      await audit(tx, systemContext(orgId, newId()), {
+        action: "campaign.paused",
+        subjectType: "campaign",
+        subjectId: id,
+        brandId: c.brand_id,
+        changes: { reason: paused },
+      });
+      return "paused (organization sending paused)";
+    }
+
+    if (c.recipient_count === null) return this.snapshot(tx, orgId, c);
+    return this.batch(tx, orgId, c);
+  }
+
+  /** The audience as it is when sending starts: eligible recipients and exclusions with reasons. */
+  private async snapshot(tx: Tx, orgId: string, c: Campaign): Promise<string> {
+    const r = await resolveAudience(tx, orgId, c.audience, this.ports);
+    const rows = [
+      ...r.recipients.map((x) => ({
+        contact_id: x.contact_id,
+        email: x.email,
+        status: "pending" as const,
+        reason: null,
+      })),
+      ...r.excluded.map((x) => ({
+        contact_id: x.contact_id,
+        email: x.email,
+        status: "excluded" as const,
+        reason: x.reason,
+      })),
+    ];
+    for (let i = 0; i < rows.length; i += 1000)
+      await tx
+        .insertInto("campaign_recipients")
+        .values(rows.slice(i, i + 1000).map((x) => ({ ...x, organization_id: orgId, campaign_id: c.id })))
+        .onConflict((oc) => oc.columns(["campaign_id", "contact_id"]).doNothing())
+        .execute();
+    const empty = r.recipients.length === 0;
+    await tx
+      .updateTable("campaigns")
+      .set({
+        recipient_count: r.recipients.length,
+        excluded_count: r.excluded.length,
+        exclusions: JSON.stringify(r.exclusions),
+        ...(empty
+          ? {
+              status: "completed",
+              status_reason: "Nobody in the audience could receive it",
+              finished_at: this.clock.now(),
+            }
+          : {}),
+        version: c.version + 1,
+      })
+      .where("id", "=", c.id)
+      .execute();
+    await audit(tx, systemContext(orgId, newId()), {
+      action: "campaign.snapshot_taken",
+      subjectType: "campaign",
+      subjectId: c.id,
+      brandId: c.brand_id,
+      changes: { recipients: r.recipients.length, excluded: r.excluded.length, exclusions: r.exclusions },
+    });
+    if (!empty) await this.next(tx, orgId, c.id);
+    return `snapshot: ${r.recipients.length} recipients, ${r.excluded.length} excluded`;
+  }
+
+  private async batch(tx: Tx, orgId: string, c: Campaign): Promise<string> {
+    const ctx = systemContext(orgId, newId());
+    let sender;
+    try {
+      sender = await this.ports.usableSender(tx, ctx, c.sender_identity_id ?? "", c.brand_id);
+    } catch (err) {
+      if (!(err instanceof AppError)) throw err;
+      return this.fail(tx, orgId, c.id, `The sender address cannot send: ${err.message}`);
+    }
+    const prepared = await this.ports.prepare(tx, c.brand_id, {
+      subject: c.subject,
+      preheader: c.preheader,
+      document: EmailDocument.parse(c.document),
+    });
+    if (!prepared.render)
+      return this.fail(tx, orgId, c.id, "The content can no longer be rendered: fix it in a copy");
+
+    const pending = await tx
+      .selectFrom("campaign_recipients")
+      .select(["contact_id", "email"])
+      .where("campaign_id", "=", c.id)
+      .where("status", "=", "pending")
+      .orderBy("contact_id")
+      .limit(DISPATCH_BATCH)
+      .execute();
+    const contacts = pending.length
+      ? await tx
+          .selectFrom("contacts")
+          .select([
+            "id",
+            "primary_email",
+            "first_name",
+            "last_name",
+            "primary_phone",
+            "company_name",
+            "job_title",
+            "city",
+            "region",
+            "country",
+            "attributes",
+          ])
+          .where(
+            "id",
+            "in",
+            pending.map((p) => p.contact_id),
+          )
+          .execute()
+      : [];
+    const byId = new Map(contacts.map((x) => [x.id, x]));
+    const hosts = ownHosts(this.ports.ownUrls);
+    let queued = 0;
+    for (const p of pending) {
+      const contact = byId.get(p.contact_id);
+      const done = (status: "queued" | "skipped", reason: string | null, messageId: string | null = null) =>
+        tx
+          .updateTable("campaign_recipients")
+          .set({ status, reason, message_id: messageId })
+          .where("campaign_id", "=", c.id)
+          .where("contact_id", "=", p.contact_id)
+          .execute();
+      // The address was checked for consent and suppression when the snapshot was taken.
+      if (!contact || contact.primary_email?.toLowerCase() !== p.email) {
+        await done("skipped", "address_changed");
+        continue;
+      }
+      const links = this.ports.links(orgId, contact.id, c.brand_id, c.id);
+      let rendered;
+      try {
+        rendered = await prepared.render(
+          personalizationContext({
+            contact: {
+              first_name: contact.first_name,
+              last_name: contact.last_name,
+              email: contact.primary_email,
+              phone: contact.primary_phone,
+              company_name: contact.company_name,
+              job_title: contact.job_title,
+              city: contact.city,
+              region: contact.region,
+              country: contact.country,
+              attributes: contact.attributes ?? {},
+            },
+            organization_name: prepared.names.organization,
+            brand_name: prepared.names.brand,
+            unsubscribe_url: links.unsubscribe_url,
+            preferences_url: links.preferences_url,
+          }),
+        );
+      } catch {
+        await done("skipped", "render_failed");
+        continue;
+      }
+      const message = await this.ports.queue(tx, orgId, {
+        brand_id: c.brand_id,
+        category: "marketing",
+        source_type: "campaign",
+        source_id: c.id,
+        contact_id: contact.id,
+        to: p.email!,
+        sender,
+        subject: rendered.subject || c.name,
+        html: addUtm(rendered.html, c.utm, hosts),
+        text: rendered.text,
+        headers: {
+          "List-Unsubscribe": `<${links.one_click_url}>`,
+          "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
+        },
+        idempotency_key: `campaign:${c.id}:${contact.id}`,
+        created_by: c.launched_by,
+      });
+      await done("queued", null, message.id);
+      queued++;
+    }
+    const left = await tx
+      .selectFrom("campaign_recipients")
+      .select((eb) => eb.fn.countAll<string>().as("n"))
+      .where("campaign_id", "=", c.id)
+      .where("status", "=", "pending")
+      .executeTakeFirstOrThrow();
+    const remaining = Number(left.n);
+    await tx
+      .updateTable("campaigns")
+      .set({
+        queued_count: c.queued_count + queued,
+        ...(remaining === 0 ? { status: "completed", finished_at: this.clock.now() } : {}),
+        version: c.version + 1,
+      })
+      .where("id", "=", c.id)
+      .execute();
+    if (remaining > 0) await this.next(tx, orgId, c.id);
+    else
+      await audit(tx, ctx, {
+        action: "campaign.completed",
+        subjectType: "campaign",
+        subjectId: c.id,
+        brandId: c.brand_id,
+        changes: { queued: c.queued_count + queued },
+      });
+    return `queued ${queued}, ${remaining} left`;
+  }
+
+  private async next(tx: Tx, orgId: string, id: string) {
+    await enqueueJob(
+      tx,
+      CAMPAIGN_DISPATCH_TASK,
+      { organization_id: orgId, campaign_id: id },
+      { jobKey: `campaign:${id}`, maxAttempts: 5 },
+    );
+  }
+
+  private async fail(tx: Tx, orgId: string, id: string, reason: string): Promise<string> {
+    const c = await tx
+      .selectFrom("campaigns")
+      .select(["brand_id", "status", "version"])
+      .where("id", "=", id)
+      .forUpdate()
+      .executeTakeFirst();
+    if (!c || !["scheduled", "sending"].includes(c.status)) return "skipped";
+    await tx
+      .updateTable("campaign_recipients")
+      .set({ status: "skipped", reason: "campaign_failed" })
+      .where("campaign_id", "=", id)
+      .where("status", "=", "pending")
+      .execute();
+    await tx
+      .updateTable("campaigns")
+      .set({ status: "failed", status_reason: reason, finished_at: this.clock.now(), version: c.version + 1 })
+      .where("id", "=", id)
+      .execute();
+    await audit(tx, systemContext(orgId, newId()), {
+      action: "campaign.failed",
+      subjectType: "campaign",
+      subjectId: id,
+      brandId: c.brand_id,
+      changes: { reason },
+    });
+    return `failed (${reason})`;
+  }
+}
+
+interface Campaign {
+  id: string;
+  brand_id: string;
+  name: string;
+  status: string;
+  subject: string;
+  preheader: string;
+  document: unknown;
+  audience: CampaignAudience;
+  utm: CampaignUtm | null;
+  sender_identity_id: string | null;
+  queued_count: number;
+  launched_by: string | null;
+  version: number;
+}

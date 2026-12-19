@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { quickAddJob, runOnce } from "graphile-worker";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { starterDocument } from "@veyra-marketing/content-model";
 import { loadConfig } from "../src/config.js";
 import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -17,10 +18,15 @@ import {
   WEBHOOK_PROCESS_TASK,
   messagingTasks,
 } from "../src/tasks/messaging.js";
+import { CAMPAIGN_DISPATCH_TASK, campaignTasks } from "../src/tasks/campaigns.js";
 import { SYSTEM_EMAIL_TASK, systemEmailTask, type SystemEmail } from "../src/tasks/system-email.js";
 import { OWNER_URL, appUrl } from "./env.js";
 
 const CAPTURE = { mode: "capture" as const, region: "test-region-1", allowlist: [] };
+const LINKS = {
+  urls: { web: "http://localhost:3000", api: "http://localhost:4000" },
+  secret: "worker-test-secret-that-is-long-enough-0123456789",
+};
 
 let owner: pg.Pool;
 beforeAll(() => (owner = new pg.Pool({ connectionString: OWNER_URL, max: 2 })));
@@ -124,6 +130,7 @@ describe("audience tasks", () => {
         clock: systemClock,
         storage: createStorage({ driver: "local", localDir: dir }),
         sending: CAPTURE,
+        ...LINKS,
       }),
     );
     try {
@@ -184,6 +191,7 @@ describe("segment tasks", () => {
         clock: systemClock,
         storage: createStorage({ driver: "local", localDir: tmpdir() }),
         sending: CAPTURE,
+        ...LINKS,
       }),
     );
     try {
@@ -248,6 +256,7 @@ describe("tracking tasks", () => {
         clock: systemClock,
         storage: createStorage({ driver: "local", localDir: tmpdir() }),
         sending: CAPTURE,
+        ...LINKS,
       }),
     );
     try {
@@ -307,6 +316,7 @@ describe("messaging tasks", () => {
         clock: systemClock,
         storage: createStorage({ driver: "local", localDir: tmpdir() }),
         sending: CAPTURE,
+        ...LINKS,
         emailProvider: {
           name: "ses",
           registerDomain: async () => "pending",
@@ -382,11 +392,155 @@ describe("messaging tasks", () => {
   });
 });
 
+describe("campaign tasks", () => {
+  it("sends a launched campaign: snapshot, batch, then each email through the provider", async () => {
+    const { db } = createDb(appUrl(), 2);
+    const sent: { to: string; headers: Record<string, string>; html: string }[] = [];
+    const handlers = createJobHandlers({
+      db,
+      clock: systemClock,
+      storage: createStorage({ driver: "local", localDir: tmpdir() }),
+      sending: CAPTURE,
+      ...LINKS,
+      emailProvider: {
+        name: "ses",
+        registerDomain: async () => "pending",
+        send: async (_tx, e) => {
+          sent.push({ to: e.to, headers: e.headers, html: e.html });
+          return { status: "accepted", providerMessageId: `p-${e.messageId}` };
+        },
+      },
+    });
+    const taskList = { ...campaignTasks(handlers), ...messagingTasks(handlers) };
+    const org = randomUUID();
+    const [brand, domain, sender, list, contact, campaign] = Array.from({ length: 6 }, () => randomUUID());
+    try {
+      await owner.query(
+        `INSERT INTO organizations (id, slug, legal_name, display_name, country, default_locale, time_zone, currency, data_region)
+         VALUES ($1, $2, 'C', 'Campaign Org', 'IN', 'en-IN', 'Asia/Kolkata', 'INR', 'ap-south-1')`,
+        [org, `c-${org.slice(0, 8)}`],
+      );
+      await owner.query(
+        `INSERT INTO brands (id, organization_id, name, slug, is_default, footer_address)
+         VALUES ($1, $2, 'Main', 'main', true, '{"lines": ["1 MG Road"], "city": "Bengaluru", "country": "IN"}')`,
+        [brand, org],
+      );
+      await owner.query(
+        `INSERT INTO sending_domains (id, organization_id, domain, status, dkim_selector, dkim_public_key, dkim_private_key, mail_from_domain)
+         VALUES ($1, $2, 'camp.test', 'verified', 'vm1', 'k', 'k', 'bounce.camp.test')`,
+        [domain, org],
+      );
+      await owner.query(
+        `INSERT INTO sender_identities (id, organization_id, sending_domain_id, from_name, from_email)
+         VALUES ($1, $2, $3, 'Camp', 'news@camp.test')`,
+        [sender, org, domain],
+      );
+      await owner.query("INSERT INTO lists (id, organization_id, name) VALUES ($1, $2, 'L')", [list, org]);
+      await owner.query(
+        "INSERT INTO contacts (id, organization_id, primary_email, first_name) VALUES ($1, $2, 'asha@example.org', 'Asha')",
+        [contact, org],
+      );
+      const record = randomUUID();
+      await owner.query(
+        `INSERT INTO consent_records (id, organization_id, contact_id, channel, status, basis, source, actor_type)
+         VALUES ($1, $2, $3, 'email', 'opted_in', 'consent', 'form', 'contact')`,
+        [record, org, contact],
+      );
+      await owner.query(
+        `INSERT INTO contact_subscriptions (id, organization_id, contact_id, channel, status, basis, record_id)
+         VALUES (gen_random_uuid(), $1, $2, 'email', 'opted_in', 'consent', $3)`,
+        [org, contact, record],
+      );
+      await owner.query(
+        "INSERT INTO list_memberships (organization_id, list_id, contact_id) VALUES ($1, $2, $3)",
+        [org, list, contact],
+      );
+      const doc = starterDocument();
+      for (const sec of doc.sections)
+        for (const col of sec.columns) {
+          col.blocks = col.blocks.filter((b) => b.type !== "logo");
+          for (const b of col.blocks) if (b.type === "button") b.url = "https://example.org/offer";
+        }
+      doc.sections[0]!.columns[0]!.blocks.unshift({
+        id: "greeting",
+        type: "text",
+        html: "<p>Hi {{ contact.first_name }}</p>",
+        align: "left",
+      });
+      await owner.query(
+        `INSERT INTO campaigns (id, organization_id, brand_id, name, status, sender_identity_id, subject, document, audience)
+         VALUES ($1, $2, $3, 'Launch', 'sending', $4, 'Hello {{ contact.first_name }}', $5, $6)`,
+        [
+          campaign,
+          org,
+          brand,
+          sender,
+          JSON.stringify(doc),
+          JSON.stringify({
+            include_lists: [list],
+            include_segments: [],
+            exclude_lists: [],
+            exclude_segments: [],
+          }),
+        ],
+      );
+      await quickAddJob({ connectionString: appUrl() }, CAMPAIGN_DISPATCH_TASK, {
+        organization_id: org,
+        campaign_id: campaign,
+      });
+      // Each run handles the jobs that are due: dispatch steps queue the next one and the email.
+      for (let i = 0; i < 4; i++) await runOnce({ connectionString: appUrl(), taskList });
+      const c = await owner.query(
+        "SELECT status, recipient_count, queued_count FROM campaigns WHERE id = $1",
+        [campaign],
+      );
+      expect(c.rows[0]).toEqual({ status: "completed", recipient_count: 1, queued_count: 1 });
+      expect(sent).toHaveLength(1);
+      expect(sent[0]!.to).toBe("asha@example.org");
+      expect(sent[0]!.html).toContain("Hi Asha");
+      expect(sent[0]!.headers["List-Unsubscribe"]).toMatch(
+        /^<http:\/\/localhost:4000\/api\/v1\/public\/unsubscribe\/one-click\?token=/,
+      );
+      expect(await handlers[CAMPAIGN_DISPATCH_TASK]({ campaign_id: "x" }, { lastAttempt: false })).toBe(
+        false,
+      );
+    } finally {
+      await owner.query("DELETE FROM graphile_worker._private_jobs");
+      await owner.query("DELETE FROM organizations WHERE id = $1", [org]);
+      await db.destroy();
+    }
+  });
+});
+
 describe("configuration", () => {
+  const PROD = {
+    NODE_ENV: "production",
+    SESSION_SECRET: "a-production-secret-that-is-long-enough-0123456789abcdef",
+    API_PUBLIC_URL: "https://marketing.example.test",
+    WEB_PUBLIC_URL: "https://marketing.example.test",
+  };
+
+  it("needs the API's session secret, long and random in production, and https addresses", () => {
+    expect(() => loadConfig({ DATABASE_URL: "postgres://x@y/z" })).toThrow(/SESSION_SECRET/);
+    const s3 = {
+      STORAGE_DRIVER: "s3",
+      S3_BUCKET: "b",
+      AWS_REGION: "ap-south-1",
+      DATABASE_URL: "postgres://x@y/z",
+    };
+    expect(() => loadConfig({ ...PROD, ...s3, SESSION_SECRET: "replace-" + "x".repeat(60) })).toThrow(
+      /SESSION_SECRET/,
+    );
+    expect(() => loadConfig({ ...PROD, ...s3, WEB_PUBLIC_URL: "http://marketing.example.test" })).toThrow(
+      /https/,
+    );
+    expect(loadConfig({ ...PROD, ...s3 }).WEB_PUBLIC_URL).toBe("https://marketing.example.test");
+  });
+
   it("refuses .test domains without DNS in production", () => {
     expect(() =>
       loadConfig({
-        NODE_ENV: "production",
+        ...PROD,
         DATABASE_URL: "postgres://x@y/z",
         STORAGE_DRIVER: "s3",
         S3_BUCKET: "b",
@@ -397,15 +551,21 @@ describe("configuration", () => {
   });
 
   it("needs S3 storage in production", () => {
+    expect(() => loadConfig({ ...PROD, DATABASE_URL: "postgres://x@y/z", STORAGE_DRIVER: "local" })).toThrow(
+      /must be s3/,
+    );
     expect(() =>
-      loadConfig({ NODE_ENV: "production", DATABASE_URL: "postgres://x@y/z", STORAGE_DRIVER: "local" }),
-    ).toThrow(/must be s3/);
-    expect(() => loadConfig({ DATABASE_URL: "postgres://x@y/z", STORAGE_DRIVER: "s3" })).toThrow(/S3_BUCKET/);
+      loadConfig({
+        SESSION_SECRET: PROD.SESSION_SECRET,
+        DATABASE_URL: "postgres://x@y/z",
+        STORAGE_DRIVER: "s3",
+      }),
+    ).toThrow(/S3_BUCKET/);
   });
 
   it("refuses the log transport in production", () => {
-    expect(() =>
-      loadConfig({ NODE_ENV: "production", DATABASE_URL: "postgres://x@y/z", EMAIL_TRANSPORT: "log" }),
-    ).toThrow(/not allowed/);
+    expect(() => loadConfig({ ...PROD, DATABASE_URL: "postgres://x@y/z", EMAIL_TRANSPORT: "log" })).toThrow(
+      /not allowed/,
+    );
   });
 });

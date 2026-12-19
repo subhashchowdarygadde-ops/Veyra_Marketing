@@ -295,4 +295,40 @@ export function formsRoutes(app: FastifyInstance, s: FormsServices) {
       return ok(req, await s.preferences.view(req.body.token));
     },
   );
+
+  // Unsubscribe page (EML-03): the link in the footer opens a page that shows who sends the emails
+  // and a button that posts here, so link scanners cannot unsubscribe people.
+  r.post(
+    "/public/unsubscribe/view",
+    { schema: { body: z.object({ token: Token }).strict() }, config: anonymous(s.publicRateLimit * 4) },
+    async (req, reply) => {
+      reply.header("cache-control", "no-store");
+      return ok(req, await s.preferences.unsubscribeView(req.body.token));
+    },
+  );
+  r.post(
+    "/public/unsubscribe",
+    { schema: { body: z.object({ token: Token }).strict() }, config: anonymous(s.publicRateLimit) },
+    async (req) => ok(req, await s.preferences.unsubscribe(req.body.token, "link", publicRequest(req))),
+  );
+
+  // RFC 8058 one-click unsubscribe: mail clients POST "List-Unsubscribe=One-Click" (form-encoded) to
+  // the address in the List-Unsubscribe header, with the token in the URL. Any body is accepted.
+  app.register(async (scope) => {
+    scope.removeAllContentTypeParsers();
+    scope.addContentTypeParser("*", { parseAs: "string", bodyLimit: 4 * 1024 }, (_req, body, done) =>
+      done(null, body),
+    );
+    scope.withTypeProvider<ZodTypeProvider>().post(
+      "/public/unsubscribe/one-click",
+      {
+        schema: { querystring: z.object({ token: Token }) },
+        config: anonymous(s.publicRateLimit * 4),
+      },
+      async (req, reply) => {
+        reply.header("cache-control", "no-store");
+        return ok(req, await s.preferences.unsubscribe(req.query.token, "one_click", publicRequest(req)));
+      },
+    );
+  });
 }

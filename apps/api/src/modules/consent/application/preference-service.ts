@@ -19,6 +19,14 @@ interface LinkClaims {
   e: number;
 }
 
+interface UnsubscribeClaims {
+  /** organization, contact, brand, and what sent the email (e.g. "campaign:<id>") */
+  o: string;
+  c: string;
+  b: string | null;
+  s: string;
+}
+
 export interface PublicRequest {
   requestId: string;
   ip: string | null;
@@ -32,15 +40,21 @@ export interface PublicRequest {
  */
 export class PreferenceService {
   private readonly key: Buffer;
+  private readonly unsubscribeKey: Buffer;
 
   constructor(
     private readonly db: Db,
     private readonly clock: Clock,
     private readonly consent: ConsentService,
     secret: string,
+    private readonly webPublicUrl = "",
   ) {
     // A key of its own, derived from the server secret, so links cannot be mistaken for sessions.
     this.key = createHmac("sha256", secret).update("veyra-marketing:preference-links:v1").digest();
+    // Unsubscribe links have their own key: they never open the preference centre, and do not expire.
+    this.unsubscribeKey = createHmac("sha256", secret)
+      .update("veyra-marketing:unsubscribe-links:v1")
+      .digest();
   }
 
   /** A link to the preference centre for one contact (valid 30 days). */
@@ -60,6 +74,95 @@ export class PreferenceService {
       url: `${webPublicUrl.replace(/\/$/, "")}/preferences?token=${token}`,
       expires_at: new Date(exp * 1000),
     };
+  }
+
+  /**
+   * The links every marketing email carries (EML-03): the unsubscribe page (in the footer), the
+   * one-click address for the List-Unsubscribe header (RFC 8058) and the preference centre. The
+   * unsubscribe token names the organization, contact, brand and what sent the email; it does not
+   * expire, because people unsubscribe from old emails too.
+   */
+  emailLinks(
+    orgId: string,
+    contactId: string,
+    brandId: string | null,
+    sourceRef: string,
+    urls: { web: string; api: string },
+  ) {
+    const payload = Buffer.from(
+      JSON.stringify({ o: orgId, c: contactId, b: brandId, s: sourceRef } satisfies UnsubscribeClaims),
+    ).toString("base64url");
+    const token = `${payload}.${createHmac("sha256", this.unsubscribeKey).update(payload).digest("base64url")}`;
+    return {
+      unsubscribe_url: `${urls.web.replace(/\/$/, "")}/unsubscribe?token=${token}`,
+      one_click_url: `${urls.api.replace(/\/$/, "")}/api/v1/public/unsubscribe/one-click?token=${token}`,
+      preferences_url: this.link(orgId, contactId, brandId, urls.web).url,
+    };
+  }
+
+  /** What the unsubscribe page shows before the person confirms. */
+  async unsubscribeView(token: string) {
+    const claims = this.verifyUnsubscribe(token);
+    return withTenant(this.db, claims.o, async (tx) => {
+      const contact = await tx
+        .selectFrom("contacts")
+        .select(["id", "primary_email"])
+        .where("id", "=", claims.c)
+        .executeTakeFirst();
+      if (!contact?.primary_email) throw new AppError("not_found", "This link is no longer valid");
+      const org = await tx
+        .selectFrom("organizations")
+        .select(["display_name"])
+        .where("id", "=", claims.o)
+        .executeTakeFirstOrThrow();
+      const brand = claims.b
+        ? await tx.selectFrom("brands").select(["name"]).where("id", "=", claims.b).executeTakeFirst()
+        : null;
+      const sub = await tx
+        .selectFrom("contact_subscriptions")
+        .select("status")
+        .where("contact_id", "=", contact.id)
+        .where("channel", "=", "email")
+        .where("topic_id", "is", null)
+        .executeTakeFirst();
+      return {
+        organization: org.display_name,
+        brand: brand?.name ?? null,
+        email: identifierHint("email", contact.primary_email.toLowerCase()),
+        unsubscribed: sub?.status === "opted_out",
+        preferences_url: this.link(claims.o, contact.id, claims.b, this.webPublicUrl).url,
+      };
+    });
+  }
+
+  /**
+   * Unsubscribes the contact from email marketing: opted out in the consent ledger, with the email
+   * that carried the link as the source. "one_click" is the mail client's POST (RFC 8058), "link" the
+   * person confirming on the unsubscribe page. Doing it again changes nothing.
+   */
+  async unsubscribe(token: string, via: "one_click" | "link", req: PublicRequest) {
+    const claims = this.verifyUnsubscribe(token);
+    const ctx = contactContext(claims.o, claims.c, req);
+    await withTenant(this.db, claims.o, async (tx) => {
+      const contact = await tx
+        .selectFrom("contacts")
+        .select(["id", "primary_email", "primary_phone"])
+        .where("id", "=", claims.c)
+        .executeTakeFirst();
+      if (!contact) throw new AppError("not_found", "This link is no longer valid");
+      await this.consent.recordInTx(tx, ctx, contact, {
+        channel: "email",
+        status: "opted_out",
+        source: "unsubscribe_link",
+        source_ref: claims.s.slice(0, 200),
+        evidence: {
+          via,
+          ip_hash: req.ip ? hashIp(claims.o, req.ip) : null,
+          user_agent: req.userAgent?.slice(0, 300) ?? null,
+        },
+      });
+    });
+    return { unsubscribed: true };
   }
 
   /** Support: a member with compliance.manage gets a link to send to the contact. */
@@ -207,6 +310,25 @@ export class PreferenceService {
       }
     });
     return this.view(token);
+  }
+
+  private verifyUnsubscribe(token: string): UnsubscribeClaims {
+    const invalid = () =>
+      new AppError("not_found", "This link is not valid. Open the link from the email again.");
+    const [payload, sig] = token.split(".");
+    if (!payload || !sig) throw invalid();
+    const expected = Buffer.from(
+      createHmac("sha256", this.unsubscribeKey).update(payload).digest("base64url"),
+    );
+    const given = Buffer.from(sig);
+    if (expected.length !== given.length || !timingSafeEqual(expected, given)) throw invalid();
+    try {
+      const c = JSON.parse(Buffer.from(payload, "base64url").toString("utf8")) as UnsubscribeClaims;
+      if (typeof c.o !== "string" || typeof c.c !== "string" || typeof c.s !== "string") throw invalid();
+      return c;
+    } catch {
+      throw invalid();
+    }
   }
 
   private sign(payload: string) {

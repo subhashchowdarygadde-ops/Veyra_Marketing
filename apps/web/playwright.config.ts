@@ -74,6 +74,9 @@ export default defineConfig({
         LOG_LEVEL: "warn",
         SENDING_MODE: "capture",
         DNS_TEST_DOMAINS: "true",
+        SESSION_SECRET: "e2e-session-secret-that-is-long-enough-0123456789",
+        API_PUBLIC_URL: "http://localhost:3100",
+        WEB_PUBLIC_URL: "http://localhost:3100",
       },
     },
     {

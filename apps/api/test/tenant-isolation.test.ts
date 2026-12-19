@@ -102,6 +102,9 @@ beforeAll(async () => {
       brand_id: null,
     }),
   ).id;
+  ids.campaign = data(
+    await b.client.post("/campaigns", { name: "B campaign", brand_id: b.defaultBrandId }),
+  ).id;
   ids.message = randomUUID();
   ids.captured = randomUUID();
   await env.owner.query(
@@ -134,6 +137,10 @@ describe("every route", () => {
     "POST /api/v1/public/double-opt-in",
     "POST /api/v1/public/preferences/view",
     "POST /api/v1/public/preferences",
+    // Unsubscribe: reached by a signed token from an email (forms module, consent ledger).
+    "POST /api/v1/public/unsubscribe/view",
+    "POST /api/v1/public/unsubscribe",
+    "POST /api/v1/public/unsubscribe/one-click",
     "GET /api/v1/public/images/:id/:sig",
     // Provider webhooks: verified by the provider's signature, not a session (messaging module).
     "POST /api/v1/public/webhooks/ses",
@@ -182,6 +189,7 @@ describe("every route", () => {
       "/api/v1/sender-identities/": ids.sender!,
       "/api/v1/messages/": ids.message!,
       "/api/v1/captured-emails/": ids.captured!,
+      "/api/v1/campaigns/": ids.campaign!,
     };
     // Bodies that pass validation, so the answer shows what the route does with a foreign id.
     const bodies: Record<string, unknown> = {
@@ -197,6 +205,9 @@ describe("every route", () => {
         to: ["x@example.test"],
       },
       "POST /api/v1/contacts/:id/preference-link": { brand_id: null },
+      "PATCH /api/v1/campaigns/:id": { name: "x" },
+      "POST /api/v1/campaigns/:id/test-send": { to: ["x@example.test"] },
+      "POST /api/v1/campaigns/:id/reject": { comment: "x" },
     };
     const idRoutes = env.routes.filter((r) => r.url.includes(":id"));
     expect(idRoutes.length).toBeGreaterThan(15);
@@ -249,6 +260,7 @@ describe("every route", () => {
       "/sender-identities",
       "/messages",
       "/captured-emails",
+      "/campaigns",
     ]) {
       const body = JSON.stringify(data(await a.client.get(path)));
       for (const id of Object.values(ids)) expect.soft(body.includes(id), `${path} leaks ${id}`).toBe(false);

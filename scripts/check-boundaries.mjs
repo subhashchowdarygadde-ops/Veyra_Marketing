@@ -52,7 +52,11 @@ const OWNERSHIP = {
     "message_payloads",
     "message_events",
     "captured_emails",
+    "sending_policies",
+    "send_reputation_daily",
+    "inbound_webhooks",
   ],
+  campaigns: ["campaign_settings", "campaigns", "campaign_recipients", "campaign_reviews"],
 };
 /** Reads of another module's tables that are allowed, with the reason. */
 const ALLOWED_READS = {
@@ -93,6 +97,14 @@ const ALLOWED_READS = {
   messaging: {
     organizations: "quiet hours use the organization's time zone when the contact has none",
     contacts: "quiet hours use the contact's time zone",
+  },
+  campaigns: {
+    lists: "the audience may only name lists of the campaign's brand or shared ones",
+    segments: "the audience may only name segments of the campaign's brand or shared ones",
+    list_memberships: "the audience is the members of the included lists",
+    segment_memberships: "the audience is the members of the included segments",
+    contacts: "recipients' addresses, and their names and fields to personalize each email",
+    users: "the review trail shows reviewers' names",
   },
   content: {
     brands: "templates belong to a brand and are rendered with its kit, footer and address",

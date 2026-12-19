@@ -820,6 +820,91 @@ export interface InboundWebhooksTable {
   result: string | null;
 }
 
+export type CampaignStatus =
+  "draft" | "in_review" | "scheduled" | "sending" | "paused" | "completed" | "cancelled" | "failed";
+
+/** Lists and segments a campaign is sent to (include) and not sent to (exclude). */
+export interface CampaignAudience {
+  include_lists: string[];
+  include_segments: string[];
+  exclude_lists: string[];
+  exclude_segments: string[];
+}
+
+export interface CampaignUtm {
+  source: string;
+  medium: string;
+  campaign: string;
+}
+
+export interface CampaignSettingsTable {
+  organization_id: string;
+  approval_required: Generated<boolean>;
+  confirm_threshold: Generated<number>;
+  updated_by: string | null;
+  created_at: Generated<Date>;
+  updated_at: Generated<Date>;
+}
+
+export interface CampaignsTable {
+  id: string;
+  organization_id: string;
+  brand_id: string;
+  name: string;
+  objective: string | null;
+  channel: Generated<"email">;
+  status: Generated<CampaignStatus>;
+  status_reason: string | null;
+  sender_identity_id: string | null;
+  subject: Generated<string>;
+  preheader: Generated<string>;
+  document: Json;
+  template_id: string | null;
+  audience: Json<CampaignAudience>;
+  utm: NullableJson<CampaignUtm>;
+  scheduled_at: NullableTimestamp;
+  approval_status: "pending" | "approved" | "rejected" | null;
+  submitted_by: string | null;
+  approved_by: string | null;
+  content_version: Generated<number>;
+  tested_version: number | null;
+  recipient_count: number | null;
+  excluded_count: number | null;
+  exclusions: NullableJson<Record<string, number>>;
+  queued_count: Generated<number>;
+  launched_by: string | null;
+  launched_at: NullableTimestamp;
+  sending_started_at: NullableTimestamp;
+  finished_at: NullableTimestamp;
+  archived_at: NullableTimestamp;
+  version: Generated<number>;
+  created_by: string | null;
+  created_at: Generated<Date>;
+  updated_at: Generated<Date>;
+}
+
+export interface CampaignRecipientsTable {
+  organization_id: string;
+  campaign_id: string;
+  contact_id: string;
+  email: string | null;
+  status: "pending" | "queued" | "excluded" | "skipped";
+  reason: string | null;
+  message_id: string | null;
+  created_at: Generated<Date>;
+  updated_at: Generated<Date>;
+}
+
+export interface CampaignReviewsTable {
+  id: string;
+  organization_id: string;
+  campaign_id: string;
+  action: "submitted" | "approved" | "rejected" | "withdrawn";
+  comment: string | null;
+  user_id: string | null;
+  created_at: Generated<Date>;
+}
+
 export interface Database {
   users: UsersTable;
   user_tokens: UserTokensTable;
@@ -880,4 +965,8 @@ export interface Database {
   sending_policies: SendingPoliciesTable;
   send_reputation_daily: SendReputationDailyTable;
   inbound_webhooks: InboundWebhooksTable;
+  campaign_settings: CampaignSettingsTable;
+  campaigns: CampaignsTable;
+  campaign_recipients: CampaignRecipientsTable;
+  campaign_reviews: CampaignReviewsTable;
 }

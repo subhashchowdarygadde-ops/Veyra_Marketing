@@ -867,3 +867,30 @@ ol.events {
   display: grid;
   gap: 6px;
 }
+
+/* Campaign checklist: numbered steps, lists and segments to choose, the launch confirmation. */
+.fieldset {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: var(--s-3) var(--s-4);
+  margin: 0 0 var(--s-4);
+}
+.fieldset legend {
+  font-weight: 600;
+  padding: 0 var(--s-2);
+}
+.choice-list {
+  list-style: none;
+  padding: 0;
+  margin: 4px 0 0;
+  max-height: 220px;
+  overflow-y: auto;
+}
+.choice-list li {
+  padding: 2px 0;
+}
+.confirm {
+  border: 1px solid var(--accent-600);
+  border-radius: var(--radius);
+  padding: var(--s-4);
+}

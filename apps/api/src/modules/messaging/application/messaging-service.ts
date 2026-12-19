@@ -16,6 +16,25 @@ export const MESSAGE_SEND_TASK = "messaging:send";
 export const MESSAGING_MAINTENANCE_TASK = "messaging:maintenance";
 
 const MAX_TEST_RECIPIENTS = 5;
+const MAX_PREPARED_TEST_RECIPIENTS = 10;
+
+/** A rendered email to queue (queueInTx). */
+export interface QueuedEmail {
+  brand_id: string | null;
+  category: "marketing" | "transactional" | "test";
+  source_type: "test" | "campaign" | "journey";
+  source_id: string | null;
+  contact_id: string | null;
+  to: string;
+  sender: { id: string; from_name: string; from_email: string; reply_to: string | null };
+  subject: string;
+  html: string;
+  text: string;
+  /** Extra headers, such as List-Unsubscribe. */
+  headers: Record<string, string>;
+  idempotency_key: string;
+  created_by: string | null;
+}
 
 /** A template rendered for a test send (content module, with sample values). */
 export interface TestContent {
@@ -179,6 +198,116 @@ export class MessagingService {
   }
 
   /**
+   * Queues one rendered email in the caller's transaction (campaigns, later journeys). The
+   * idempotency key makes a retried batch queue each message once: an existing message is returned.
+   */
+  async queueInTx(tx: Tx, orgId: string, m: QueuedEmail): Promise<{ id: string; created: boolean }> {
+    const id = newId();
+    const inserted = await tx
+      .insertInto("messages")
+      .values({
+        id,
+        organization_id: orgId,
+        brand_id: m.brand_id,
+        category: m.category,
+        source_type: m.source_type,
+        source_id: m.source_id,
+        contact_id: m.contact_id,
+        to_address: m.to,
+        sender_identity_id: m.sender.id,
+        subject: m.subject,
+        idempotency_key: m.idempotency_key,
+        created_by: m.created_by,
+      })
+      .onConflict((oc) => oc.columns(["organization_id", "idempotency_key"]).doNothing())
+      .returning("id")
+      .executeTakeFirst();
+    if (!inserted) {
+      const existing = await tx
+        .selectFrom("messages")
+        .select("id")
+        .where("idempotency_key", "=", m.idempotency_key)
+        .executeTakeFirstOrThrow();
+      return { id: existing.id, created: false };
+    }
+    await tx
+      .insertInto("message_payloads")
+      .values({
+        message_id: id,
+        organization_id: orgId,
+        from_header: fromHeader(m.sender.from_name, m.sender.from_email),
+        reply_to: m.sender.reply_to,
+        subject: m.subject,
+        html: m.html,
+        text: m.text,
+        headers: JSON.stringify({ ...m.headers, "X-Veyra-Message-Id": id }),
+      })
+      .execute();
+    await this.event(tx, orgId, id, "queued");
+    await enqueueJob(
+      tx,
+      MESSAGE_SEND_TASK,
+      { organization_id: orgId, message_id: id },
+      { jobKey: `message:${id}`, maxAttempts: 8 },
+    );
+    return { id, created: true };
+  }
+
+  /**
+   * Test sends of content rendered by the caller (campaigns, CMP-07): up to 10 addresses, inside or
+   * outside the organization. Suppression still applies when each message is sent.
+   */
+  async sendPreparedTest(
+    ctx: TenantContext,
+    input: {
+      brand_id: string;
+      source_id: string;
+      sender_identity_id: string;
+      to: string[];
+      content: { subject: string; html: string; text: string; headers?: Record<string, string> };
+    },
+  ) {
+    const to = [...new Set(input.to.map((a) => a.trim().toLowerCase()))];
+    const errors = [];
+    if (to.length === 0 || to.length > MAX_PREPARED_TEST_RECIPIENTS)
+      errors.push({
+        field: "to",
+        code: "invalid",
+        message: `Send to 1 to ${MAX_PREPARED_TEST_RECIPIENTS} addresses`,
+      });
+    const bad = to.filter((a) => !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(a) || a.length > 254);
+    if (bad.length)
+      errors.push({ field: "to", code: "invalid", message: `Not an email address: ${bad.join(", ")}` });
+    if (errors.length) throw validation("Check the highlighted fields", errors);
+    const subject = `[Test] ${input.content.subject}`;
+    return withTenant(this.db, ctx.orgId, async (tx) => {
+      const sender = await this.senders.findUsable(tx, ctx, input.sender_identity_id, input.brand_id);
+      const batch = newId();
+      const messages = [];
+      for (const address of to) {
+        const { id } = await this.queueInTx(tx, ctx.orgId, {
+          brand_id: input.brand_id,
+          category: "test",
+          source_type: "test",
+          source_id: input.source_id,
+          contact_id: null,
+          to: address,
+          sender,
+          subject,
+          html: input.content.html,
+          text: input.content.text,
+          headers: input.content.headers ?? {},
+          idempotency_key: `test:${batch}:${address}`,
+          created_by: ctx.userId,
+        });
+        messages.push({ id, to_address: address, status: "queued" as const });
+      }
+      return { mode: this.policy.mode, messages };
+    });
+  }
+
+  /**
+   * Worker: sends one queued message.  /**
    * Worker: sends one queued message. Returns what happened. Throws when the provider asks to retry
    * (the job is retried with back-off); on the last attempt the message is marked failed instead.
    */

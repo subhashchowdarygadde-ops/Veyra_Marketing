@@ -8,6 +8,7 @@ export {
   type ConsentChange,
   type ConsentSnapshot,
   type ConsentSummary,
+  type EmailIneligibility,
 } from "./application/consent-service.js";
 export { consentCondition, type ConsentConditionState } from "./application/segment-conditions.js";
 export { TopicService } from "./application/topic-service.js";

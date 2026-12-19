@@ -53,6 +53,18 @@ interface ContactAddresses {
 
 export type ConsentSummary = Record<Channel, ChannelState>;
 
+/** Why a contact may not receive email marketing (see emailEligibility). */
+export type EmailIneligibility =
+  | "no_email"
+  | "unsubscribed"
+  | "no_consent"
+  | "suppressed_hard_bounce"
+  | "suppressed_complaint"
+  | "suppressed_unsubscribe_all"
+  | "suppressed_manual"
+  | "suppressed_legal"
+  | "suppressed_imported";
+
 const UNSUBSCRIBE_VIA: Partial<
   Record<ConsentSource, "link" | "one_click" | "preference_centre" | "api" | "manual">
 > = {
@@ -641,6 +653,71 @@ export class ConsentService {
         });
       }
       result.set(c.id, summary);
+    }
+    return result;
+  }
+
+  /**
+   * Whether each contact may receive email marketing now, and if not, why (campaign audiences,
+   * CMP-03): no_email, suppressed_<suppression reason>, unsubscribed (opted out of email) or
+   * no_consent (never opted in). Null means eligible.
+   */
+  async emailEligibility(
+    tx: Tx,
+    orgId: string,
+    contacts: { id: string; primary_email: string | null }[],
+  ): Promise<Map<string, EmailIneligibility | null>> {
+    const result = new Map<string, EmailIneligibility | null>();
+    if (contacts.length === 0) return result;
+    const subs = await tx
+      .selectFrom("contact_subscriptions")
+      .select(["contact_id", "status"])
+      .where(
+        "contact_id",
+        "in",
+        contacts.map((c) => c.id),
+      )
+      .where("channel", "=", "email")
+      .where("topic_id", "is", null)
+      .execute();
+    const status = new Map(subs.map((s) => [s.contact_id, s.status]));
+    const byHash = new Map<string, string[]>();
+    for (const c of contacts)
+      if (c.primary_email) {
+        const h = identifierHash(orgId, "email", c.primary_email.toLowerCase()).toString("hex");
+        byHash.set(h, [...(byHash.get(h) ?? []), c.id]);
+      }
+    const suppressed = new Map<string, string>();
+    if (byHash.size) {
+      const rows = await tx
+        .selectFrom("suppressions")
+        .select(["identifier_hash", "reason"])
+        .where("channel", "=", "email")
+        .where(
+          "identifier_hash",
+          "in",
+          [...byHash.keys()].map((h) => Buffer.from(h, "hex")),
+        )
+        .where((eb) => eb.or([eb("expires_at", "is", null), eb("expires_at", ">", this.clock.now())]))
+        .execute();
+      for (const r of rows)
+        for (const id of byHash.get(r.identifier_hash.toString("hex")) ?? []) suppressed.set(id, r.reason);
+    }
+    for (const c of contacts) {
+      const sup = suppressed.get(c.id);
+      const st = status.get(c.id);
+      result.set(
+        c.id,
+        !c.primary_email
+          ? "no_email"
+          : sup
+            ? (`suppressed_${sup}` as EmailIneligibility)
+            : st === "opted_out"
+              ? "unsubscribed"
+              : st !== "opted_in"
+                ? "no_consent"
+                : null,
+      );
     }
     return result;
   }

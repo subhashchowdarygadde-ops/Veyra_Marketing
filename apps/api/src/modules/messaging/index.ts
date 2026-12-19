@@ -10,6 +10,7 @@ export {
   MESSAGING_MAINTENANCE_TASK,
   MessagingService,
   type MessagingPorts,
+  type QueuedEmail,
   type SendingPolicy,
   type TestContent,
 } from "./application/messaging-service.js";

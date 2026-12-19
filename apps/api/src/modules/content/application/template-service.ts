@@ -16,7 +16,7 @@ import {
   type TenantContext,
 } from "../../../shared/context.js";
 import { isUniqueViolation, withTenant, type Db, type Tx } from "../../../shared/db.js";
-import { AppError, conflict, notFound } from "../../../shared/errors.js";
+import { AppError, conflict, notFound, validation } from "../../../shared/errors.js";
 import { newId } from "../../../shared/ids.js";
 import type { EmailRendering } from "./rendering.js";
 
@@ -204,6 +204,41 @@ export class TemplateService {
       subject: t.subject,
       preheader: t.preheader,
       document,
+    });
+  }
+
+  /**
+   * What a new campaign starts with: a copy of a template (with fresh block ids), or the brand's
+   * starter document. The template must belong to the same brand.
+   */
+  async startingContent(ctx: TenantContext, brandId: string, templateId: string | null) {
+    requirePermission(ctx, "content.read");
+    return withTenant(this.db, ctx.orgId, async (tx) => {
+      if (templateId) {
+        const t = await this.find(tx, ctx, templateId);
+        if (t.brand_id !== brandId)
+          throw validation("Check the highlighted fields", [
+            {
+              field: "template_id",
+              code: "other_brand",
+              message: "Choose a template of the campaign's brand",
+            },
+          ]);
+        const doc = EmailDocument.parse(t.document);
+        return {
+          template_id: t.id,
+          subject: t.subject,
+          preheader: t.preheader,
+          document: { ...doc, sections: doc.sections.map((s) => withFreshIds(s)) },
+        };
+      }
+      const brand = await this.activeBrand(tx, brandId);
+      return {
+        template_id: null,
+        subject: "",
+        preheader: "",
+        document: starterDocument(resolveBrandKit(brand.kit)),
+      };
     });
   }
 

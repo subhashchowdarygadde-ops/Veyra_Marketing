@@ -9,5 +9,5 @@ export {
   type PreviewContact,
   type PreviewContacts,
 } from "./application/template-service.js";
-export { EmailRendering, formatAddress } from "./application/rendering.js";
+export { EmailRendering, formatAddress, type PreparedEmail } from "./application/rendering.js";
 export { contentRoutes, type ContentServices } from "./presentation/routes.js";
