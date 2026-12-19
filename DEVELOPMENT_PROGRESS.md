@@ -3,7 +3,7 @@
 Statuses: **Not Started** · **Planned** · **In Progress** · **Implemented** · **Testing** · **Verified** · **Blocked**
 "Verified" means the listed tests were executed in CI and passed. "Implemented" without tests is never shown as Verified.
 
-Last updated: 19 Dec 2026 (Phase 3 slice 3c part 1: campaigns)
+Last updated: 19 Dec 2026 (Phase 3 slice 3c part 2: engagement and send time)
 
 ## How to update this tracker
 - One row per feature (requirement ids from `docs/product/PRODUCT_REQUIREMENTS.md`).
@@ -107,9 +107,10 @@ Part 3 (1M-contact load test) imported 1,000,000 contacts and refreshed four seg
 | Feature (rest of Phase 3) | Req | Status |
 |---|---|---|
 | Delivery events (SES through signed SNS webhooks, simulated in capture mode), status rules, bounces and complaints to suppression, frequency cap, quiet hours, automatic pause with operator resume; sending policy and message log screens | MSG-03 … MSG-06 | Testing |
-| Campaign lifecycle (state machine), checklist, readiness, audience snapshot with exclusion reasons, launch with typed count, scheduling in the organization's time zone, pause / resume / cancel, duplicate, archive, test sends, approvals | CMP-01 … CMP-08 | Testing (campaigns 16 / 16 / 16 + worker 1 / 1 / 1 + isolation + E2E 1 / 1 / 1 passed locally; CI pending). Limitations: no contact-local time, no link reachability warning, no send-rate limit yet (part 2) |
-| Unsubscribe link and RFC 8058 one-click headers | EML-03 | Testing (in the campaigns suite and E2E) |
-| Click tracking, open pixel, tracking domain | EML-04 | Planned (3c part 2) |
+| Campaign lifecycle (state machine), checklist, readiness, audience snapshot with exclusion reasons, launch with typed count, scheduling in the organization's time zone, pause / resume / cancel, duplicate, archive, test sends, approvals | CMP-01 … CMP-08 | Part 1 Verified (PR #14, CI passed). Part 2 (contact-local time, CMP-06) Testing: campaigns 20 / 20 / 20 + local-time unit tests passed locally; CI pending. Limitation: no link reachability warning yet (3d) |
+| Unsubscribe link and RFC 8058 one-click headers | EML-03 | Verified (PR #14, CI passed) |
+| Click tracking, open pixel, platform tracking domain (`TRACKING_PUBLIC_URL`), scanner clicks kept apart, `message.clicked` / `message.opened` on the timeline | EML-04 | Testing (campaigns suite, engagement unit tests 12 / 12 / 12, worker, isolation, E2E passed locally; CI pending). Limitations: custom tracking CNAME per organization in Phase 5; plain-text links are not tracked |
+| Hourly send limit for campaign emails (sending policy) | MSG-06 | Testing (campaigns suite and E2E passed locally; CI pending) |
 | Campaign reporting, metric catalogue | ANL-01, ANL-02 | Planned |
 | Outbound webhooks | INT-03 | Planned |
 | Home v1 | HOME-01 … HOME-03 | Planned |

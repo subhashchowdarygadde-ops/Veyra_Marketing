@@ -13,6 +13,11 @@ const EnvSchema = z.object({
   API_PORT: z.coerce.number().int().positive().default(4000),
   API_PUBLIC_URL: z.string().url().default("http://localhost:4000"),
   WEB_PUBLIC_URL: z.string().url().default("http://localhost:3000"),
+  /**
+   * Where tracked links and the open pixel point (a host that routes to the API, such as
+   * https://t.example.com). Empty: API_PUBLIC_URL. Same value in the API and the worker.
+   */
+  TRACKING_PUBLIC_URL: z.union([z.literal(""), z.string().url()]).default(""),
   /** Hosting cell this process belongs to, and the AWS region of that cell. */
   CELL_ID: z
     .string()
@@ -85,8 +90,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   if (c.STORAGE_DRIVER === "s3" && !c.S3_BUCKET)
     throw new Error("S3_BUCKET is required when STORAGE_DRIVER=s3");
   if (c.NODE_ENV === "production") {
-    for (const key of ["WEB_PUBLIC_URL", "API_PUBLIC_URL"] as const)
-      if (!c[key].startsWith("https://")) throw new Error(`${key} must use https in production`);
+    for (const key of ["WEB_PUBLIC_URL", "API_PUBLIC_URL", "TRACKING_PUBLIC_URL"] as const)
+      if (c[key] && !c[key].startsWith("https://")) throw new Error(`${key} must use https in production`);
     if (c.SESSION_SECRET.length < 48 || c.SESSION_SECRET.startsWith("replace-"))
       throw new Error("SESSION_SECRET must be a long random value in production (48+ characters)");
     if (c.STORAGE_DRIVER !== "s3") throw new Error("STORAGE_DRIVER must be s3 in production");

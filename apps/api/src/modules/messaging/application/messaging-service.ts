@@ -9,6 +9,7 @@ import { enqueueJob } from "../../../shared/jobs.js";
 import { decodeCursor, encodeCursor } from "../../../shared/pagination.js";
 import { isAllowListed, type SendingMode } from "../domain/domains.js";
 import type { PolicyService } from "./policy-service.js";
+import type { EngagementService, TrackingOptions } from "./engagement-service.js";
 import type { EmailProvider } from "./providers.js";
 import type { SenderService } from "./sender-service.js";
 
@@ -34,6 +35,8 @@ export interface QueuedEmail {
   headers: Record<string, string>;
   idempotency_key: string;
   created_by: string | null;
+  /** Click and open tracking (campaigns and journeys only; needs source_id). */
+  tracking?: TrackingOptions;
 }
 
 /** A template rendered for a test send (content module, with sample values). */
@@ -98,6 +101,7 @@ export class MessagingService {
     private readonly senders: SenderService,
     private readonly ports: MessagingPorts,
     private readonly policies: PolicyService,
+    private readonly engagement: EngagementService | null = null,
   ) {}
 
   status() {
@@ -230,6 +234,16 @@ export class MessagingService {
         .executeTakeFirstOrThrow();
       return { id: existing.id, created: false };
     }
+    let html = m.html;
+    if (m.tracking && this.engagement && m.source_id && m.source_type !== "test")
+      html = await this.engagement.instrument(
+        tx,
+        orgId,
+        id,
+        { type: m.source_type, id: m.source_id },
+        html,
+        m.tracking,
+      );
     await tx
       .insertInto("message_payloads")
       .values({
@@ -238,7 +252,7 @@ export class MessagingService {
         from_header: fromHeader(m.sender.from_name, m.sender.from_email),
         reply_to: m.sender.reply_to,
         subject: m.subject,
-        html: m.html,
+        html,
         text: m.text,
         headers: JSON.stringify({ ...m.headers, "X-Veyra-Message-Id": id }),
       })

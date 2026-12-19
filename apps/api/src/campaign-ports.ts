@@ -15,7 +15,7 @@ export function createCampaignPorts(d: {
   policies: PolicyService;
   senders: SenderService;
   messaging: MessagingService;
-  urls: { web: string; api: string };
+  urls: { web: string; api: string; tracking: string };
 }): CampaignPorts {
   return {
     startingContent: (ctx, brandId, templateId) => {
@@ -26,11 +26,12 @@ export function createCampaignPorts(d: {
     eligibility: (tx, orgId, contacts) => d.consent.emailEligibility(tx, orgId, contacts),
     cappedContacts: (tx, orgId, ids) => d.policies.cappedContacts(tx, orgId, ids),
     sendingPaused: (tx, orgId) => d.policies.pausedReason(tx, orgId),
+    hourlyAllowance: (tx, orgId) => d.policies.hourlyAllowance(tx, orgId),
     usableSender: (tx, ctx, senderId, brandId) => d.senders.findUsable(tx, ctx, senderId, brandId),
     queue: (tx, orgId, email) => d.messaging.queueInTx(tx, orgId, email),
     sendTest: (ctx, input) => d.messaging.sendPreparedTest(ctx, input),
     links: (orgId, contactId, brandId, campaignId) =>
       d.preferences.emailLinks(orgId, contactId, brandId, `campaign:${campaignId}`, d.urls),
-    ownUrls: [d.urls.web, d.urls.api],
+    ownUrls: [d.urls.web, d.urls.api, d.urls.tracking],
   };
 }

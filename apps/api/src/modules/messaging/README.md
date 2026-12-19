@@ -4,21 +4,21 @@
 
 | Layer | Files |
 |---|---|
-| Domain | `domain/domains.ts` (domain names, expected DNS records, record checks, allow-list matching), `domain/delivery.ts` (SES events, status ranking, quiet hours, pause thresholds) |
-| Application | `application/domain-service.ts` (domains, DKIM keys, checks), `application/sender-service.ts` (sender addresses), `application/messaging-service.ts` (test sends, delivery, message log, test inbox), `application/delivery-service.ts` (provider webhooks, simulated events, suppression), `application/policy-service.ts` (frequency cap, quiet hours, pause), `application/providers.ts` (`EmailProvider`) |
+| Domain | `domain/domains.ts` (domain names, expected DNS records, record checks, allow-list matching), `domain/delivery.ts` (SES events, status ranking, quiet hours, pause thresholds), `domain/engagement.ts` (tracking tokens, link rewriting, open pixel, scanner heuristics) |
+| Application | `application/domain-service.ts` (domains, DKIM keys, checks), `application/sender-service.ts` (sender addresses), `application/messaging-service.ts` (test sends, delivery, message log, test inbox), `application/delivery-service.ts` (provider webhooks, simulated events, suppression), `application/policy-service.ts` (frequency cap, quiet hours, pause, hourly limit), `application/engagement-service.ts` (tracked links, clicks, opens), `application/providers.ts` (`EmailProvider`) |
 | Infrastructure | `infrastructure/capture.ts` (test inbox), `infrastructure/ses.ts` (Amazon SES v2, raw MIME, bring-your-own DKIM), `infrastructure/node-dns.ts`, `infrastructure/sns.ts` (SNS signature verification) |
-| Presentation | `presentation/routes.ts` (`/sending/status`, `/sending-domains`, `/sender-identities`, `/email-templates/{id}/test-send`, `/messages`, `/captured-emails`) |
+| Presentation | `presentation/routes.ts` (`/sending/status`, `/sending-domains`, `/sender-identities`, `/email-templates/{id}/test-send`, `/messages`, `/captured-emails`, public `/public/r/{token}` and `/public/o/{token}`) |
 | Jobs | `messaging:send` (one message), `messaging:process_webhook` (one stored provider event), hourly `messaging:check_domains` and `messaging:maintenance`; handlers in `apps/api/src/jobs.ts`, run by `apps/worker` |
 | Ops | `ops/resume-sending.ts`: operators resume sending after an automatic pause |
 | Tests | `apps/api/test/messaging.test.ts`, `delivery.test.ts`, `tenant-isolation.test.ts`, `apps/worker/test/tasks.test.ts`, `apps/web/e2e/sending.spec.ts` |
 
-**Owns tables:** `sending_domains`, `sender_identities`, `messages`, `message_payloads`, `message_events`, `captured_emails`, `sending_policies`, `send_reputation_daily`, `inbound_webhooks`. Reads `contacts` and `organizations` (time zones for quiet hours).
+**Owns tables:** `sending_domains`, `sender_identities`, `messages`, `message_payloads`, `message_events`, `captured_emails`, `tracked_links`, `link_clicks`, `sending_policies`, `send_reputation_daily`, `inbound_webhooks`. Reads `contacts` and `organizations` (time zones for quiet hours).
 
 **Depends on (ports, wired in `app.ts`):** `content` (rendered template for a test), `organization` (member addresses), `consent` (hard suppression; suppression on bounces and complaints).
 
 **Permissions:** `channels.manage` (domains, senders, message log), `content.write` (test sends), `content.read` (read domains and senders, test inbox).
 
-**Configuration:** `SENDING_MODE` (`capture` default, `allowlist`, `live` refused), `SENDING_ALLOWLIST`, `SES_CONFIGURATION_SET`, `SES_EVENTS_TOPIC_ARN`, `AWS_REGION` (SES region and the MAIL FROM MX), `DNS_TEST_DOMAINS` (development only).
+**Configuration:** `SENDING_MODE` (`capture` default, `allowlist`, `live` refused), `SENDING_ALLOWLIST`, `SES_CONFIGURATION_SET`, `SES_EVENTS_TOPIC_ARN`, `AWS_REGION` (SES region and the MAIL FROM MX), `DNS_TEST_DOMAINS` (development only), `TRACKING_PUBLIC_URL` (tracked links and the pixel; empty: `API_PUBLIC_URL`).
 
 **Rules.**
 - A domain is verified when DKIM and the return path (MX and a single SPF record including SES) are published; DMARC is reported separately. Records that disappear turn a verified domain to failed.
@@ -27,6 +27,7 @@
 - Test sends: at most 5 members of the organization, template without issues, sample personalisation, "[Test]" subject prefix.
 
 - Delivery events: "delivered" only from the provider; outcomes never move back; each webhook is applied once. Hard bounces and complaints suppress at once.
-- Marketing only: automatic pause, frequency cap, quiet hours (contact's time zone, else the organization's). Hard suppression applies to every message.
+- Marketing only: automatic pause, frequency cap, quiet hours (contact's time zone, else the organization's), hourly limit for campaign dispatch. Hard suppression applies to every message.
+- Tracking (campaigns and journeys only, never test sends): links to other sites go through signed tracking addresses; the address is looked up, never taken from the request (no open redirect). First clicks per link and the first open are recorded once and emitted as `message.clicked` / `message.opened`; scanner-like clicks are redirected but kept apart.
 
 Known limitations: no send-rate limiting per provider yet (comes with campaign dispatch, 3c); opens and clicks come with our tracking domain (3c); `messages` is not partitioned yet (3c); unsubscribe links in test emails use sample addresses until campaigns (3c).

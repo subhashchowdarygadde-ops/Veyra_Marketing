@@ -72,6 +72,9 @@ export default function CampaignPage() {
   const [preheader, setPreheader] = useState("");
   const [utmOn, setUtmOn] = useState(false);
   const [utm, setUtm] = useState({ source: "veyra", medium: "email", campaign: "" });
+  const [trackClicks, setTrackClicks] = useState(true);
+  const [trackOpens, setTrackOpens] = useState(false);
+  const [localTime, setLocalTime] = useState(false);
   const [later, setLater] = useState(false);
   const [when, setWhen] = useState("");
   const [dirty, setDirty] = useState(false);
@@ -95,6 +98,9 @@ export default function CampaignPage() {
           .slice(0, 60),
       },
     );
+    setTrackClicks(c.track_clicks);
+    setTrackOpens(c.track_opens);
+    setLocalTime(c.send_time === "contact_local");
     setLater(!!c.scheduled_at);
     setWhen(c.scheduled_at ? isoToZoned(c.scheduled_at, tz) : "");
     setDirty(false);
@@ -123,6 +129,9 @@ export default function CampaignPage() {
         subject,
         preheader,
         utm: utmOn ? utm : null,
+        track_clicks: trackClicks,
+        track_opens: trackOpens,
+        send_time: later && localTime ? "contact_local" : "organization",
         scheduled_at: later && when ? zonedToIso(when, tz) : null,
         version: c.version,
       }),
@@ -334,6 +343,23 @@ export default function CampaignPage() {
           <fieldset className="fieldset">
             <legend>5. Tracking</legend>
             <label className="row">
+              <input
+                type="checkbox"
+                checked={trackClicks}
+                onChange={(e) => change(setTrackClicks)(e.target.checked)}
+              />{" "}
+              Track clicks: links go through a tracking address, so you can see who clicked what
+            </label>
+            <label className="row">
+              <input
+                type="checkbox"
+                checked={trackOpens}
+                onChange={(e) => change(setTrackOpens)(e.target.checked)}
+              />{" "}
+              Track opens with an invisible image. Some mail apps load images without the person opening the
+              email, so opens are only a hint.
+            </label>
+            <label className="row">
               <input type="checkbox" checked={utmOn} onChange={(e) => change(setUtmOn)(e.target.checked)} />{" "}
               Add UTM parameters to links, so web analytics can attribute visits to this campaign
             </label>
@@ -372,6 +398,17 @@ export default function CampaignPage() {
                   onChange={(e) => change(setWhen)(e.target.value)}
                 />
               </Field>
+            )}
+            {later && (
+              <label className="row">
+                <input
+                  type="checkbox"
+                  checked={localTime}
+                  onChange={(e) => change(setLocalTime)(e.target.checked)}
+                />{" "}
+                Send at this clock time in each contact&apos;s own time zone (contacts without one get {tz}{" "}
+                time). Sending starts in the earliest time zone, up to a day before the time shown.
+              </label>
             )}
           </fieldset>
 
@@ -735,7 +772,8 @@ function LaunchPanel({
             {campaign.scheduled_at ? (
               <>
                 {" "}
-                at <DateTime value={campaign.scheduled_at} timeZone={tz} /> ({tz}).
+                at <DateTime value={campaign.scheduled_at} timeZone={tz} />{" "}
+                {campaign.send_time === "contact_local" ? "in each contact's own time zone." : `(${tz}).`}
               </>
             ) : (
               " now."
@@ -822,8 +860,16 @@ function ProgressPanel({
       <h2>{c.status === "scheduled" ? "Scheduled" : "Sending"}</h2>
       {c.status === "scheduled" && c.scheduled_at && (
         <p>
-          Goes out at <DateTime value={c.scheduled_at} timeZone={tz} /> ({tz}). Who receives it is settled
-          then.
+          Goes out at <DateTime value={c.scheduled_at} timeZone={tz} /> ({tz})
+          {c.send_time === "contact_local"
+            ? ", at that clock time in each contact's time zone. Sending starts in the earliest time zone, and who receives it is settled then."
+            : ". Who receives it is settled then."}
+        </p>
+      )}
+      {c.status === "sending" && c.send_time === "contact_local" && (
+        <p>
+          Each contact gets the email at {c.scheduled_at && <DateTime value={c.scheduled_at} timeZone={tz} />}{" "}
+          in their own time zone, so sending can take up to a day.
         </p>
       )}
       <dl className="stats">

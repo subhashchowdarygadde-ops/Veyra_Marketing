@@ -498,6 +498,9 @@ describe("campaign tasks", () => {
       expect(sent).toHaveLength(1);
       expect(sent[0]!.to).toBe("asha@example.org");
       expect(sent[0]!.html).toContain("Hi Asha");
+      // Click tracking is on by default: the offer link goes through a signed tracking address.
+      expect(sent[0]!.html).toMatch(/href="http:\/\/localhost:4000\/api\/v1\/public\/r\/[A-Za-z0-9_-]+"/);
+      expect(sent[0]!.html).not.toContain('href="https://example.org/offer"');
       expect(sent[0]!.headers["List-Unsubscribe"]).toMatch(
         /^<http:\/\/localhost:4000\/api\/v1\/public\/unsubscribe\/one-click\?token=/,
       );
@@ -534,6 +537,12 @@ describe("configuration", () => {
     expect(() => loadConfig({ ...PROD, ...s3, WEB_PUBLIC_URL: "http://marketing.example.test" })).toThrow(
       /https/,
     );
+    expect(() => loadConfig({ ...PROD, ...s3, TRACKING_PUBLIC_URL: "http://t.example.test" })).toThrow(
+      /https/,
+    );
+    expect(
+      loadConfig({ ...PROD, ...s3, TRACKING_PUBLIC_URL: "https://t.example.test" }).TRACKING_PUBLIC_URL,
+    ).toBe("https://t.example.test");
     expect(loadConfig({ ...PROD, ...s3 }).WEB_PUBLIC_URL).toBe("https://marketing.example.test");
   });
 

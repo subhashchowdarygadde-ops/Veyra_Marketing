@@ -202,6 +202,34 @@ export const EVENT_CATALOGUE = {
       reason: z.enum(["hard_bounce", "complaint", "unsubscribe_all", "manual", "legal", "imported"]),
     }),
   },
+  "message.opened": {
+    version: 1,
+    subject: "message",
+    module: "messaging",
+    description:
+      "A contact's email was opened for the first time (open tracking was on). Privacy proxies load images without a person, so treat opens as a hint.",
+    data: z.strictObject({
+      message_id: uuid,
+      contact_id: uuid,
+      source_type: z.enum(["campaign", "journey"]),
+      source_id: uuid,
+    }),
+  },
+  "message.clicked": {
+    version: 1,
+    subject: "message",
+    module: "messaging",
+    description:
+      "A contact clicked a tracked link in an email for the first time (each link once). Clicks that look like link scanners are not reported.",
+    data: z.strictObject({
+      message_id: uuid,
+      contact_id: uuid,
+      source_type: z.enum(["campaign", "journey"]),
+      source_id: uuid,
+      link_id: uuid,
+      url: z.string().max(2048),
+    }),
+  },
 } as const;
 
 export type EventType = keyof typeof EVENT_CATALOGUE;

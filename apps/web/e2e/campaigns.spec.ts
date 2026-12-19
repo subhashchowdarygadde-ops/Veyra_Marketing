@@ -70,6 +70,8 @@ test("campaign: checklist, readiness, test, launch, unsubscribe", async ({ page 
     .check();
   await checklist.getByLabel("From").selectOption({ label: "Kerala Spices <hello@kerala-spices.test>" });
   await checklist.getByLabel("Subject").fill("Onam offer for {{ contact.first_name }}");
+  await expect(checklist.getByRole("checkbox", { name: /^Track clicks/ })).toBeChecked();
+  await checklist.getByRole("checkbox", { name: /^Track opens/ }).check();
   await checklist.getByRole("button", { name: "Save" }).click();
   await expect(page.getByText("Saved.", { exact: true })).toBeVisible();
   await expect(page.getByTestId("eligible-count")).toHaveText("1");
@@ -121,6 +123,7 @@ test("campaign: checklist, readiness, test, launch, unsubscribe", async ({ page 
   const db = new pg.Client({ connectionString: process.env.E2E_DATABASE_OWNER_URL });
   await db.connect();
   let unsubscribe: string;
+  let tracked: string;
   try {
     const { rows } = await db.query<{ html: string; headers: Record<string, string> }>(
       "SELECT html, headers FROM captured_emails WHERE to_address = 'priya@example.test' ORDER BY captured_at DESC LIMIT 1",
@@ -128,9 +131,18 @@ test("campaign: checklist, readiness, test, launch, unsubscribe", async ({ page 
     expect(rows[0]!.headers["List-Unsubscribe-Post"]).toBe("List-Unsubscribe=One-Click");
     const href = /href="([^"]*\/unsubscribe\?token=[^"]+)"/.exec(rows[0]!.html)![1]!.replace(/&amp;/g, "&");
     unsubscribe = new URL(href).pathname + new URL(href).search;
+    // The button's link goes through the tracking address; the open pixel is at the end.
+    expect(rows[0]!.html).not.toContain('href="https://kerala-spices.example/onam"');
+    expect(rows[0]!.html).toMatch(/<img src="[^"]*\/api\/v1\/public\/o\/[A-Za-z0-9_-]+"/);
+    tracked = /href="([^"]*\/api\/v1\/public\/r\/[A-Za-z0-9_-]+)"/.exec(rows[0]!.html)![1]!;
   } finally {
     await db.end();
   }
+
+  // The recipient clicks the button: the tracking address sends them on to the offer.
+  const click = await page.request.get(tracked, { maxRedirects: 0 });
+  expect(click.status()).toBe(302);
+  expect(click.headers()["location"]).toBe("https://kerala-spices.example/onam");
 
   // The recipient opens the link and confirms.
   await page.goto(unsubscribe);

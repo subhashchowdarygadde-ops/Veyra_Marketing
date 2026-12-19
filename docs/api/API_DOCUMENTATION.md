@@ -224,7 +224,7 @@ A domain is **verified** when DKIM (`TXT {selector}._domainkey.{domain}`) and th
 | GET | `/campaigns` | campaigns.read | `?status=`, `?brand_id=`, `?include_archived=true`; only brands the caller can access |
 | POST | `/campaigns` | campaigns.write | `{ name, brand_id, template_id? }` → 201 draft with a copy of the template (same brand) or the brand's starter email |
 | GET | `/campaigns/{id}` | campaigns.read | With `document`, content `issues`, `audience_names`, `reviews`, `exclusions`, `exclusion_labels` and the organization's `settings` |
-| PATCH | `/campaigns/{id}` | campaigns.write | `{ name?, objective?, sender_identity_id?, subject?, preheader?, document?, audience?: { include_lists, include_segments, exclude_lists, exclude_segments }, utm?: { source, medium, campaign } \| null, scheduled_at? \| null, version? }`. Drafts only (in review returns to draft); clears any approval; `409` on a stale `version` |
+| PATCH | `/campaigns/{id}` | campaigns.write | `{ name?, objective?, sender_identity_id?, subject?, preheader?, document?, audience?: { include_lists, include_segments, exclude_lists, exclude_segments }, utm?: { source, medium, campaign } \| null, track_clicks? (default true), track_opens? (default false), send_time?: organization \| contact_local, scheduled_at? \| null, version? }`. `contact_local` needs `scheduled_at` and starts when that clock time reaches UTC+14 (part 2). Drafts only (in review returns to draft); clears any approval; `409` on a stale `version` |
 | POST | `/campaigns/{id}/duplicate`, `/archive`, `/restore` | campaigns.write | Archive only drafts and finished campaigns |
 | GET | `/campaigns/{id}/readiness` | campaigns.read | `{ ready, blocking[], warnings[] (code, message, step), audience: { included, eligible, excluded, exclusions }, confirm_threshold, requires_typed_count, approval_required }` |
 | POST | `/campaigns/{id}/test-send` | campaigns.write | `{ to: [1..10 addresses] }` → `202 { mode, messages }`. Any address; suppression still applies |
@@ -238,8 +238,11 @@ A domain is **verified** when DKIM (`TXT {selector}._domainkey.{domain}`) and th
 | POST | `/public/unsubscribe/view` | none (signed token) | `{ token }` → `{ organization, brand, email (masked), unsubscribed, preferences_url }` |
 | POST | `/public/unsubscribe` | none (signed token) | `{ token }`: the person confirms on the unsubscribe page |
 | POST | `/public/unsubscribe/one-click?token=` | none (signed token) | RFC 8058: mail clients post `List-Unsubscribe=One-Click` (any body accepted) |
+| GET, HEAD | `/public/r/{token}` | none (signed token) | Tracked link (part 2): `302` to the link's stored address (`Cache-Control: no-store`, `Referrer-Policy: no-referrer`); `404` text page for a token that is not valid. 300 a minute per IP |
+| GET | `/public/o/{token}` | none (signed token) | Open pixel (part 2): always a 1×1 GIF; records the first open when the token is valid |
+| GET / PUT | `/sending/policy` | content.read / channels.manage, all brands | Part 2 adds `max_per_hour` (100 to 1,000,000 or null; left out: unchanged) |
 
-Exclusion reasons: `excluded_audience`, `no_email`, `unsubscribed`, `no_consent`, `suppressed_{hard_bounce|complaint|unsubscribe_all|manual|legal|imported}`, `frequency_cap`, `duplicate_address`; skipped: `cancelled`, `address_changed`, `render_failed`, `campaign_failed`.
+Exclusion reasons: `excluded_audience`, `no_email`, `unsubscribed`, `no_consent`, `suppressed_{hard_bounce|complaint|unsubscribe_all|manual|legal|imported}`, `frequency_cap`, `duplicate_address`; skipped: `cancelled`, `address_changed`, `render_failed`, `campaign_failed`, or an eligibility reason when consent or suppression changed after the snapshot.
 
 ### Campaigns and messaging (design, still to build)
 | Method | Path | Notes |
@@ -250,7 +253,7 @@ Exclusion reasons: `excluded_audience`, `no_email`, `unsubscribed`, `no_consent`
 | GET/POST | `/sending-domains`, `POST /sending-domains/{id}/verify`, `/sender-identities` | |
 | GET/POST/PATCH | `/channels` (connections) | [channels.manage] |
 | POST | `/webhooks/providers/{provider}/{connection_id}` | Provider callbacks; signature verified; stored then processed |
-| GET | `/r/{token}` (click), `/o/{token}.gif` (open), `/u/{token}` (unsubscribe GET page), `POST /u/{token}` (RFC 8058 one-click) | Public runtime |
+| GET | `/campaigns/{id}/report`, `/campaigns/{id}/links` | Phase 3d (report and link clicks) |
 
 ### Journeys
 | Method | Path |

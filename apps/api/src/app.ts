@@ -75,6 +75,7 @@ import {
   SnsVerifier,
   SenderService,
   createEmailProvider,
+  EngagementService,
   messagingRoutes,
   nodeDns,
   sendingSettingsFrom,
@@ -230,6 +231,8 @@ export async function buildApp({
     snsVerifier ?? new SnsVerifier(),
     { mode: sending.mode, sesEventsTopicArn: sending.sesEventsTopicArn },
   );
+  const trackingUrl = config.TRACKING_PUBLIC_URL || config.API_PUBLIC_URL;
+  const engagement = new EngagementService(db, clock, config.SESSION_SECRET, trackingUrl);
   const messaging = new MessagingService(
     db,
     clock,
@@ -247,6 +250,7 @@ export async function buildApp({
       isSuppressed: (tx, orgId, address) => suppressions.isSuppressedInTx(tx, orgId, "email", address),
     },
     policies,
+    engagement,
   );
 
   const campaignPorts = createCampaignPorts({
@@ -257,7 +261,7 @@ export async function buildApp({
     policies,
     senders,
     messaging,
-    urls: { web: config.WEB_PUBLIC_URL, api: config.API_PUBLIC_URL },
+    urls: { web: config.WEB_PUBLIC_URL, api: config.API_PUBLIC_URL, tracking: trackingUrl },
   });
   const campaigns = new CampaignService(db, clock, campaignPorts);
 
@@ -408,7 +412,7 @@ export async function buildApp({
         publicRateLimit: config.PUBLIC_RATE_LIMIT_PER_MINUTE,
       });
       contentRoutes(v1, { templates });
-      messagingRoutes(v1, { domains, senders, messaging, policies, delivery });
+      messagingRoutes(v1, { domains, senders, messaging, policies, delivery, engagement });
       campaignRoutes(v1, { campaigns });
     },
     { prefix: "/api/v1" },

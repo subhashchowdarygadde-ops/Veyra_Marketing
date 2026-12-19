@@ -144,6 +144,9 @@ describe("every route", () => {
     "GET /api/v1/public/images/:id/:sig",
     // Provider webhooks: verified by the provider's signature, not a session (messaging module).
     "POST /api/v1/public/webhooks/ses",
+    "GET /api/v1/public/r/:token",
+    "HEAD /api/v1/public/r/:token",
+    "GET /api/v1/public/o/:token",
   ]);
 
   it("needs authentication unless it is explicitly public", async () => {

@@ -41,7 +41,9 @@ Actor types: `user`, `system` (jobs, journeys), `api_key`, `contact` (preference
 | `campaign.started` | campaign | Dispatch began | `campaign_id`, `recipients`, `excluded` | 3 |
 | `campaign.completed` | campaign | All intents resolved | `campaign_id`, `recipients`, `accepted`, `failed` | 3 |
 | `campaign.cancelled` | campaign | | `campaign_id`, `stage` (scheduled, sending), `sent_before_cancel` | 3 |
-| `message.delivered` / `message.bounced` / `message.complained` / `message.clicked` / `message.unsubscribed` | message | Normalised provider/tracking events | `message_id`, `contact_id`, `channel`, `campaign_id?`, `journey_id?`, plus `bounce_type` / `url_id` where relevant | 3 |
+| `message.opened` | message | First open of an email with open tracking (built, 3c part 2). Privacy proxies open emails without a person: a hint, not proof | `message_id`, `contact_id`, `source_type`, `source_id` | 3 |
+| `message.clicked` | message | First click on each tracked link of an email (built, 3c part 2); clicks that look like link scanners are left out | `message_id`, `contact_id`, `source_type`, `source_id`, `link_id`, `url` | 3 |
+| `message.delivered` / `message.bounced` / `message.complained` / `message.unsubscribed` | message | Normalised provider/tracking events | `message_id`, `contact_id`, `channel`, `campaign_id?`, `journey_id?`, plus `bounce_type` / `url_id` where relevant | 3 |
 | `journey.published` | journey | New version published | `journey_id`, `version` | 4 |
 | `journey.entered` / `journey.exited` / `journey.goal_reached` | journey_run | | `journey_id`, `version`, `run_id`, `contact_id`, `reason?` | 4 |
 | `journey.step_failed` | journey_run | Step exhausted retries | `journey_id`, `run_id`, `node_id`, `error_code` | 4 |

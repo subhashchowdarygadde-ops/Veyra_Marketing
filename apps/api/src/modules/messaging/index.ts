@@ -16,6 +16,7 @@ export {
 } from "./application/messaging-service.js";
 export type { EmailProvider, OutgoingEmail, SendResult } from "./application/providers.js";
 export { PolicyService, type PolicyInput } from "./application/policy-service.js";
+export { EngagementService, type TrackingOptions } from "./application/engagement-service.js";
 export {
   DeliveryService,
   WEBHOOK_PROCESS_TASK,

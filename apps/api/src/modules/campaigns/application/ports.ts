@@ -46,6 +46,8 @@ export interface CampaignPorts {
   cappedContacts(tx: Tx, orgId: string, contactIds: string[]): Promise<Set<string>>;
   /** messaging: why marketing sending is paused for the organization, or null. */
   sendingPaused(tx: Tx, orgId: string): Promise<string | null>;
+  /** messaging: marketing emails the organization may still queue this hour, or null (no limit). */
+  hourlyAllowance(tx: Tx, orgId: string): Promise<number | null>;
   /** messaging: the sender, if it may send for the brand; throws a validation error otherwise. */
   usableSender(tx: Tx, ctx: TenantContext, senderId: string, brandId: string): Promise<UsableSender>;
   /** messaging: queues one rendered email in the transaction. */
@@ -63,6 +65,6 @@ export interface CampaignPorts {
   ): Promise<{ mode: string; messages: { id: string; to_address: string; status: "queued" }[] }>;
   /** consent: signed links for one recipient. */
   links(orgId: string, contactId: string, brandId: string, campaignId: string): EmailLinks;
-  /** Hosts of our own links (web and API), which UTM tagging leaves alone. */
+  /** Our own addresses (web, API, tracking), whose links are never tagged or tracked. */
   ownUrls: string[];
 }
