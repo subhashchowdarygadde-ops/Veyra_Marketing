@@ -749,6 +749,26 @@ export interface MessagesTable {
   idempotency_key: string;
   created_by: string | null;
   created_at: Generated<Date>;
+  first_opened_at: NullableTimestamp;
+  first_clicked_at: NullableTimestamp;
+}
+
+export interface TrackedLinksTable {
+  id: string;
+  organization_id: string;
+  source_type: "campaign" | "journey";
+  source_id: string;
+  url: string;
+  created_at: Generated<Date>;
+}
+
+export interface LinkClicksTable {
+  organization_id: string;
+  message_id: string;
+  link_id: string;
+  clicks: Generated<number>;
+  first_at: Generated<Date>;
+  last_at: Generated<Date>;
 }
 
 export interface MessagePayloadsTable {
@@ -797,6 +817,7 @@ export interface SendingPoliciesTable {
   quiet_hours_end: TimeOfDay;
   paused_at: NullableTimestamp;
   pause_reason: string | null;
+  max_per_hour: number | null;
   updated_by: string | null;
   created_at: Generated<Date>;
   updated_at: Generated<Date>;
@@ -862,6 +883,9 @@ export interface CampaignsTable {
   template_id: string | null;
   audience: Json<CampaignAudience>;
   utm: NullableJson<CampaignUtm>;
+  track_clicks: Generated<boolean>;
+  track_opens: Generated<boolean>;
+  send_time: Generated<"organization" | "contact_local">;
   scheduled_at: NullableTimestamp;
   approval_status: "pending" | "approved" | "rejected" | null;
   submitted_by: string | null;
@@ -891,6 +915,7 @@ export interface CampaignRecipientsTable {
   status: "pending" | "queued" | "excluded" | "skipped";
   reason: string | null;
   message_id: string | null;
+  send_at: NullableTimestamp;
   created_at: Generated<Date>;
   updated_at: Generated<Date>;
 }
@@ -959,6 +984,8 @@ export interface Database {
   sending_domains: SendingDomainsTable;
   sender_identities: SenderIdentitiesTable;
   messages: MessagesTable;
+  tracked_links: TrackedLinksTable;
+  link_clicks: LinkClicksTable;
   message_payloads: MessagePayloadsTable;
   message_events: MessageEventsTable;
   captured_emails: CapturedEmailsTable;

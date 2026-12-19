@@ -101,6 +101,9 @@ export function campaignRoutes(app: FastifyInstance, s: CampaignServices) {
               .strict()
               .nullable()
               .optional(),
+            track_clicks: z.boolean().optional(),
+            track_opens: z.boolean().optional(),
+            send_time: z.enum(["organization", "contact_local"]).optional(),
             scheduled_at: z.iso.datetime({ offset: true }).nullable().optional(),
             version: z.number().int().positive().optional(),
           })

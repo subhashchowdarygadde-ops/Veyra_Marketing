@@ -1,4 +1,5 @@
 import { EmailDocument } from "@veyra-marketing/content-model";
+import { sql } from "kysely";
 import { personalizationContext } from "@veyra-marketing/content-model/render";
 import { audit } from "../../../shared/audit.js";
 import type { Clock } from "../../../shared/clock.js";
@@ -9,12 +10,15 @@ import { AppError } from "../../../shared/errors.js";
 import { newId } from "../../../shared/ids.js";
 import { enqueueJob } from "../../../shared/jobs.js";
 import { addUtm, ownHosts } from "../domain/campaign.js";
-import { resolveAudience } from "./audience.js";
+import { contactSendAt, earliestStart, wallTime } from "../domain/local-time.js";
+import { contactTimeZones, organizationTimeZone, resolveAudience } from "./audience.js";
 import { CAMPAIGN_DISPATCH_TASK } from "./campaign-service.js";
 import type { CampaignPorts } from "./ports.js";
 
 /** Messages queued per job run; the next batch is a new job (and a new transaction). */
 export const DISPATCH_BATCH = 500;
+/** When the hourly send limit is reached, the next batch is tried this much later. */
+const RATE_LIMIT_WAIT_MS = 5 * 60_000;
 
 /**
  * Sends a launched campaign (worker, campaigns:dispatch). Each run does one step in one transaction:
@@ -59,7 +63,11 @@ export class DispatchService {
     const now = this.clock.now();
     if (c.status === "scheduled") {
       // A job left over from an earlier schedule: the current one runs at the new time.
-      if (c.scheduled_at && c.scheduled_at.getTime() > now.getTime()) return "skipped (not due)";
+      const start =
+        c.scheduled_at && c.send_time === "contact_local"
+          ? earliestStart(wallTime(c.scheduled_at, await organizationTimeZone(tx, orgId)))
+          : c.scheduled_at;
+      if (start && start.getTime() > now.getTime()) return "skipped (not due)";
       await tx
         .updateTable("campaigns")
         .set({ status: "sending", sending_started_at: now, version: c.version + 1 })
@@ -98,18 +106,31 @@ export class DispatchService {
   /** The audience as it is when sending starts: eligible recipients and exclusions with reasons. */
   private async snapshot(tx: Tx, orgId: string, c: Campaign): Promise<string> {
     const r = await resolveAudience(tx, orgId, c.audience, this.ports);
+    // Contact-local sending: each recipient is due at the chosen clock time in their time zone.
+    let sendAt: (contactId: string) => Date | null = () => null;
+    if (c.send_time === "contact_local" && c.scheduled_at) {
+      const orgZone = await organizationTimeZone(tx, orgId);
+      const wall = wallTime(c.scheduled_at, orgZone);
+      const zones = await contactTimeZones(
+        tx,
+        r.recipients.map((x) => x.contact_id),
+      );
+      sendAt = (id) => contactSendAt(wall, zones.get(id), orgZone);
+    }
     const rows = [
       ...r.recipients.map((x) => ({
         contact_id: x.contact_id,
         email: x.email,
         status: "pending" as const,
         reason: null,
+        send_at: sendAt(x.contact_id),
       })),
       ...r.excluded.map((x) => ({
         contact_id: x.contact_id,
         email: x.email,
         status: "excluded" as const,
         reason: x.reason,
+        send_at: null,
       })),
     ];
     for (let i = 0; i < rows.length; i += 1000)
@@ -164,13 +185,22 @@ export class DispatchService {
     if (!prepared.render)
       return this.fail(tx, orgId, c.id, "The content can no longer be rendered: fix it in a copy");
 
+    // The organization's hourly limit, if it has one (MSG-05): wait and try again when it is reached.
+    const allowance = await this.ports.hourlyAllowance(tx, orgId);
+    if (allowance === 0) {
+      await this.next(tx, orgId, c.id, new Date(this.clock.now().getTime() + RATE_LIMIT_WAIT_MS));
+      return "waiting (hourly limit reached)";
+    }
+    const now = this.clock.now();
     const pending = await tx
       .selectFrom("campaign_recipients")
       .select(["contact_id", "email"])
       .where("campaign_id", "=", c.id)
       .where("status", "=", "pending")
+      .where((eb) => eb.or([eb("send_at", "is", null), eb("send_at", "<=", now)]))
+      .orderBy("send_at")
       .orderBy("contact_id")
-      .limit(DISPATCH_BATCH)
+      .limit(Math.min(DISPATCH_BATCH, allowance ?? DISPATCH_BATCH))
       .execute();
     const contacts = pending.length
       ? await tx
@@ -196,7 +226,13 @@ export class DispatchService {
           .execute()
       : [];
     const byId = new Map(contacts.map((x) => [x.id, x]));
+    // Consent and suppression are checked again: contact-local emails can go a day after the snapshot.
+    const eligibility = await this.ports.eligibility(tx, orgId, contacts);
     const hosts = ownHosts(this.ports.ownUrls);
+    const tracking =
+      c.track_clicks || c.track_opens
+        ? { clicks: c.track_clicks, opens: c.track_opens, skip_hosts: [...hosts] }
+        : undefined;
     let queued = 0;
     for (const p of pending) {
       const contact = byId.get(p.contact_id);
@@ -210,6 +246,11 @@ export class DispatchService {
       // The address was checked for consent and suppression when the snapshot was taken.
       if (!contact || contact.primary_email?.toLowerCase() !== p.email) {
         await done("skipped", "address_changed");
+        continue;
+      }
+      const ineligible = eligibility.get(contact.id);
+      if (ineligible) {
+        await done("skipped", ineligible);
         continue;
       }
       const links = this.ports.links(orgId, contact.id, c.brand_id, c.id);
@@ -256,6 +297,7 @@ export class DispatchService {
         },
         idempotency_key: `campaign:${c.id}:${contact.id}`,
         created_by: c.launched_by,
+        tracking,
       });
       await done("queued", null, message.id);
       queued++;
@@ -276,8 +318,19 @@ export class DispatchService {
       })
       .where("id", "=", c.id)
       .execute();
-    if (remaining > 0) await this.next(tx, orgId, c.id);
-    else
+    if (remaining > 0) {
+      // Nothing more is due yet (contact-local sending): wake up when the next recipient is.
+      const next = await tx
+        .selectFrom("campaign_recipients")
+        .select("send_at")
+        .where("campaign_id", "=", c.id)
+        .where("status", "=", "pending")
+        .orderBy(sql`send_at NULLS FIRST`)
+        .limit(1)
+        .executeTakeFirst();
+      const runAt = next?.send_at && next.send_at > this.clock.now() ? next.send_at : undefined;
+      await this.next(tx, orgId, c.id, runAt);
+    } else
       await audit(tx, ctx, {
         action: "campaign.completed",
         subjectType: "campaign",
@@ -288,12 +341,12 @@ export class DispatchService {
     return `queued ${queued}, ${remaining} left`;
   }
 
-  private async next(tx: Tx, orgId: string, id: string) {
+  private async next(tx: Tx, orgId: string, id: string, runAt?: Date) {
     await enqueueJob(
       tx,
       CAMPAIGN_DISPATCH_TASK,
       { organization_id: orgId, campaign_id: id },
-      { jobKey: `campaign:${id}`, maxAttempts: 5 },
+      { jobKey: `campaign:${id}`, maxAttempts: 5, ...(runAt ? { runAt } : {}) },
     );
   }
 
@@ -337,6 +390,10 @@ interface Campaign {
   document: unknown;
   audience: CampaignAudience;
   utm: CampaignUtm | null;
+  track_clicks: boolean;
+  track_opens: boolean;
+  send_time: "organization" | "contact_local";
+  scheduled_at: Date | null;
   sender_identity_id: string | null;
   queued_count: number;
   launched_by: string | null;

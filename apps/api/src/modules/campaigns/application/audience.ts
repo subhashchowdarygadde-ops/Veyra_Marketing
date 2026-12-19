@@ -149,3 +149,27 @@ export async function resolveAudience(
   for (const e of excluded) exclusions[e.reason] = (exclusions[e.reason] ?? 0) + 1;
   return { included: count, recipients, excluded, exclusions };
 }
+
+/** The organization's time zone (contact-local sending reads the chosen time in it). */
+export async function organizationTimeZone(tx: Tx, orgId: string): Promise<string> {
+  const o = await tx
+    .selectFrom("organizations")
+    .select("time_zone")
+    .where("id", "=", orgId)
+    .executeTakeFirst();
+  return o?.time_zone ?? "UTC";
+}
+
+/** Recipients' time zones (contact-local sending). */
+export async function contactTimeZones(tx: Tx, contactIds: string[]): Promise<Map<string, string | null>> {
+  const out = new Map<string, string | null>();
+  for (let i = 0; i < contactIds.length; i += CHUNK) {
+    const rows = await tx
+      .selectFrom("contacts")
+      .select(["id", "time_zone"])
+      .where("id", "in", contactIds.slice(i, i + CHUNK))
+      .execute();
+    for (const r of rows) out.set(r.id, r.time_zone);
+  }
+  return out;
+}

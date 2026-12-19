@@ -36,7 +36,7 @@ const handlers = createJobHandlers({
   }),
   sending: sendingSettingsFrom(config),
   dnsTestDomains: config.DNS_TEST_DOMAINS,
-  urls: { web: config.WEB_PUBLIC_URL, api: config.API_PUBLIC_URL },
+  urls: { web: config.WEB_PUBLIC_URL, api: config.API_PUBLIC_URL, tracking: config.TRACKING_PUBLIC_URL },
   secret: config.SESSION_SECRET,
 });
 

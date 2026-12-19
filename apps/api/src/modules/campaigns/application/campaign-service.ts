@@ -24,7 +24,8 @@ import {
   type CampaignAction,
   type ReadinessItem,
 } from "../domain/campaign.js";
-import { checkSources, resolveAudience } from "./audience.js";
+import { earliestStart, wallTime } from "../domain/local-time.js";
+import { checkSources, organizationTimeZone, resolveAudience } from "./audience.js";
 import type { CampaignPorts } from "./ports.js";
 
 export const CAMPAIGN_DISPATCH_TASK = "campaigns:dispatch";
@@ -48,6 +49,9 @@ export interface CampaignInput {
   document?: EmailDocument;
   audience?: CampaignAudience;
   utm?: CampaignUtm | null;
+  track_clicks?: boolean;
+  track_opens?: boolean;
+  send_time?: "organization" | "contact_local";
   scheduled_at?: string | null;
   version?: number;
 }
@@ -224,7 +228,9 @@ export class CampaignService {
         input.preheader !== undefined ||
         input.document !== undefined ||
         input.sender_identity_id !== undefined ||
-        input.utm !== undefined;
+        input.utm !== undefined ||
+        input.track_clicks !== undefined ||
+        input.track_opens !== undefined;
       await tx
         .updateTable("campaigns")
         .set({
@@ -248,6 +254,9 @@ export class CampaignService {
                   : null,
               }
             : {}),
+          ...(input.track_clicks !== undefined ? { track_clicks: input.track_clicks } : {}),
+          ...(input.track_opens !== undefined ? { track_opens: input.track_opens } : {}),
+          ...(input.send_time !== undefined ? { send_time: input.send_time } : {}),
           ...(scheduledAt !== undefined ? { scheduled_at: scheduledAt } : {}),
           ...(contentChanged ? { content_version: c.content_version + 1 } : {}),
           status: "draft",
@@ -284,6 +293,9 @@ export class CampaignService {
       document: c.document,
       audience: c.audience,
       utm: c.utm,
+      track_clicks: c.track_clicks,
+      track_opens: c.track_opens,
+      send_time: c.send_time,
     });
   }
 
@@ -478,7 +490,7 @@ export class CampaignService {
           { field: "confirm_count", code: "confirmation_required", message: `Type ${n} to confirm` },
         ]);
       const now = this.clock.now();
-      const runAt = c.scheduled_at ?? now;
+      const runAt = (await this.startAt(tx, ctx.orgId, c)) ?? now;
       await this.setStatus(tx, c, {
         status: c.scheduled_at ? "scheduled" : "sending",
         status_reason: null,
@@ -713,14 +725,24 @@ export class CampaignService {
         step: "content",
       });
 
-    if (
+    const startAt = await this.startAt(tx, ctx.orgId, c);
+    if (c.send_time === "contact_local" && !c.scheduled_at)
+      blocking.push({
+        code: "local_time_needs_schedule",
+        message: "Choose a date and time to send at each contact's local time",
+        step: "schedule",
+      });
+    else if (
       c.status !== "scheduled" &&
-      c.scheduled_at &&
-      c.scheduled_at.getTime() < this.clock.now().getTime() + SCHEDULE_MARGIN_MS
+      startAt &&
+      startAt.getTime() < this.clock.now().getTime() + SCHEDULE_MARGIN_MS
     )
       blocking.push({
         code: "schedule_in_past",
-        message: "The scheduled time has passed: choose a new one",
+        message:
+          c.send_time === "contact_local"
+            ? "Sending at local time starts in the earliest time zone (UTC+14), up to a day before the time you chose: choose a later time"
+            : "The scheduled time has passed: choose a new one",
         step: "schedule",
       });
 
@@ -905,6 +927,16 @@ export class CampaignService {
       .selectAll()
       .where("organization_id", "=", orgId)
       .executeTakeFirstOrThrow();
+  }
+
+  /**
+   * When sending starts: the scheduled time, or for contact-local sending that clock time in the
+   * furthest-ahead time zone; null to send at once.
+   */
+  private async startAt(tx: Tx, orgId: string, c: CampaignRow): Promise<Date | null> {
+    if (!c.scheduled_at) return null;
+    if (c.send_time !== "contact_local") return c.scheduled_at;
+    return earliestStart(wallTime(c.scheduled_at, await organizationTimeZone(tx, orgId)));
   }
 
   private async find(tx: Tx, ctx: TenantContext, id: string, forUpdate = false) {

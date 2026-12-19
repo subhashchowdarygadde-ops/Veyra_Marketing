@@ -30,6 +30,7 @@ import {
 
 import {
   DeliveryService,
+  EngagementService,
   DomainService,
   MESSAGE_SEND_TASK,
   PolicyService,
@@ -81,8 +82,11 @@ export interface JobDeps {
   /** Tests replace DNS lookups and the email provider. */
   dns?: DnsLookup;
   emailProvider?: EmailProvider;
-  /** Campaign emails: links to the unsubscribe page and preference centre, and signed images. */
-  urls: { web: string; api: string };
+  /**
+   * Campaign emails: links to the unsubscribe page and preference centre, signed images, and the
+   * tracking address (tracked links and the open pixel; empty: the API's address).
+   */
+  urls: { web: string; api: string; tracking?: string };
   /** SESSION_SECRET: signs unsubscribe and preference links, and public image links. */
   secret: string;
 }
@@ -163,6 +167,7 @@ export function createJobHandlers({
       isSuppressed: (tx, orgId, address) => suppressions.isSuppressedInTx(tx, orgId, "email", address),
     },
     policies,
+    new EngagementService(db, clock, secret, urls.tracking || urls.api),
   );
 
   const dispatcher = new DispatchService(
@@ -176,7 +181,7 @@ export function createJobHandlers({
       policies,
       senders: new SenderService(db),
       messaging,
-      urls,
+      urls: { ...urls, tracking: urls.tracking || urls.api },
     }),
   );
 

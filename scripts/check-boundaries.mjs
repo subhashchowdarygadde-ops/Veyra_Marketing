@@ -52,6 +52,8 @@ const OWNERSHIP = {
     "message_payloads",
     "message_events",
     "captured_emails",
+    "tracked_links",
+    "link_clicks",
     "sending_policies",
     "send_reputation_daily",
     "inbound_webhooks",
@@ -105,6 +107,7 @@ const ALLOWED_READS = {
     segment_memberships: "the audience is the members of the included segments",
     contacts: "recipients' addresses, and their names and fields to personalize each email",
     users: "the review trail shows reviewers' names",
+    organizations: "contact-local sending reads the chosen time in the organization's time zone",
   },
   content: {
     brands: "templates belong to a brand and are rendered with its kit, footer and address",

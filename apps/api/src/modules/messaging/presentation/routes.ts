@@ -4,6 +4,8 @@ import { z } from "zod";
 import { ok } from "../../../shared/http.js";
 import type { DeliveryService } from "../application/delivery-service.js";
 import type { DomainService } from "../application/domain-service.js";
+import type { EngagementService } from "../application/engagement-service.js";
+import { PIXEL_GIF } from "../domain/engagement.js";
 import type { PolicyService } from "../application/policy-service.js";
 import type { MessagingService } from "../application/messaging-service.js";
 import type { SenderService } from "../application/sender-service.js";
@@ -14,6 +16,7 @@ export interface MessagingServices {
   messaging: MessagingService;
   policies: PolicyService;
   delivery: DeliveryService;
+  engagement: EngagementService;
 }
 
 const IdParam = z.object({ id: z.uuid() });
@@ -180,6 +183,7 @@ export function messagingRoutes(app: FastifyInstance, s: MessagingServices) {
             frequency_cap_days: z.number().int().min(1).max(90),
             quiet_hours_start: z.string().max(8).nullable(),
             quiet_hours_end: z.string().max(8).nullable(),
+            max_per_hour: z.number().int().min(100).max(1_000_000).nullable().optional(),
           })
           .strict(),
       },
@@ -204,6 +208,43 @@ export function messagingRoutes(app: FastifyInstance, s: MessagingServices) {
       },
     );
   });
+
+  // Tracked links and the open pixel (EML-05): anonymous, signed tokens, no cookies. A click goes on
+  // to the address stored for the link; a token that is not valid gets a plain page, never a redirect.
+  const Token = z.object({ token: z.string().max(100) });
+  r.route({
+    method: ["GET", "HEAD"],
+    url: "/public/r/:token",
+    schema: { params: Token },
+    config: { public: true, anonymous: true, rateLimit: { max: 300, timeWindow: "1 minute" } },
+    handler: async (req, reply) => {
+      const url = await s.engagement.click(req.params.token, {
+        method: req.method,
+        userAgent: req.headers["user-agent"],
+      });
+      reply.header("Cache-Control", "no-store").header("Referrer-Policy", "no-referrer");
+      if (!url)
+        return reply
+          .code(404)
+          .type("text/plain; charset=utf-8")
+          .send("This link is not valid. Open the website directly instead.");
+      return reply.redirect(url, 302);
+    },
+  });
+  r.get(
+    "/public/o/:token",
+    {
+      schema: { params: Token },
+      config: { public: true, anonymous: true, rateLimit: { max: 300, timeWindow: "1 minute" } },
+    },
+    async (req, reply) => {
+      await s.engagement.open(req.params.token);
+      return reply
+        .header("Cache-Control", "no-store, private")
+        .type("image/gif")
+        .send(PIXEL_GIF);
+    },
+  );
 
   r.get("/captured-emails", { schema: { querystring: z.object(Page) } }, async (req) => {
     const page = await s.messaging.listCaptured(await req.tenant(), req.query);

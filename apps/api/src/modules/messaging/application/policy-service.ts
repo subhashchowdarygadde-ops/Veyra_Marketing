@@ -17,6 +17,8 @@ export interface PolicyInput {
   frequency_cap_days: number;
   quiet_hours_start: string | null;
   quiet_hours_end: string | null;
+  /** Marketing emails an hour, at most (100 to 1,000,000); null: no limit. Left out: unchanged. */
+  max_per_hour?: number | null;
 }
 
 export type Eligibility =
@@ -46,6 +48,7 @@ export class PolicyService {
         frequency_cap_days: p.frequency_cap_days,
         quiet_hours_start: hhmm(p.quiet_hours_start),
         quiet_hours_end: hhmm(p.quiet_hours_end),
+        max_per_hour: p.max_per_hour,
         paused_at: p.paused_at,
         pause_reason: p.pause_reason,
         reputation: {
@@ -68,6 +71,12 @@ export class PolicyService {
     for (const k of ["quiet_hours_start", "quiet_hours_end"] as const)
       if (input[k] !== null && !TIME.test(input[k]!))
         errors.push({ field: k, code: "invalid", message: "Use a time like 21:00" });
+    if (
+      input.max_per_hour !== undefined &&
+      input.max_per_hour !== null &&
+      (!Number.isInteger(input.max_per_hour) || input.max_per_hour < 100 || input.max_per_hour > 1_000_000)
+    )
+      errors.push({ field: "max_per_hour", code: "invalid", message: "Use a number from 100 to 1,000,000" });
     if (input.quiet_hours_start && input.quiet_hours_start === input.quiet_hours_end)
       errors.push({ field: "quiet_hours_end", code: "invalid", message: "Start and end must differ" });
     if (errors.length) throw validation("Check the highlighted fields", errors);
@@ -125,6 +134,23 @@ export class PolicyService {
       if (until) return { ok: false, deferUntil: until };
     }
     return { ok: true };
+  }
+
+  /**
+   * How many more marketing emails the organization may queue in the rolling hour (campaign
+   * dispatch), or null when it has no hourly limit.
+   */
+  async hourlyAllowance(tx: Tx, orgId: string): Promise<number | null> {
+    const p = await this.load(tx, orgId);
+    if (!p.max_per_hour) return null;
+    const since = new Date(this.clock.now().getTime() - 3_600_000);
+    const { n } = await tx
+      .selectFrom("messages")
+      .select((eb) => eb.fn.countAll<string>().as("n"))
+      .where("category", "=", "marketing")
+      .where("created_at", ">=", since)
+      .executeTakeFirstOrThrow();
+    return Math.max(0, p.max_per_hour - Number(n));
   }
 
   /** Why marketing sending is paused for the organization, or null (campaign readiness and dispatch). */
