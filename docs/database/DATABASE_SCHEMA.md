@@ -181,6 +181,17 @@ All six have forced row-level security. Functions: `app_sending_domains_due(limi
 | `inbound_webhooks` | messaging | provider, received_at, body, processed_at, result | Store-then-process; no organization (found from the message); kept 30 days |
 | `message_events.dedupe_key` | messaging | `{webhook}:{type}` | Unique per message: redelivered webhooks are recorded once |
 
+### Campaigns as built — `database/migrations/0011_campaigns.up.sql` (Phase 3, slice 3c part 1)
+
+| Table | Owner module | Key columns | Notes |
+|---|---|---|---|
+| `campaign_settings` | campaigns | organization_id (PK), approval_required, confirm_threshold | Created with defaults on first read (no approvals, 10,000) |
+| `campaigns` | campaigns | brand_id, name, status, sender_identity_id, subject, preheader, document, template_id, audience jsonb, utm jsonb, scheduled_at, approval_status, content_version, tested_version, recipient_count, excluded_count, exclusions jsonb, queued_count, version | The content is the campaign's own copy |
+| `campaign_recipients` | campaigns | (campaign_id, contact_id), email, status (pending, queued, excluded, skipped), reason, message_id | The snapshot; removed with the contact on erasure (counts stay on the campaign) |
+| `campaign_reviews` | campaigns | campaign_id, action (submitted, approved, rejected, withdrawn), comment, user_id | The approval trail |
+
+All four have forced row-level security.
+
 Function `app_find_message_by_provider_id(provider, id)` (SECURITY DEFINER) finds a message's organization for a provider event; `app_messaging_cleanup()` now also drops webhooks older than 30 days.
 
 ### Audience (`audience`, `consent`, `tracking`, `segmentation`) — Phase 0 design

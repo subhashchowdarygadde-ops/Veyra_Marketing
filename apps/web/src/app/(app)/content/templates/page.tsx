@@ -39,7 +39,7 @@ export default function TemplatesPage() {
     <>
       <PageHeader
         title="Email templates"
-        description="Design emails with blocks in your brand's colours and logo. Campaigns use these templates from Phase 3."
+        description="Design emails with blocks in your brand's colours and logo. New campaigns can start from a copy of a template."
         actions={
           canWrite &&
           !creating && (

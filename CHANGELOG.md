@@ -4,6 +4,16 @@ All notable changes to VEYRA Marketing. Format: [Keep a Changelog](https://keepa
 
 ## [Unreleased]
 
+### Added (Phase 3, slice 3c part 1: campaigns)
+- Migration `0011_campaigns`: campaign settings, campaigns, recipients (the snapshot) and the review trail, with forced row-level security.
+- New `campaigns` module: drafts from a template or the starter email, the checklist (audience include and exclude, sender, subject and preview text, content, UTM, schedule), the readiness check, test sends to up to 10 addresses, optional approvals (four eyes, comments), launch with the typed recipient count from 10,000, scheduling in the organization's time zone, unschedule, pause, resume and cancel, duplicate and archive. `campaigns.read`, `campaigns.write`, `campaigns.send` and `campaigns.approve` are now available.
+- Sending: the worker takes the audience snapshot when the campaign starts (consent, suppression, frequency cap, duplicates, excluded lists, each with its reason) and queues personalized emails in batches of 500.
+- Unsubscribe: signed links in every campaign email, the unsubscribe page, and RFC 8058 one-click (`List-Unsubscribe`, `List-Unsubscribe-Post`), recorded in the consent ledger.
+- Web: Campaigns (list, checklist, content editor, readiness, test, review, launch confirmation, progress and recipients), Settings › Campaign approvals, the public unsubscribe page, and the brand's postal address in Settings › Brands.
+
+### Changed
+- The worker needs `SESSION_SECRET` (the API's value), `API_PUBLIC_URL` and `WEB_PUBLIC_URL`: it signs the links in campaign emails.
+
 ### Added (Phase 3, slice 3b part 2: delivery events and sending policy)
 - Migration `0010_delivery`: sending policies, daily reputation counts, stored provider webhooks, de-duplicated message events.
 - Amazon SES events through SNS (`POST /public/webhooks/ses`): signature, topic and age checked, stored, then applied by the worker. Messages become delivered only from a delivery event; hard bounces and complaints suppress the address at once.

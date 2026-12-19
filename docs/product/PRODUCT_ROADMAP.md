@@ -49,7 +49,7 @@ Delivered as four pull requests, each merged when CI passes:
 |---|---|---|
 | 3a | Content model, block email editor, templates, saved sections, brand kit basics, Liquid personalisation, previews | Implemented (PR #11, merged) |
 | 3b | Part 1: sending domains and sender identities, messaging pipeline, SES adapter (no credentials) and capture adapter, `SENDING_MODE`, test sends and test inbox. Part 2: provider webhooks, bounces and complaints to suppression, frequency caps, quiet hours, reputation pause | Part 1 implemented (PR #12, merged); part 2 in progress |
-| 3c | Campaigns: checklist, readiness, approvals, scheduling (incl. contact-local time), pause and cancel; tracking domain, opens, clicks, RFC 8058 unsubscribe | Planned |
+| 3c | Campaigns: checklist, readiness, approvals, scheduling (incl. contact-local time), pause and cancel; tracking domain, opens, clicks, RFC 8058 unsubscribe | Part 1 built (campaigns, approvals, scheduling in the organization's time zone, pause and cancel, RFC 8058 unsubscribe); part 2 (tracking domain, opens, clicks, contact-local time, send rate) next |
 | 3d | Campaign report and rollups, outbound webhooks, Home v1, reputation protection | Planned |
 
 ## Phase 4 — Journeys (5–6 weeks)
