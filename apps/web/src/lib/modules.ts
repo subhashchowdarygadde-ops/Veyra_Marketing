@@ -18,7 +18,7 @@ export const MODULES: ModuleDef[] = [
   {
     slug: "campaigns",
     label: "Campaigns",
-    phase: "Phase 3",
+    phase: null,
     summary: "Email campaigns with readiness checks, scheduling and reports.",
   },
   {
@@ -59,6 +59,7 @@ export const SETTINGS = [
   { slug: "sending-domains", label: "Sending domains" },
   { slug: "senders", label: "Sender addresses" },
   { slug: "sending-policy", label: "Sending policy" },
+  { slug: "campaigns", label: "Campaign approvals" },
   { slug: "messages", label: "Message log" },
   { slug: "usage", label: "Plan & usage" },
   { slug: "audit-log", label: "Audit log" },

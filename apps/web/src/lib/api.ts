@@ -717,3 +717,84 @@ export interface MessageSummary {
 export interface MessageDetail extends MessageSummary {
   events: { type: string; data: Record<string, string>; occurred_at: string }[];
 }
+
+export type CampaignStatus =
+  "draft" | "in_review" | "scheduled" | "sending" | "paused" | "completed" | "cancelled" | "failed";
+export interface CampaignAudience {
+  include_lists: string[];
+  include_segments: string[];
+  exclude_lists: string[];
+  exclude_segments: string[];
+}
+export interface CampaignSummary {
+  id: string;
+  brand_id: string;
+  name: string;
+  status: CampaignStatus;
+  status_reason: string | null;
+  subject: string;
+  scheduled_at: string | null;
+  approval_status: "pending" | "approved" | "rejected" | null;
+  recipient_count: number | null;
+  excluded_count: number | null;
+  queued_count: number;
+  launched_at: string | null;
+  finished_at: string | null;
+  archived_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+export interface Campaign extends CampaignSummary {
+  objective: string | null;
+  sender_identity_id: string | null;
+  preheader: string;
+  document: EmailDocument;
+  template_id: string | null;
+  audience: CampaignAudience;
+  utm: { source: string; medium: string; campaign: string } | null;
+  submitted_by: string | null;
+  approved_by: string | null;
+  content_version: number;
+  tested_version: number | null;
+  exclusions: Record<string, number> | null;
+  sending_started_at: string | null;
+  version: number;
+  issues: ContentIssue[];
+  audience_names: Record<string, string>;
+  reviews: { action: string; comment: string | null; created_at: string; user_name: string | null }[];
+  exclusion_labels: Record<string, string>;
+  settings: CampaignSettings;
+}
+export interface CampaignSettings {
+  approval_required: boolean;
+  confirm_threshold: number;
+}
+export interface ReadinessItem {
+  code: string;
+  message: string;
+  step: "audience" | "sender" | "subject" | "content" | "tracking" | "schedule" | "review" | "sending";
+}
+export interface CampaignReadiness {
+  ready: boolean;
+  blocking: ReadinessItem[];
+  warnings: ReadinessItem[];
+  audience: {
+    included: number;
+    eligible: number;
+    excluded: number;
+    exclusions: Record<string, number>;
+  } | null;
+  confirm_threshold: number;
+  requires_typed_count: boolean;
+  approval_required: boolean;
+  exclusion_labels: Record<string, string>;
+}
+export interface CampaignRecipient {
+  contact_id: string;
+  email: string | null;
+  status: "pending" | "queued" | "excluded" | "skipped";
+  reason: string | null;
+  message_id: string | null;
+  first_name: string | null;
+  last_name: string | null;
+}

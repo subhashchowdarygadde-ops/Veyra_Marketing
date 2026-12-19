@@ -21,6 +21,7 @@
   "devDependencies": {
     "@types/nodemailer": "^8.0.2",
     "@types/pg": "^8.23.1",
+    "@veyra-marketing/content-model": "workspace:*",
     "@veyra-marketing/database": "workspace:*"
   }
 }

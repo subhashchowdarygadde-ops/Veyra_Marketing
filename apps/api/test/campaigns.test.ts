@@ -1,0 +1,608 @@
+import { starterDocument } from "@veyra-marketing/content-model";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { DispatchService, addUtm, canTransition } from "../src/modules/campaigns/index.js";
+import { addMember, createTestEnv, data, expectStatus, ownerWithOrg, type TestEnv } from "./helpers.js";
+
+/**
+ * Campaigns (Phase 3 slice 3c part 1): the checklist and readiness check, approvals, launch with the
+ * typed recipient count, scheduling, the audience snapshot with exclusion reasons, sending in
+ * batches, pause / resume / cancel, test sends and one-click unsubscribe.
+ */
+
+type Owner = Awaited<ReturnType<typeof ownerWithOrg>>;
+
+function readyDoc() {
+  const d = starterDocument();
+  for (const s of d.sections)
+    for (const c of s.columns) {
+      c.blocks = c.blocks.filter((b) => b.type !== "logo");
+      for (const b of c.blocks) if (b.type === "button") b.url = "https://shop.example.com/offer?x=1";
+    }
+  return d;
+}
+
+let env: TestEnv;
+let dispatcher: DispatchService;
+
+beforeAll(async () => {
+  env = await createTestEnv({ DNS_TEST_DOMAINS: "true" });
+  dispatcher = new DispatchService(env.db, env.clock, env.services.campaignPorts);
+});
+afterAll(async () => env?.close());
+
+/** An organization ready to send: verified domain, sender, and the brand's postal address. */
+async function sendingOrg(name: string) {
+  const o = await ownerWithOrg(env, name);
+  const domain = `${name.toLowerCase().replace(/[^a-z]/g, "")}.test`;
+  expectStatus(await o.client.post("/sending-domains", { domain }), 201);
+  const sender = data(
+    await o.client.post("/sender-identities", {
+      from_name: name,
+      from_email: `news@${domain}`,
+      brand_id: null,
+    }),
+  );
+  expectStatus(
+    await o.client.patch(`/brands/${o.defaultBrandId}`, {
+      footer_address: { lines: ["Hauptstraße 1"], city: "Berlin", postal_code: "10115", country: "DE" },
+    }),
+    200,
+  );
+  return { ...o, senderId: sender.id as string };
+}
+
+/**
+ * Adds n contacts with email consent to a new list, straight into the database (fast). The first
+ * `unsubscribed` then opt out; the next `bounced` are suppressed for a hard bounce.
+ */
+async function seedList(
+  o: Owner,
+  n: number,
+  opts: { unsubscribed?: number; bounced?: number; tag?: string } = {},
+) {
+  const list = data(await o.client.post("/lists", { name: `List ${Math.random()}`, brand_id: null }));
+  const tag = opts.tag ?? list.id.slice(0, 8);
+  await env.owner.query(
+    `WITH c AS (
+       INSERT INTO contacts (id, organization_id, primary_email, first_name)
+       SELECT gen_random_uuid(), $1, 'p' || i || '-' || $3 || '@example.org', 'Person ' || i
+       FROM generate_series(1, $4::int) i RETURNING id, primary_email),
+     r AS (
+       INSERT INTO consent_records (id, organization_id, contact_id, channel, status, basis, source, actor_type)
+       SELECT gen_random_uuid(), $1, c.id, 'email', 'opted_in', 'consent', 'import', 'system' FROM c
+       RETURNING id, contact_id),
+     s AS (
+       INSERT INTO contact_subscriptions (id, organization_id, contact_id, channel, status, basis, record_id)
+       SELECT gen_random_uuid(), $1, r.contact_id, 'email', 'opted_in', 'consent', r.id FROM r)
+     INSERT INTO list_memberships (organization_id, list_id, contact_id) SELECT $1, $2, c.id FROM c`,
+    [o.orgId, list.id, tag, n],
+  );
+  const ordered = `SELECT c.id, c.primary_email FROM contacts c JOIN list_memberships m ON m.contact_id = c.id
+                   WHERE m.list_id = $1 ORDER BY split_part(split_part(c.primary_email, '-', 1), 'p', 2)::int`;
+  const contacts = (await env.owner.query<{ id: string; primary_email: string }>(ordered, [list.id])).rows;
+  const unsub = contacts.slice(0, opts.unsubscribed ?? 0);
+  if (unsub.length)
+    await env.owner.query(
+      `WITH r AS (
+         INSERT INTO consent_records (id, organization_id, contact_id, channel, status, source, actor_type)
+         SELECT gen_random_uuid(), $1, id, 'email', 'opted_out', 'unsubscribe_link', 'contact' FROM unnest($2::uuid[]) id
+         RETURNING id, contact_id)
+       UPDATE contact_subscriptions s SET status = 'opted_out', basis = NULL, record_id = r.id
+       FROM r WHERE s.contact_id = r.contact_id AND s.channel = 'email' AND s.topic_id IS NULL`,
+      [o.orgId, unsub.map((c) => c.id)],
+    );
+  const bounced = contacts.slice(unsub.length, unsub.length + (opts.bounced ?? 0));
+  if (bounced.length)
+    await env.owner.query(
+      `INSERT INTO suppressions (id, organization_id, channel, identifier_hash, contact_id, reason)
+       SELECT gen_random_uuid(), $1, 'email', sha256(convert_to($4::text || ':email:' || lower(e), 'UTF8')), id, 'hard_bounce'
+       FROM unnest($2::uuid[], $3::text[]) AS t(id, e)`,
+      [o.orgId, bounced.map((c) => c.id), bounced.map((c) => c.primary_email), o.orgId],
+    );
+  return { listId: list.id as string, contacts };
+}
+
+async function readyCampaign(o: Awaited<ReturnType<typeof sendingOrg>>, listId: string, extra: object = {}) {
+  const c = data(
+    await o.client.post("/campaigns", { name: `Campaign ${Math.random()}`, brand_id: o.defaultBrandId }),
+  );
+  const updated = await o.client.patch(`/campaigns/${c.id}`, {
+    sender_identity_id: o.senderId,
+    subject: "Hello {{ contact.first_name | default: 'there' }}",
+    preheader: "Our news",
+    document: readyDoc(),
+    audience: { include_lists: [listId], include_segments: [], exclude_lists: [], exclude_segments: [] },
+    ...extra,
+  });
+  expectStatus(updated, 200);
+  return data(updated);
+}
+
+/** Runs the dispatch job until the campaign stops sending (as the worker would). */
+async function runDispatch(orgId: string, id: string, max = 20) {
+  const results: string[] = [];
+  for (let i = 0; i < max; i++) {
+    const r = await dispatcher.dispatch(orgId, id);
+    results.push(r);
+    if (r.startsWith("skipped") || r.endsWith(" 0 left") || r.includes(": 0 recipients")) break;
+  }
+  return results;
+}
+
+describe("campaign rules", () => {
+  it("allows actions only in the statuses the state machine names", () => {
+    expect(canTransition("draft", "launch")).toBe(true);
+    expect(canTransition("draft", "pause")).toBe(false);
+    expect(canTransition("sending", "pause")).toBe(true);
+    expect(canTransition("paused", "resume")).toBe(true);
+    expect(canTransition("completed", "cancel")).toBe(false);
+    expect(canTransition("scheduled", "edit")).toBe(false);
+  });
+
+  it("adds UTM parameters to web links only, keeping existing ones and our own links", () => {
+    const html =
+      '<a href="https://shop.example.com/a?x=1&amp;utm_source=keep">A</a> <a href="mailto:a@b.c">M</a> ' +
+      '<a href="https://app.veyra.test/unsubscribe?token=t">U</a>';
+    const out = addUtm(
+      html,
+      { source: "newsletter", medium: "email", campaign: "spring" },
+      new Set(["app.veyra.test"]),
+    );
+    expect(out).toContain(
+      'href="https://shop.example.com/a?x=1&amp;utm_source=keep&amp;utm_medium=email&amp;utm_campaign=spring"',
+    );
+    expect(out).toContain('href="mailto:a@b.c"');
+    expect(out).toContain('href="https://app.veyra.test/unsubscribe?token=t"');
+  });
+});
+
+describe("checklist and readiness", () => {
+  it("reports what blocks sending until every step is done, then only warnings", async () => {
+    const o = await ownerWithOrg(env, "Ready Co");
+    const created = await o.client.post("/campaigns", { name: "Spring sale", brand_id: o.defaultBrandId });
+    expectStatus(created, 201);
+    const c = data(created);
+    expect(c).toMatchObject({ status: "draft", subject: "", approval_status: null });
+    expect(c.document.sections.length).toBeGreaterThan(0);
+
+    const r1 = data(await o.client.get(`/campaigns/${c.id}/readiness`));
+    expect(r1.ready).toBe(false);
+    expect(r1.blocking.map((b: any) => b.code)).toEqual(
+      expect.arrayContaining(["no_audience", "no_sender", "no_subject", "missing_postal_address"]),
+    );
+
+    const so = await sendingOrg("Ready Two");
+    const { listId } = await seedList(so, 3);
+    const camp = await readyCampaign(so, listId);
+    const r2 = data(await so.client.get(`/campaigns/${camp.id}/readiness`));
+    expect(r2.blocking).toEqual([]);
+    expect(r2.ready).toBe(true);
+    expect(r2.warnings.map((w: any) => w.code)).toEqual(["no_test_send"]);
+    expect(r2.audience).toMatchObject({ included: 3, eligible: 3, excluded: 0 });
+
+    // A document without a footer has no unsubscribe link: blocking.
+    const noFooter = readyDoc();
+    for (const s of noFooter.sections)
+      for (const col of s.columns) col.blocks = col.blocks.filter((b) => b.type !== "footer");
+    await so.client.patch(`/campaigns/${camp.id}`, { document: noFooter });
+    const r3 = data(await so.client.get(`/campaigns/${camp.id}/readiness`));
+    expect(r3.blocking.map((b: any) => b.code)).toContain("missing_unsubscribe");
+  });
+
+  it("starts from a template of the brand, and refuses a template of another brand", async () => {
+    const o = await sendingOrg("Template Co");
+    const t = data(
+      await o.client.post("/email-templates", {
+        name: "Base",
+        brand_id: o.defaultBrandId,
+        subject: "From template",
+        document: readyDoc(),
+      }),
+    );
+    const c = data(
+      await o.client.post("/campaigns", { name: "From T", brand_id: o.defaultBrandId, template_id: t.id }),
+    );
+    expect(c).toMatchObject({ subject: "From template", template_id: t.id });
+    const other = data(await o.client.post("/brands", { name: "Other brand" }));
+    expectStatus(
+      await o.client.post("/campaigns", { name: "X", brand_id: other.id, template_id: t.id }),
+      422,
+    );
+  });
+
+  it("rejects a list that is both included and excluded, and a time in the past", async () => {
+    const o = await sendingOrg("Rules Co");
+    const { listId } = await seedList(o, 1);
+    const c = await readyCampaign(o, listId);
+    expectStatus(
+      await o.client.patch(`/campaigns/${c.id}`, {
+        audience: {
+          include_lists: [listId],
+          include_segments: [],
+          exclude_lists: [listId],
+          exclude_segments: [],
+        },
+      }),
+      422,
+    );
+    expectStatus(
+      await o.client.patch(`/campaigns/${c.id}`, {
+        scheduled_at: new Date(Date.now() - 60_000).toISOString(),
+      }),
+      422,
+    );
+  });
+});
+
+describe("sending a campaign", () => {
+  it("CMP-03: 1,000 contacts, 50 unsubscribed and 10 hard-bounced → 940 emails, 60 excluded with reasons", async () => {
+    const o = await sendingOrg("Snapshot Co");
+    const { listId, contacts } = await seedList(o, 1000, { unsubscribed: 50, bounced: 10 });
+    const c = await readyCampaign(o, listId, {
+      utm: { source: "newsletter", medium: "email", campaign: "spring" },
+    });
+
+    const r = data(await o.client.get(`/campaigns/${c.id}/readiness`));
+    expect(r.audience).toEqual({
+      included: 1000,
+      eligible: 940,
+      excluded: 60,
+      exclusions: { unsubscribed: 50, suppressed_hard_bounce: 10 },
+    });
+    const launched = await o.client.post(`/campaigns/${c.id}/launch`, {});
+    expectStatus(launched, 200);
+    expect(data(launched).status).toBe("sending");
+
+    // First step: the snapshot; then batches of 500.
+    expect(await dispatcher.dispatch(o.orgId, c.id)).toBe("snapshot: 940 recipients, 60 excluded");
+    expect(await dispatcher.dispatch(o.orgId, c.id)).toBe("queued 500, 440 left");
+
+    // Pause: nothing more is queued until it is resumed.
+    expectStatus(await o.client.post(`/campaigns/${c.id}/pause`), 200);
+    expect(await dispatcher.dispatch(o.orgId, c.id)).toBe("skipped (paused)");
+    expectStatus(await o.client.post(`/campaigns/${c.id}/pause`), 409);
+    expectStatus(await o.client.post(`/campaigns/${c.id}/resume`), 200);
+    expect(await dispatcher.dispatch(o.orgId, c.id)).toBe("queued 440, 0 left");
+
+    const done = data(await o.client.get(`/campaigns/${c.id}`));
+    expect(done).toMatchObject({
+      status: "completed",
+      recipient_count: 940,
+      excluded_count: 60,
+      queued_count: 940,
+      exclusions: { unsubscribed: 50, suppressed_hard_bounce: 10 },
+    });
+
+    const { rows } = await env.owner.query(
+      "SELECT count(*)::int AS n FROM messages WHERE source_type = 'campaign' AND source_id = $1 AND category = 'marketing'",
+      [c.id],
+    );
+    expect(rows[0].n).toBe(940);
+    const excluded = data<any[]>(
+      await o.client.get(`/campaigns/${c.id}/recipients?status=excluded&limit=100`),
+    );
+    expect(excluded).toHaveLength(60);
+    expect(new Set(excluded.map((e) => e.reason))).toEqual(
+      new Set(["unsubscribed", "suppressed_hard_bounce"]),
+    );
+
+    // A recipient's email: personalized, UTM on the shop link, unsubscribe link and RFC 8058 headers.
+    const person = contacts[100]!;
+    const msg = (
+      await env.owner.query(
+        `SELECT m.id, p.subject, p.html, p.headers FROM messages m JOIN message_payloads p ON p.message_id = m.id
+         WHERE m.source_id = $1 AND m.contact_id = $2`,
+        [c.id, person.id],
+      )
+    ).rows[0];
+    expect(msg.subject).toBe("Hello Person 101");
+    expect(msg.html).toContain("https://shop.example.com/offer?x=1&amp;utm_source=newsletter");
+    expect(msg.html).toContain("http://localhost:3000/unsubscribe?token=");
+    expect(msg.headers["List-Unsubscribe-Post"]).toBe("List-Unsubscribe=One-Click");
+    const oneClick = /^<(.+)>$/.exec(msg.headers["List-Unsubscribe"])![1]!;
+    expect(oneClick).toMatch(/^http:\/\/localhost:4000\/api\/v1\/public\/unsubscribe\/one-click\?token=/);
+
+    // One-click unsubscribe, as a mail client does it: form-encoded POST to the header's address.
+    const url = new URL(oneClick);
+    const res = await env.app.inject({
+      method: "POST",
+      url: `${url.pathname}${url.search}`,
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      payload: "List-Unsubscribe=One-Click",
+    });
+    expectStatus(res, 200);
+    const sub = await env.owner.query(
+      "SELECT status FROM contact_subscriptions WHERE contact_id = $1 AND channel = 'email' AND topic_id IS NULL",
+      [person.id],
+    );
+    expect(sub.rows[0].status).toBe("opted_out");
+    const record = await env.owner.query(
+      "SELECT source, source_ref, evidence FROM consent_records WHERE contact_id = $1 AND status = 'opted_out'",
+      [person.id],
+    );
+    expect(record.rows[0]).toMatchObject({
+      source: "unsubscribe_link",
+      source_ref: `campaign:${c.id}`,
+      evidence: { via: "one_click" },
+    });
+    // The page shows the masked address; a forged token is refused.
+    const token = url.searchParams.get("token")!;
+    const view = data(
+      await env.app.inject({ method: "POST", url: "/api/v1/public/unsubscribe/view", payload: { token } }),
+    );
+    expect(view).toMatchObject({
+      organization: "Snapshot Co",
+      unsubscribed: true,
+      email: expect.stringContaining("***"),
+    });
+    const forged = token.slice(0, -2) + (token.endsWith("AA") ? "BB" : "AA");
+    expectStatus(
+      await env.app.inject({ method: "POST", url: "/api/v1/public/unsubscribe", payload: { token: forged } }),
+      404,
+    );
+
+    // The messages go out through the pipeline (capture mode) and land in the test inbox.
+    expect(await env.services.messaging.deliver(o.orgId, msg.id, false)).toBe("accepted");
+  });
+
+  it("excludes lists, duplicates, contacts without consent and contacts at the frequency cap", async () => {
+    const o = await sendingOrg("Exclusions Co");
+    const { listId, contacts } = await seedList(o, 6);
+    const { listId: excludeId } = await seedList(o, 0);
+    // contact 0 is in the excluded list; contact 1 shares contact 2's address (first one wins);
+    // contact 3 never opted in; contact 4 reached the frequency cap.
+    await env.owner.query(
+      "INSERT INTO list_memberships (organization_id, list_id, contact_id) VALUES ($1, $2, $3)",
+      [o.orgId, excludeId, contacts[0]!.id],
+    );
+    const [a, b] = [contacts[1]!, contacts[2]!].sort((x, y) => (x.id < y.id ? -1 : 1));
+    await env.owner.query("UPDATE contacts SET primary_email = $2 WHERE id = $1", [
+      b!.id,
+      a!.primary_email.toUpperCase(),
+    ]);
+    await env.owner.query("DELETE FROM contact_subscriptions WHERE contact_id = $1", [contacts[3]!.id]);
+    for (let i = 0; i < 3; i++)
+      await env.owner.query(
+        `INSERT INTO messages (id, organization_id, category, source_type, contact_id, to_address, status, idempotency_key)
+         VALUES (gen_random_uuid(), $1, 'marketing', 'campaign', $2, $3, 'delivered', gen_random_uuid()::text)`,
+        [o.orgId, contacts[4]!.id, contacts[4]!.primary_email],
+      );
+    const c = await readyCampaign(o, listId, {
+      audience: {
+        include_lists: [listId],
+        include_segments: [],
+        exclude_lists: [excludeId],
+        exclude_segments: [],
+      },
+    });
+    const r = data(await o.client.get(`/campaigns/${c.id}/readiness`));
+    expect(r.audience).toEqual({
+      included: 6,
+      eligible: 2,
+      excluded: 4,
+      exclusions: { excluded_audience: 1, duplicate_address: 1, no_consent: 1, frequency_cap: 1 },
+    });
+  });
+
+  it("CMP-05: from the threshold, launching needs the recipient count typed", async () => {
+    const o = await sendingOrg("Confirm Co");
+    expectStatus(
+      await o.client.put("/campaign-settings", { approval_required: false, confirm_threshold: 5 }),
+      200,
+    );
+    const { listId } = await seedList(o, 7);
+    const c = await readyCampaign(o, listId);
+    const r = data(await o.client.get(`/campaigns/${c.id}/readiness`));
+    expect(r).toMatchObject({ requires_typed_count: true, confirm_threshold: 5 });
+    const missing = await o.client.post(`/campaigns/${c.id}/launch`, {});
+    expectStatus(missing, 422);
+    expect(missing.json().error.details[0]).toMatchObject({
+      field: "confirm_count",
+      message: "Type 7 to confirm",
+    });
+    expectStatus(await o.client.post(`/campaigns/${c.id}/launch`, { confirm_count: 6 }), 422);
+    expectStatus(await o.client.post(`/campaigns/${c.id}/launch`, { confirm_count: 7 }), 200);
+  });
+
+  it("CMP-06: schedules, starts only when due, can be unscheduled and cancelled", async () => {
+    const o = await sendingOrg("Schedule Co");
+    const { listId } = await seedList(o, 2);
+    const at = new Date(env.clock.now().getTime() + 3 * 3600_000);
+    const c = await readyCampaign(o, listId, { scheduled_at: at.toISOString() });
+    const launched = data(await o.client.post(`/campaigns/${c.id}/launch`, {}));
+    expect(launched).toMatchObject({ status: "scheduled", scheduled_at: at.toISOString() });
+    const job = await env.owner.query("SELECT run_at FROM graphile_worker.jobs WHERE key = $1", [
+      `campaign:${c.id}`,
+    ]);
+    expect(new Date(job.rows[0].run_at).toISOString()).toBe(at.toISOString());
+    expect(await dispatcher.dispatch(o.orgId, c.id)).toBe("skipped (not due)");
+    // Locked while scheduled; unschedule to change it.
+    expectStatus(await o.client.patch(`/campaigns/${c.id}`, { subject: "Changed" }), 409);
+    expect(data(await o.client.post(`/campaigns/${c.id}/unschedule`)).status).toBe("draft");
+    expect(await dispatcher.dispatch(o.orgId, c.id)).toBe("skipped (draft)");
+    await o.client.post(`/campaigns/${c.id}/launch`, {});
+    expect(data(await o.client.post(`/campaigns/${c.id}/cancel`)).status).toBe("cancelled");
+    expect(await dispatcher.dispatch(o.orgId, c.id)).toBe("skipped (cancelled)");
+    expectStatus(await o.client.post(`/campaigns/${c.id}/resume`), 409);
+
+    // A second campaign that is due starts and sends.
+    const d = await readyCampaign(o, listId, {
+      scheduled_at: new Date(env.clock.now().getTime() + 2 * 60_000).toISOString(),
+    });
+    await o.client.post(`/campaigns/${d.id}/launch`, {});
+    expect(await dispatcher.dispatch(o.orgId, d.id)).toBe("skipped (not due)");
+    env.clock.advance(3 * 60_000);
+    const steps = await runDispatch(o.orgId, d.id);
+    expect(steps).toEqual(["snapshot: 2 recipients, 0 excluded", "queued 2, 0 left"]);
+  });
+
+  it("stops at once when the organization's sending is paused", async () => {
+    const o = await sendingOrg("Paused Co");
+    const { listId } = await seedList(o, 2);
+    const c = await readyCampaign(o, listId);
+    await o.client.post(`/campaigns/${c.id}/launch`, {});
+    await env.owner.query(
+      "INSERT INTO sending_policies (organization_id, paused_at, pause_reason) VALUES ($1, now(), 'Complaint rate 0.5%') ON CONFLICT (organization_id) DO UPDATE SET paused_at = now(), pause_reason = 'Complaint rate 0.5%'",
+      [o.orgId],
+    );
+    expect(await dispatcher.dispatch(o.orgId, c.id)).toBe("paused (organization sending paused)");
+    const paused = data(await o.client.get(`/campaigns/${c.id}`));
+    expect(paused).toMatchObject({
+      status: "paused",
+      status_reason: expect.stringContaining("Complaint rate"),
+    });
+    // Members cannot resume until operators lift the pause.
+    expectStatus(await o.client.post(`/campaigns/${c.id}/resume`), 409);
+    const other = await readyCampaign(o, listId);
+    const r = data(await o.client.get(`/campaigns/${other.id}/readiness`));
+    expect(r.blocking.map((b: any) => b.code)).toContain("sending_paused");
+  });
+
+  it("completes at once when nobody in the audience can receive it", async () => {
+    const o = await sendingOrg("Empty Co");
+    const { listId } = await seedList(o, 2);
+    const c = await readyCampaign(o, listId);
+    await o.client.post(`/campaigns/${c.id}/launch`, {});
+    await env.owner.query(
+      "UPDATE contact_subscriptions SET status = 'opted_out', basis = NULL WHERE organization_id = $1",
+      [o.orgId],
+    );
+    expect(await dispatcher.dispatch(o.orgId, c.id)).toBe("snapshot: 0 recipients, 2 excluded");
+    expect(data(await o.client.get(`/campaigns/${c.id}`))).toMatchObject({
+      status: "completed",
+      recipient_count: 0,
+    });
+  });
+});
+
+describe("test sends", () => {
+  it("CMP-07: sends to up to 10 addresses, inside or outside the organization, and records the test", async () => {
+    const o = await sendingOrg("Test Co");
+    const { listId } = await seedList(o, 1);
+    const c = await readyCampaign(o, listId, { utm: { source: "nl", medium: "email", campaign: "t" } });
+    const eleven = Array.from({ length: 11 }, (_, i) => `t${i}@example.org`);
+    expectStatus(await o.client.post(`/campaigns/${c.id}/test-send`, { to: eleven }), 422);
+    const sent = await o.client.post(`/campaigns/${c.id}/test-send`, {
+      to: ["reviewer@agency.example", o.email],
+    });
+    expectStatus(sent, 202);
+    const { messages } = data(sent);
+    expect(messages).toHaveLength(2);
+    const payload = (
+      await env.owner.query("SELECT subject, html FROM message_payloads WHERE message_id = $1", [
+        messages[0].id,
+      ])
+    ).rows[0];
+    expect(payload.subject).toMatch(/^\[Test\] Hello /);
+    expect(payload.html).toContain("utm_source=nl");
+    const r = data(await o.client.get(`/campaigns/${c.id}/readiness`));
+    expect(r.warnings.map((w: any) => w.code)).not.toContain("no_test_send");
+    // A change to the content asks for a new test.
+    await o.client.patch(`/campaigns/${c.id}`, { subject: "New subject" });
+    const r2 = data(await o.client.get(`/campaigns/${c.id}/readiness`));
+    expect(r2.warnings.map((w: any) => w.code)).toContain("no_test_send");
+  });
+});
+
+describe("approvals", () => {
+  it("CMP-08: with approvals on, a reviewer other than the submitter approves before launch", async () => {
+    const o = await sendingOrg("Approval Co");
+    expectStatus(
+      await o.client.put("/campaign-settings", { approval_required: true, confirm_threshold: 10000 }),
+      200,
+    );
+    const manager = await addMember(env, o.client, "marketing_manager");
+    const builder = await addMember(env, o.client, "campaign_manager");
+    const { listId } = await seedList(o, 2);
+    const c = await readyCampaign(o, listId);
+
+    const r = data(await o.client.get(`/campaigns/${c.id}/readiness`));
+    expect(r.blocking.map((b: any) => b.code)).toEqual(["approval_required"]);
+    expectStatus(await o.client.post(`/campaigns/${c.id}/launch`, {}), 422);
+
+    expect(data(await o.client.post(`/campaigns/${c.id}/submit`, { comment: "Please check" }))).toMatchObject(
+      {
+        status: "in_review",
+        approval_status: "pending",
+      },
+    );
+    // Not the submitter, and only with campaigns.approve.
+    expectStatus(await o.client.post(`/campaigns/${c.id}/approve`, {}), 403);
+    expectStatus(await builder.client.post(`/campaigns/${c.id}/approve`, {}), 403);
+    // Rejecting needs a comment and returns the campaign to draft.
+    expectStatus(await manager.client.post(`/campaigns/${c.id}/reject`, { comment: " " }), 422);
+    const rejected = data(
+      await manager.client.post(`/campaigns/${c.id}/reject`, { comment: "Fix the subject" }),
+    );
+    expect(rejected).toMatchObject({ status: "draft", approval_status: "rejected" });
+
+    await o.client.post(`/campaigns/${c.id}/submit`, {});
+    const approved = data(await manager.client.post(`/campaigns/${c.id}/approve`, { comment: "Looks good" }));
+    expect(approved).toMatchObject({ status: "in_review", approval_status: "approved" });
+    expect(approved.reviews.map((x: any) => x.action)).toEqual([
+      "submitted",
+      "rejected",
+      "submitted",
+      "approved",
+    ]);
+
+    // Any change clears the approval.
+    await o.client.patch(`/campaigns/${c.id}`, { preheader: "Changed" });
+    expect(data(await o.client.get(`/campaigns/${c.id}`))).toMatchObject({
+      status: "draft",
+      approval_status: null,
+    });
+    await o.client.post(`/campaigns/${c.id}/submit`, {});
+    await manager.client.post(`/campaigns/${c.id}/approve`, {});
+    // campaign_manager may launch (campaigns.send) once approved.
+    expect(data(await builder.client.post(`/campaigns/${c.id}/launch`, {})).status).toBe("sending");
+  });
+
+  it("refuses review when approvals are off, and settings changes need campaigns.approve", async () => {
+    const o = await sendingOrg("No Review Co");
+    const { listId } = await seedList(o, 1);
+    const c = await readyCampaign(o, listId);
+    expectStatus(await o.client.post(`/campaigns/${c.id}/submit`, {}), 409);
+    const builder = await addMember(env, o.client, "campaign_manager");
+    expectStatus(
+      await builder.client.put("/campaign-settings", { approval_required: true, confirm_threshold: 1 }),
+      403,
+    );
+  });
+});
+
+describe("duplicate, archive and permissions", () => {
+  it("duplicates into a new draft and archives only finished or draft campaigns", async () => {
+    const o = await sendingOrg("Copy Co");
+    const { listId } = await seedList(o, 1);
+    const c = await readyCampaign(o, listId);
+    const copy = data(await o.client.post(`/campaigns/${c.id}/duplicate`));
+    expect(copy).toMatchObject({
+      status: "draft",
+      name: `${c.name} (copy)`,
+      subject: c.subject,
+      audience: c.audience,
+    });
+    await o.client.post(`/campaigns/${c.id}/launch`, {});
+    expectStatus(await o.client.post(`/campaigns/${c.id}/archive`), 409);
+    expect(data(await o.client.post(`/campaigns/${copy.id}/archive`)).archived_at).not.toBeNull();
+    const list = data<any[]>(await o.client.get("/campaigns"));
+    expect(list.map((x) => x.id)).toContain(c.id);
+    expect(list.map((x) => x.id)).not.toContain(copy.id);
+  });
+
+  it("hides campaigns of brands a member cannot access, and content editors cannot send", async () => {
+    const o = await sendingOrg("Brands Co");
+    const other = data(await o.client.post("/brands", { name: "Second brand" }));
+    const hidden = data(await o.client.post("/campaigns", { name: "Hidden", brand_id: other.id }));
+    const limited = await addMember(env, o.client, "marketing_manager", {
+      brand_access: "selected",
+      brand_ids: [o.defaultBrandId],
+    });
+    expectStatus(await limited.client.get(`/campaigns/${hidden.id}`), 404);
+    expect(data<any[]>(await limited.client.get("/campaigns")).map((x) => x.id)).not.toContain(hidden.id);
+    const editor = await addMember(env, o.client, "content_editor");
+    expectStatus(await editor.client.post(`/campaigns/${hidden.id}/launch`, {}), 403);
+    expectStatus(await editor.client.post("/campaigns", { name: "X", brand_id: o.defaultBrandId }), 403);
+  });
+});

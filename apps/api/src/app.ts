@@ -65,6 +65,8 @@ import { SegmentService, segmentationRoutes } from "./modules/segmentation/index
 import { TrackingService, trackingRoutes } from "./modules/tracking/index.js";
 import { FormService, PublicFormService, formsRoutes } from "./modules/forms/index.js";
 import { EmailRendering, TemplateService, contentRoutes } from "./modules/content/index.js";
+import { CampaignService, campaignRoutes } from "./modules/campaigns/index.js";
+import { createCampaignPorts } from "./campaign-ports.js";
 import {
   DeliveryService,
   DomainService,
@@ -200,14 +202,13 @@ export async function buildApp({
   const merges = new MergeService(db, clock, consent, tracking);
   const exportsService = new ExportService(db, clock, contacts, consent, files, tracking);
   const segments = new SegmentService(db, clock);
-  const preferences = new PreferenceService(db, clock, consent, config.SESSION_SECRET);
+  const preferences = new PreferenceService(db, clock, consent, config.SESSION_SECRET, config.WEB_PUBLIC_URL);
   const forms = new FormService(db, clock);
   const publicForms = new PublicFormService(db, clock, contacts, consent, preferences, {
     webPublicUrl: config.WEB_PUBLIC_URL,
   });
-  const templates = new TemplateService(db, new EmailRendering((id) => files.publicImageUrl(id)), (ctx, id) =>
-    contacts.get(ctx, id),
-  );
+  const rendering = new EmailRendering((id) => files.publicImageUrl(id));
+  const templates = new TemplateService(db, rendering, (ctx, id) => contacts.get(ctx, id));
 
   const sending = sendingSettingsFrom(config);
   const provider = emailProvider ?? createEmailProvider(sending);
@@ -247,6 +248,18 @@ export async function buildApp({
     },
     policies,
   );
+
+  const campaignPorts = createCampaignPorts({
+    templates,
+    rendering,
+    consent,
+    preferences,
+    policies,
+    senders,
+    messaging,
+    urls: { web: config.WEB_PUBLIC_URL, api: config.API_PUBLIC_URL },
+  });
+  const campaigns = new CampaignService(db, clock, campaignPorts);
 
   // ----- HTTP plumbing -----
   await app.register(helmet, {
@@ -396,6 +409,7 @@ export async function buildApp({
       });
       contentRoutes(v1, { templates });
       messagingRoutes(v1, { domains, senders, messaging, policies, delivery });
+      campaignRoutes(v1, { campaigns });
     },
     { prefix: "/api/v1" },
   );
@@ -437,6 +451,8 @@ export async function buildApp({
       messaging,
       policies,
       delivery,
+      campaigns,
+      campaignPorts,
     },
   };
 }

@@ -173,6 +173,9 @@ importers:
       '@types/pg':
         specifier: ^8.23.1
         version: 8.23.1
+      '@veyra-marketing/content-model':
+        specifier: workspace:*
+        version: link:../../packages/content-model
       '@veyra-marketing/database':
         specifier: workspace:*
         version: link:../../database

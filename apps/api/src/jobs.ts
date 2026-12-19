@@ -1,4 +1,5 @@
 import type { Clock } from "./shared/clock.js";
+import { deriveKey } from "./shared/crypto.js";
 import type { Db } from "./shared/db.js";
 import { ConsentService } from "./modules/consent/index.js";
 import {
@@ -43,7 +44,10 @@ import {
   type EmailProvider,
   type SendingSettings,
 } from "./modules/messaging/index.js";
-import { SuppressionService } from "./modules/consent/index.js";
+import { PreferenceService, SuppressionService } from "./modules/consent/index.js";
+import { EmailRendering } from "./modules/content/index.js";
+import { CAMPAIGN_DISPATCH_TASK, DispatchService } from "./modules/campaigns/index.js";
+import { createCampaignPorts } from "./campaign-ports.js";
 
 export { createDb } from "./shared/db.js";
 export { sendingSettingsFrom } from "./modules/messaging/index.js";
@@ -58,6 +62,7 @@ export {
   MESSAGE_SEND_TASK,
   MESSAGING_MAINTENANCE_TASK,
   WEBHOOK_PROCESS_TASK,
+  CAMPAIGN_DISPATCH_TASK,
 };
 
 /** Hourly: DNS re-checks of sending domains. */
@@ -76,6 +81,10 @@ export interface JobDeps {
   /** Tests replace DNS lookups and the email provider. */
   dns?: DnsLookup;
   emailProvider?: EmailProvider;
+  /** Campaign emails: links to the unsubscribe page and preference centre, and signed images. */
+  urls: { web: string; api: string };
+  /** SESSION_SECRET: signs unsubscribe and preference links, and public image links. */
+  secret: string;
 }
 
 export interface StorageSettings {
@@ -108,13 +117,16 @@ export function createJobHandlers({
   dnsTestDomains = false,
   dns,
   emailProvider,
+  urls,
+  secret,
 }: JobDeps) {
   const entitlements = new EntitlementService(db, clock);
   // Jobs only store and read files; upload limits and public URLs do not apply.
   const files = new FileService(db, clock, storage, entitlements, {
     maxUploadBytes: 0,
     maxImportUploadBytes: 0,
-    apiPublicUrl: "",
+    apiPublicUrl: urls.api,
+    imageSigningKey: deriveKey(secret, "public-images"),
   });
   const consent = new ConsentService(db, clock);
   const contacts = new ContactService(db, consent);
@@ -151,6 +163,21 @@ export function createJobHandlers({
       isSuppressed: (tx, orgId, address) => suppressions.isSuppressedInTx(tx, orgId, "email", address),
     },
     policies,
+  );
+
+  const dispatcher = new DispatchService(
+    db,
+    clock,
+    createCampaignPorts({
+      templates: null,
+      rendering: new EmailRendering((id) => files.publicImageUrl(id)),
+      consent,
+      preferences: new PreferenceService(db, clock, consent, secret, urls.web),
+      policies,
+      senders: new SenderService(db),
+      messaging,
+      urls,
+    }),
   );
 
   const ids = (payload: unknown, key: string): { org: string; id: string } | null => {
@@ -203,6 +230,15 @@ export function createJobHandlers({
       const id = (payload as { webhook_id?: unknown } | null)?.webhook_id;
       if (typeof id !== "string" || !/^[0-9a-f-]{36}$/i.test(id)) return false;
       return delivery.process(id);
+    },
+    /** One step of sending a campaign (start, snapshot or a batch); throws to retry. */
+    [CAMPAIGN_DISPATCH_TASK]: async (
+      payload: unknown,
+      opts: { lastAttempt: boolean },
+    ): Promise<string | false> => {
+      const p = ids(payload, "campaign_id");
+      if (!p) return false;
+      return dispatcher.dispatch(p.org, p.id, opts.lastAttempt);
     },
     [MESSAGING_MAINTENANCE_TASK]: async (): Promise<{ captured: number; payloads: number }> =>
       messaging.maintain(),

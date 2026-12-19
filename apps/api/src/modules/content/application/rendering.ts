@@ -16,6 +16,14 @@ import type { Tx } from "../../../shared/db.js";
 import type { PostalAddress } from "../../../shared/db-schema.js";
 import { notFound } from "../../../shared/errors.js";
 
+export interface PreparedEmail {
+  issues: Issue[];
+  names: { organization: string; brand: string };
+  hasFooter: boolean;
+  hasAddress: boolean;
+  render: ((context: object) => Promise<{ subject: string; html: string; text: string }>) | null;
+}
+
 const IMAGE_TYPES = /^image\/(png|jpeg|gif|webp)$/;
 
 /**
@@ -81,6 +89,34 @@ export class EmailRendering {
 
   validate(src: EmailSource, opts: CompileOptions): Issue[] {
     return validateEmail(src, opts);
+  }
+
+  /**
+   * Compiles an email once to render it for many people (campaigns): the issues, whether it carries
+   * the unsubscribe footer and the brand's postal address, and a render function, which is null
+   * when the email cannot be compiled.
+   */
+  async prepare(tx: Tx, brandId: string, src: EmailSource): Promise<PreparedEmail> {
+    const opts = await this.options(tx, brandId, src.document);
+    const issues = validateEmail(src, opts);
+    const hasFooter = [...blocksOf(src.document)].some(({ block }) => block.type === "footer");
+    const base = {
+      issues,
+      names: { organization: opts.orgName, brand: opts.brand.name },
+      hasFooter,
+      hasAddress: Boolean(opts.brand.address),
+    };
+    if (issues.length) return { ...base, render: null };
+    try {
+      const compiled = await compileEmail(src, opts);
+      return { ...base, render: (context: object) => renderEmail(compiled, context) };
+    } catch (err) {
+      return {
+        ...base,
+        issues: [{ path: "document", message: `The email could not be rendered: ${(err as Error).message}` }],
+        render: null,
+      };
+    }
   }
 
   /** HTML, text and subject for one context. Null with issues when the email cannot be rendered. */

@@ -218,7 +218,30 @@ Delivery events: a message becomes `delivered` only from the provider's delivery
 
 A domain is **verified** when DKIM (`TXT {selector}._domainkey.{domain}`) and the return path (`MX` and SPF `TXT` on `bounce.{domain}`, pointing at Amazon SES in the hosting region) are published. DMARC (`TXT _dmarc.{domain}`) is reported; mailbox providers expect it for bulk email and campaign readiness (3c) will require it. Records that disappear turn a verified domain to `failed`.
 
-### Campaigns and messaging (design)
+### Campaigns (Phase 3 slice 3c part 1, built)
+| Method | Path | Permission | Notes |
+|---|---|---|---|
+| GET | `/campaigns` | campaigns.read | `?status=`, `?brand_id=`, `?include_archived=true`; only brands the caller can access |
+| POST | `/campaigns` | campaigns.write | `{ name, brand_id, template_id? }` → 201 draft with a copy of the template (same brand) or the brand's starter email |
+| GET | `/campaigns/{id}` | campaigns.read | With `document`, content `issues`, `audience_names`, `reviews`, `exclusions`, `exclusion_labels` and the organization's `settings` |
+| PATCH | `/campaigns/{id}` | campaigns.write | `{ name?, objective?, sender_identity_id?, subject?, preheader?, document?, audience?: { include_lists, include_segments, exclude_lists, exclude_segments }, utm?: { source, medium, campaign } \| null, scheduled_at? \| null, version? }`. Drafts only (in review returns to draft); clears any approval; `409` on a stale `version` |
+| POST | `/campaigns/{id}/duplicate`, `/archive`, `/restore` | campaigns.write | Archive only drafts and finished campaigns |
+| GET | `/campaigns/{id}/readiness` | campaigns.read | `{ ready, blocking[], warnings[] (code, message, step), audience: { included, eligible, excluded, exclusions }, confirm_threshold, requires_typed_count, approval_required }` |
+| POST | `/campaigns/{id}/test-send` | campaigns.write | `{ to: [1..10 addresses] }` → `202 { mode, messages }`. Any address; suppression still applies |
+| POST | `/campaigns/{id}/submit`, `/approve` | campaigns.write / campaigns.approve | `{ comment? }`. The submitter cannot approve (`403`) |
+| POST | `/campaigns/{id}/reject` | campaigns.approve | `{ comment }` (required); back to draft |
+| POST | `/campaigns/{id}/withdraw` | campaigns.write | In review → draft |
+| POST | `/campaigns/{id}/launch` | campaigns.send | `{ confirm_count?, version? }`. `422` with the blocking items when not ready, or `confirm_count` required (`Type N to confirm`) from the threshold. Scheduled, or sending at once |
+| POST | `/campaigns/{id}/unschedule`, `/pause`, `/resume`, `/cancel` | campaigns.send | `409 invalid_state_transition` when the status does not allow it |
+| GET | `/campaigns/{id}/recipients` | campaigns.read | `?status=pending\|queued\|excluded\|skipped`, `?cursor=` (contact id), `limit` ≤ 100. Excluded and skipped rows have a `reason` |
+| GET / PUT | `/campaign-settings` | campaigns.read / campaigns.approve, all brands | `{ approval_required, confirm_threshold }` (default false, 10000) |
+| POST | `/public/unsubscribe/view` | none (signed token) | `{ token }` → `{ organization, brand, email (masked), unsubscribed, preferences_url }` |
+| POST | `/public/unsubscribe` | none (signed token) | `{ token }`: the person confirms on the unsubscribe page |
+| POST | `/public/unsubscribe/one-click?token=` | none (signed token) | RFC 8058: mail clients post `List-Unsubscribe=One-Click` (any body accepted) |
+
+Exclusion reasons: `excluded_audience`, `no_email`, `unsubscribed`, `no_consent`, `suppressed_{hard_bounce|complaint|unsubscribe_all|manual|legal|imported}`, `frequency_cap`, `duplicate_address`; skipped: `cancelled`, `address_changed`, `render_failed`, `campaign_failed`.
+
+### Campaigns and messaging (design, still to build)
 | Method | Path | Notes |
 |---|---|---|
 | GET/POST/PATCH | `/campaigns`, `/campaigns/{id}` | |

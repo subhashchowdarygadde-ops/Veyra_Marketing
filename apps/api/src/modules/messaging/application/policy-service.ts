@@ -127,6 +127,33 @@ export class PolicyService {
     return { ok: true };
   }
 
+  /** Why marketing sending is paused for the organization, or null (campaign readiness and dispatch). */
+  async pausedReason(tx: Tx, orgId: string): Promise<string | null> {
+    const p = await this.load(tx, orgId);
+    return p.paused_at ? (p.pause_reason ?? "Sending is paused") : null;
+  }
+
+  /**
+   * Contacts that already reached the frequency cap (campaign audiences, CMP-03): the same count as
+   * eligibility() uses when each message is sent.
+   */
+  async cappedContacts(tx: Tx, orgId: string, contactIds: string[]): Promise<Set<string>> {
+    const p = await this.load(tx, orgId);
+    if (!p.frequency_cap_count || contactIds.length === 0) return new Set();
+    const since = new Date(this.clock.now().getTime() - p.frequency_cap_days * 86_400_000);
+    const rows = await tx
+      .selectFrom("messages")
+      .select("contact_id")
+      .where("contact_id", "in", contactIds)
+      .where("category", "=", "marketing")
+      .where("status", "in", ["accepted", "delivered", "deferred", "bounced_soft", "complained"])
+      .where("status_at", ">=", since)
+      .groupBy("contact_id")
+      .having((eb) => eb.fn.countAll(), ">=", p.frequency_cap_count)
+      .execute();
+    return new Set(rows.map((r) => r.contact_id!));
+  }
+
   /** Counts a message accepted by the provider, or a delivery outcome, for today. */
   async count(tx: Tx, orgId: string, what: keyof ReputationCounts) {
     const day = this.clock.now().toISOString().slice(0, 10);

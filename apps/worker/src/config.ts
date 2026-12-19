@@ -25,6 +25,13 @@ const EnvSchema = z.object({
     .default("false")
     .transform((v) => v === "true"),
   LOG_LEVEL: z.enum(["error", "warn", "info", "debug"]).default("info"),
+  /**
+   * The same values as the API's: campaign emails carry unsubscribe and preference links signed with
+   * SESSION_SECRET (the API verifies them) and point at the public web and API addresses.
+   */
+  SESSION_SECRET: z.string().min(32),
+  API_PUBLIC_URL: z.string().url().default("http://localhost:4000"),
+  WEB_PUBLIC_URL: z.string().url().default("http://localhost:3000"),
   /** Object storage, as for the API (imports read uploaded files; exports write files). */
   STORAGE_DRIVER: z.enum(["local", "s3"]).default("local"),
   STORAGE_LOCAL_DIR: z.string().default(".data/files"),
@@ -51,6 +58,14 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): WorkerConfig {
     throw new Error("S3_BUCKET and AWS_REGION are required when STORAGE_DRIVER=s3");
   if (c.NODE_ENV === "production" && c.DNS_TEST_DOMAINS)
     throw new Error("DNS_TEST_DOMAINS is not allowed in production");
+  if (
+    c.NODE_ENV === "production" &&
+    (c.SESSION_SECRET.length < 48 || c.SESSION_SECRET.startsWith("replace-"))
+  )
+    throw new Error("SESSION_SECRET must be a long random value in production (48+ characters)");
+  if (c.NODE_ENV === "production")
+    for (const key of ["WEB_PUBLIC_URL", "API_PUBLIC_URL"] as const)
+      if (!c[key].startsWith("https://")) throw new Error(`${key} must use https in production`);
   if (c.NODE_ENV === "production" && c.STORAGE_DRIVER !== "s3")
     throw new Error("STORAGE_DRIVER must be s3 in production");
   return c;

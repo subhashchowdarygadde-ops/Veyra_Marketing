@@ -71,7 +71,7 @@ describe("API keys", () => {
 
   it("never grants more than the creator holds, nor permissions that are not available yet", async () => {
     const o = await ownerWithOrg(env);
-    const bad = await o.client.post("/api-keys", { name: "Future", permissions: ["campaigns.send"] });
+    const bad = await o.client.post("/api-keys", { name: "Future", permissions: ["journeys.publish"] });
     expectStatus(bad, 422);
     expect(bad.json().error.details[0].code).toBe("unknown_permission");
     const viewer = await addMember(env, o.client, "viewer");
