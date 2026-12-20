@@ -18,7 +18,8 @@
     "test": "vitest run",
     "load-test": "tsx load/load-test.ts",
     "ops:resume-sending": "tsx ops/resume-sending.ts",
-    "ops:set-send-tier": "tsx ops/set-send-tier.ts"
+    "ops:set-send-tier": "tsx ops/set-send-tier.ts",
+    "ops:reseal-secrets": "tsx ops/reseal-secrets.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.23.0",

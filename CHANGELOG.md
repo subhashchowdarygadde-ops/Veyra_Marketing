@@ -4,6 +4,11 @@ All notable changes to VEYRA Marketing. Format: [Keep a Changelog](https://keepa
 
 ## [Unreleased]
 
+### Security (Phase 8, hardening)
+- `SESSION_SECRET` and `MFA_ENCRYPTION_KEY` can be rotated without losing anything: earlier values go in `SESSION_SECRET_PREVIOUS` and `MFA_ENCRYPTION_KEY_PREVIOUS`, unsubscribe, preference, tracking and image links in emails already sent keep working, and `ops:reseal-secrets` re-seals authenticator secrets, DKIM keys and webhook secrets under the new keys (runbook K1). Migration `0030_sealed_secret_orgs`.
+- `POST /conversions` returns the matched contact only to keys with `contacts.read`, and the credited emails only with `analytics.read`.
+- A/B subject B gets the same personalization checks as subject A before launch.
+
 ### Added (Phase 7, A/B subject-line tests)
 - Campaigns can test two subject lines (and optionally two preview texts): 10–50% of the audience is split evenly between them, and after 1–72 hours the one with the higher open or click rate goes to everyone else. A tie, or too little data, keeps subject A. The campaign report shows both groups and why the winner won. Needs at least 100 recipients. Migration `0029_ab_tests`.
 

@@ -348,7 +348,7 @@ Permissions: `forms.read` to read, `forms.write` to change and publish. Pages be
 ### Conversions (Phase 7; record `conversions.write`, read `analytics.read`)
 | Method | Path | Notes |
 |---|---|---|
-| POST | `/conversions` | `{ source (e.g. veyra-sales, shop), external_id, name (e.g. deal.won, purchase), value?, currency? (ISO 4217, with value), occurred_at? (within the last year), contact? { id?, email?, external_id? } }` → 201, or 200 with the first record when `source` + `external_id` was already recorded. Returns `first_touch` and `last_touch` ({ type, id } or null). 600 a minute |
+| POST | `/conversions` | `{ source (e.g. veyra-sales, shop), external_id, name (e.g. deal.won, purchase), value?, currency? (ISO 4217, with value), occurred_at? (within the last year), contact? { id?, email?, external_id? } }` → 201, or 200 with the first record when `source` + `external_id` was already recorded. Returns `contact_id` only to keys with `contacts.read`, and `brand_id`, `first_touch` and `last_touch` ({ type, id } or null) only with `analytics.read`, so a write-only key cannot test whether an address is a contact. 600 a minute |
 | GET | `/conversions` | Newest first, cursor paginated |
 | GET | `/analytics/revenue` | `?days=7\|30\|90`. `conversions`, `attributed`, `values` per currency, `last_touch` and `first_touch` (campaigns and journeys credited, with conversions and value per currency), `window_days` |
 

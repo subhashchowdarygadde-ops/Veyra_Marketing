@@ -114,6 +114,22 @@ Same steps as S2, using `complained`. Complaints point at consent problems more 
 2. Fix the cause (a bug: release a fix; a provider error: S4; bad data in one organization: tell the customer).
 3. Retry a fixed job: `UPDATE graphile_worker._private_jobs SET attempts = 0, run_at = now(), last_error = NULL WHERE id = <id>;`, or remove it if the work is no longer wanted. Sends are idempotent (one message per contact and campaign), so a retried send never sends twice.
 
+### W4. A campaign stays "Testing subject lines" (A/B test)
+
+**Report:** a customer's campaign shows the testing notice long after the decision time.
+
+1. Look at it: `SELECT status, ab_decide_at, ab_winner, ab_result FROM campaigns WHERE id = '<id>';` (as the app role with the tenant set, or through the campaign page) and its job: `SELECT run_at, attempts, last_error FROM graphile_worker.jobs WHERE key = 'campaign:<id>';`.
+2. No job, or a failed one: the decision runs in the dispatch job. Fix the cause (W3), then requeue it by pausing and resuming the campaign in the app (resume schedules the next step). The decision and the release of the held recipients happen together in one transaction, so a retry never sends twice.
+3. The winner is chosen from delivered emails only: if few test emails were delivered (S2), the reason says so and subject A goes out. That is expected, not a fault.
+
+### W5. Conversions are not being credited
+
+**Report:** Analytics shows conversions but none credited to email.
+
+1. Credit needs a click on a campaign or journey email by the same contact within the 30 days before the conversion. Check that the recording system sends `contact.email`, `contact.id` or `contact.external_id`, and that click tracking was on for the emails.
+2. A key that only has `conversions.write` does not see the contact or the credit in the answer (by design, security review F-6); give the integration `analytics.read` if it needs to.
+3. Conversions are credited when recorded and never re-credited later.
+
 ---
 
 ## API and database
@@ -158,6 +174,19 @@ Same steps as S2, using `complained`. Complaints point at consent problems more 
 
 Rotate it in Secrets Manager and redeploy. Know what each key protects before rotating:
 
-- `SESSION_SECRET` signs session cookies (everyone is signed out), and keys derived from it sign public image links and seal customers' outbound webhook secrets. Rotating it today makes every stored webhook secret unreadable, so customers would have to rotate them in Settings › Webhooks. A re-seal procedure that keeps them is readiness item R-05.
-- `MFA_ENCRYPTION_KEY` seals authenticator secrets and DKIM private keys. Rotating it without a re-seal turns off two-step verification for everyone and breaks DKIM signing. Same item R-05.
+- `SESSION_SECRET` signs session cookies (everyone is signed out), and keys derived from it sign unsubscribe, preference, tracking and image links in emails, and seal customers' outbound webhook secrets. Rotate it with K1 so those keep working.
+- `MFA_ENCRYPTION_KEY` seals authenticator secrets and DKIM private keys. Rotate it with K1, or two-step verification and DKIM signing break.
 - Database passwords and provider keys can be rotated at any time with a redeploy.
+- `ANTHROPIC_API_KEY` (only when the writing assist is on): revoke it in the Claude Console, set the new key and redeploy the API. Nothing is stored with it.
+
+### K1. Rotate SESSION_SECRET or MFA_ENCRYPTION_KEY (R-05)
+
+Routine (yearly) or after a leak (X2). Nothing is lost and no customer has to act; everyone is signed out once when SESSION_SECRET changes.
+
+1. Generate the new value (`openssl rand -base64 48` for SESSION_SECRET, `openssl rand -base64 32` for MFA_ENCRYPTION_KEY).
+2. In Secrets Manager, put the current value at the front of `SESSION_SECRET_PREVIOUS` (or `MFA_ENCRYPTION_KEY_PREVIOUS`), comma-separated, and set the new value. API and worker get the same values.
+3. Redeploy the API and the worker. New secrets and links use the new value; old links and secrets still verify and open with the previous ones.
+4. Run `pnpm --filter @veyra-marketing/api run ops:reseal-secrets` with the same configuration (a one-off task in the API's task definition). It prints counts only. `unreadable` must be empty; if not, the rows listed were sealed with a key that is no longer configured: put that key back in the previous list and run again. It is safe to run more than once.
+5. MFA_ENCRYPTION_KEY: once step 4 reports no rows resealed on a second run, remove the old key from `MFA_ENCRYPTION_KEY_PREVIOUS` and redeploy.
+6. SESSION_SECRET: keep the old value in `SESSION_SECRET_PREVIOUS` for at least 90 days, because unsubscribe links in emails already sent must keep working (they do not expire). After a leak, shorten this only with legal advice: a forged unsubscribe link can only unsubscribe someone, never read data.
+7. Note the rotation in the security log with the date and the reason.

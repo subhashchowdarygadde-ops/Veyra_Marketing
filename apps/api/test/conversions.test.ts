@@ -14,6 +14,7 @@ import {
 let env: TestEnv;
 let o: Awaited<ReturnType<typeof ownerWithOrg>>;
 let sales: Client;
+let crm: Client;
 let contactId: string;
 let early: string;
 let late: string;
@@ -43,6 +44,14 @@ beforeAll(async () => {
   );
   sales = new Client(env.app);
   sales.bearer = key.secret;
+  const fullKey = data(
+    await o.client.post("/api-keys", {
+      name: "CRM",
+      permissions: ["conversions.write", "contacts.read", "analytics.read"],
+    }),
+  );
+  crm = new Client(env.app);
+  crm.bearer = fullKey.secret;
 });
 afterAll(() => env.close());
 
@@ -56,7 +65,7 @@ describe("conversions", () => {
       currency: "INR",
       contact: { email: "meera@example.test" },
     };
-    const res = await sales.post("/conversions", body);
+    const res = await crm.post("/conversions", body);
     expectStatus(res, 201);
     expect(data(res)).toMatchObject({
       contact_id: contactId,
@@ -70,11 +79,18 @@ describe("conversions", () => {
     const again = await sales.post("/conversions", { ...body, value: 1 });
     expectStatus(again, 200);
     expect(data(again).id).toBe(data(res).id);
+
+    // A key that can only record conversions learns nothing about contacts or credited emails, so it
+    // cannot test whether an address is a contact.
+    const blind = data(await sales.post("/conversions", body));
+    expect(blind).toMatchObject({ name: "deal.won", value: "125000.50" });
+    for (const k of ["contact_id", "brand_id", "first_touch", "last_touch"])
+      expect(blind).not.toHaveProperty(k);
   });
 
   it("keeps conversions it cannot match, and checks the input", async () => {
     const unknown = data(
-      await sales.post("/conversions", {
+      await crm.post("/conversions", {
         source: "shop",
         external_id: "order-9",
         name: "purchase",

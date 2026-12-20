@@ -32,6 +32,8 @@ export interface TrackingOptions {
  */
 export class EngagementService {
   private readonly key: Buffer;
+  /** The current key, then keys from earlier SESSION_SECRET values: links in emails already sent. */
+  private readonly keys: Buffer[];
   private readonly base: string;
 
   constructor(
@@ -39,8 +41,12 @@ export class EngagementService {
     private readonly clock: Clock,
     secret: string,
     trackingUrl: string,
+    previousSecrets: readonly string[] = [],
   ) {
-    this.key = createHmac("sha256", secret).update("veyra-marketing:tracking-links:v1").digest();
+    this.keys = [secret, ...previousSecrets].map((s) =>
+      createHmac("sha256", s).update("veyra-marketing:tracking-links:v1").digest(),
+    );
+    this.key = this.keys[0]!;
     this.base = trackingUrl.replace(/\/+$/, "");
   }
 
@@ -71,7 +77,7 @@ export class EngagementService {
    * clicks go to the address too, but are recorded apart and do not count.
    */
   async click(token: string, request: { method: string; userAgent?: string }): Promise<string | null> {
-    const claims = verifyTracking(this.key, token);
+    const claims = this.verify(token);
     if (!claims || claims.linkId === NO_LINK) return null;
     return withTenant(this.db, claims.orgId, async (tx) => {
       const link = await tx
@@ -126,7 +132,7 @@ export class EngagementService {
 
   /** The open pixel was loaded. Returns whether the token was valid; the pixel is served either way. */
   async open(token: string): Promise<boolean> {
-    const claims = verifyTracking(this.key, token);
+    const claims = this.verify(token);
     if (!claims || claims.linkId !== NO_LINK) return false;
     return withTenant(this.db, claims.orgId, async (tx) => {
       const message = await this.message(tx, claims.messageId);
@@ -229,6 +235,14 @@ export class EngagementService {
       .execute();
     for (const r of rows) ids.set(r.url, r.id);
     return ids;
+  }
+
+  private verify(token: string) {
+    for (const key of this.keys) {
+      const claims = verifyTracking(key, token);
+      if (claims) return claims;
+    }
+    return null;
   }
 }
 

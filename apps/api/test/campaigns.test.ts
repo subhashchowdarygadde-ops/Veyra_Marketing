@@ -1013,6 +1013,15 @@ describe("A/B subject-line test (Phase 7, CMP-09)", () => {
     expect(codes).toContain("ab_subject_b");
     expect(codes).toContain("ab_needs_tracking");
     expect(r.warnings.map((w: any) => w.code)).toContain("ab_small_audience");
+    // Subject B gets the same personalization checks as subject A.
+    expectStatus(
+      await o.client.patch(`/campaigns/${c.id}`, {
+        ab_test: { ...abTest, subject_b: "Hi {{ contact.no_such_field }}" },
+      }),
+      200,
+    );
+    const r2 = data(await o.client.get(`/campaigns/${c.id}/readiness`));
+    expect(r2.blocking.map((b: any) => b.code)).toContain("ab_subject_b_issues");
 
     // Under 100 recipients no test runs: everyone gets subject A and the report says why.
     expectStatus(await o.client.patch(`/campaigns/${c.id}`, { ab_test: abTest, track_opens: true }), 200);

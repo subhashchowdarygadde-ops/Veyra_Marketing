@@ -42,7 +42,7 @@ Part of the MVP launch hardening slice. An internal code review of authenticatio
 |---|---|---|---|
 | A-1 | A locked account answers "Too many failed attempts", which tells a guesser that the email has an account. | The lock only starts after several wrong passwords for that email, and sign-up already says when an email is taken. | When sign-up confirms by email instead of answering at once. |
 | A-2 | Lockout can be used to lock someone out for its duration. | Short duration; the person can still reset their password. | With per-account anomaly alerts (Phase 8). |
-| A-3 | Rotating `SESSION_SECRET` or `MFA_ENCRYPTION_KEY` makes sealed values (webhook secrets, authenticator secrets, DKIM keys) unreadable, because there is no re-seal procedure yet. | Rotation is only needed after a leak; runbook X2 says what breaks. | Readiness item R-05, before production. |
+| A-3 | Rotating `SESSION_SECRET` or `MFA_ENCRYPTION_KEY` makes sealed values (webhook secrets, authenticator secrets, DKIM keys) unreadable, because there is no re-seal procedure yet. | Rotation is only needed after a leak; runbook X2 says what breaks. | **Resolved in Phase 8** (R-05, [second review](SECURITY_REVIEW_2026-12b.md) F-8, runbook K1). |
 | A-4 | 7 moderate `pnpm audit` findings, all inside `mjml` (`css-what` through `cheerio`; `glob` and `minimatch` through `mjml-cli`). | `mjml-cli` is never run. `css-what` parses CSS selectors that our renderer generates from the structured content model; customers cannot supply selectors or raw MJML. `css-what` 8 is ESM-only and `mjml` 4 cannot load it. CI fails on high or critical findings. | When `mjml` 5 is stable, or if any finding becomes high. |
 
 ## Not covered here

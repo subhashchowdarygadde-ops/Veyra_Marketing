@@ -1003,6 +1003,21 @@ export class CampaignService {
           message: "Write a subject B that differs from subject A, or turn off the A/B test",
           step: "content",
         });
+      else {
+        // Subject B is personalized like subject A: the same checks (variables, tags, length).
+        const b = await this.ports.prepare(tx, c.brand_id, {
+          ...this.source(c),
+          subject: c.ab_test.subject_b,
+          preheader: c.ab_test.preheader_b ?? c.preheader,
+        });
+        const own = b.issues.filter((i) => /^(subject|preheader)/.test(i.path));
+        if (own.length)
+          blocking.push({
+            code: "ab_subject_b_issues",
+            message: `Fix subject B: ${own[0]!.message}`,
+            step: "content",
+          });
+      }
       if (c.ab_test.metric === "opens" && !c.track_opens)
         blocking.push({
           code: "ab_needs_tracking",

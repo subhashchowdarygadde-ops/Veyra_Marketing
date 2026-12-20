@@ -42,8 +42,16 @@ const EnvSchema = z.object({
   AUTH_RATE_LIMIT_PER_MINUTE: z.coerce.number().int().positive().default(10),
   // Per IP, for anonymous writes: form submissions, double opt-in confirmations, preference changes.
   PUBLIC_RATE_LIMIT_PER_MINUTE: z.coerce.number().int().positive().default(30),
-  /** 32 random bytes, base64. Encrypts MFA secrets at rest. */
+  /**
+   * Earlier values of SESSION_SECRET, comma-separated, newest first, after a rotation (R-05). They
+   * only verify links in emails already sent (unsubscribe, preferences, tracking, images) and open
+   * webhook secrets until ops:reseal-secrets has run. Keep them for at least 90 days.
+   */
+  SESSION_SECRET_PREVIOUS: z.string().default(""),
+  /** 32 random bytes, base64. Encrypts authenticator secrets and (derived) DKIM keys at rest. */
   MFA_ENCRYPTION_KEY: z.string(),
+  /** Earlier values of MFA_ENCRYPTION_KEY, comma-separated, until ops:reseal-secrets has run. */
+  MFA_ENCRYPTION_KEY_PREVIOUS: z.string().default(""),
   /** Object storage: local (development and tests) or s3. */
   STORAGE_DRIVER: z.enum(["local", "s3"]).default("local"),
   STORAGE_LOCAL_DIR: z.string().default(".data/files"),
@@ -97,6 +105,14 @@ const EnvSchema = z.object({
 
 export type AppConfig = z.infer<typeof EnvSchema>;
 
+/** A comma-separated list of earlier secrets (SESSION_SECRET_PREVIOUS, MFA_ENCRYPTION_KEY_PREVIOUS). */
+export function previousSecrets(value: string): string[] {
+  return value
+    .split(",")
+    .map((v) => v.trim())
+    .filter(Boolean);
+}
+
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   // An empty value (KEY= in .env) means "not set", so optional settings can be left blank.
   const parsed = EnvSchema.safeParse(Object.fromEntries(Object.entries(env).filter(([, v]) => v !== "")));
@@ -107,6 +123,11 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   const c = parsed.data;
   if (Buffer.from(c.MFA_ENCRYPTION_KEY, "base64").length !== 32)
     throw new Error("MFA_ENCRYPTION_KEY must be 32 bytes, base64-encoded");
+  for (const k of previousSecrets(c.MFA_ENCRYPTION_KEY_PREVIOUS))
+    if (Buffer.from(k, "base64").length !== 32)
+      throw new Error("Each MFA_ENCRYPTION_KEY_PREVIOUS value must be 32 bytes, base64-encoded");
+  for (const k of previousSecrets(c.SESSION_SECRET_PREVIOUS))
+    if (k.length < 32) throw new Error("Each SESSION_SECRET_PREVIOUS value must be at least 32 characters");
   if (c.AI_PROVIDER === "anthropic" && !c.ANTHROPIC_API_KEY)
     throw new Error("ANTHROPIC_API_KEY is required when AI_PROVIDER=anthropic");
   if (c.STORAGE_DRIVER === "s3" && !c.S3_BUCKET)

@@ -399,6 +399,12 @@ What the platform foundation actually does, where it refines the design above:
 - **Team notification step (JRN-03).** "Notify the team" emails up to 10 organization members about the contact: a subject and a plain-text message with fixed placeholders (`{{ contact.email }}`, first and last name, company, job title, `{{ journey.name }}`; anything else is left as written and nothing is evaluated), followed by a link to the contact. It is a system email (`journey_notification`, sent by the worker like invitations), not marketing, and goes only to members who are active, can see the journey's brand and whose role has `contacts.read`; this is checked when the step runs and when the journey is validated (organization module, `MemberService.recipientsInTx`, through `JourneyPorts.recipients`). If nobody qualifies the step is skipped with the reason.
 - **Screens.** The Trigger and rules tab has the event name and the date settings (which date, each year or once, days before or after, time); the step panel has the people to notify, subject and message, and a wait for a tracked event.
 
+## 45. Phase 8 implementation notes (key rotation)
+
+- **Previous keys, not key ids.** Sealed values keep their `v1` format. `SecretBox` tries the current key, then each previous one (AES-GCM's tag tells a wrong key apart), and always seals with the current key. `reseal` returns a new value only for secrets opened by a previous key, so the operator script is idempotent.
+- **Links in sent emails.** Unsubscribe links never expire and must keep working (EML-03), so the unsubscribe, preference, tracking and image signatures are verified against the current and previous `SESSION_SECRET` (`signatureMatches`), and always created with the current one.
+- **Operator script, not an endpoint.** `ops:reseal-secrets` runs as the app role: authenticator secrets have no tenant; DKIM keys and webhook secrets are updated inside each tenant found through `app_orgs_with_sealed_secrets()`. It prints counts and the ids of rows no key opens, never values.
+
 ## 44. Phase 7 implementation notes (A/B subject-line tests)
 
 - **Groups at snapshot time.** `variantFor` hashes campaign id and contact id (SHA-256, 10,000 buckets): the same contact always lands in the same group, and each test group is half of `test_percent`. The rest are stored as `held`. Under 100 recipients no test runs and the reason is stored.
