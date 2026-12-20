@@ -29,6 +29,12 @@ export interface TemplateInput {
   subject?: string;
   preheader?: string;
   document?: EmailDocument;
+  /**
+   * Starter copy instead of a document: the brand's starting document with this heading and text,
+   * without the button (no link to guess) and without the logo when the brand has none. Used by
+   * journey playbooks.
+   */
+  copy?: { heading: string; html: string };
 }
 
 /** A contact as previews need it (from the audience module, with the caller's permissions). */
@@ -113,7 +119,10 @@ export class TemplateService {
           .executeTakeFirstOrThrow();
         if (Number(n) >= MAX_TEMPLATES)
           throw new AppError("limit_exceeded", `An organization can have ${MAX_TEMPLATES} active templates`);
-        const document = input.document ?? starterDocument(resolveBrandKit(brand.kit));
+        const kit = resolveBrandKit(brand.kit);
+        const document =
+          input.document ??
+          (input.copy ? withCopy(starterDocument(kit), input.copy, kit) : starterDocument(kit));
         const subject = input.subject ?? "";
         const preheader = input.preheader ?? "";
         const issues = await this.issues(tx, input.brand_id, { subject, preheader, document });
@@ -450,4 +459,25 @@ export class TemplateService {
       throw err;
     }
   }
+}
+
+/** The starting document with a heading and text of its own (see TemplateInput.copy). */
+function withCopy(
+  doc: EmailDocument,
+  copy: { heading: string; html: string },
+  kit: ReturnType<typeof resolveBrandKit>,
+): EmailDocument {
+  for (const s of doc.sections)
+    for (const c of s.columns)
+      c.blocks = c.blocks
+        .filter((b) => b.type !== "button" && (b.type !== "logo" || kit.logo_file_id))
+        .map((b) =>
+          b.type === "heading"
+            ? { ...b, text: copy.heading }
+            : b.type === "text"
+              ? { ...b, html: copy.html }
+              : b,
+        );
+  doc.sections = doc.sections.filter((s) => s.columns.some((c) => c.blocks.length));
+  return doc;
 }

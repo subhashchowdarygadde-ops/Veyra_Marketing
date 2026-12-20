@@ -3,7 +3,7 @@
 Statuses: **Not Started** · **Planned** · **In Progress** · **Implemented** · **Testing** · **Verified** · **Blocked**
 "Verified" means the listed tests were executed in CI and passed. "Implemented" without tests is never shown as Verified.
 
-Last updated: 20 Dec 2026 (Phase 4 slice 4d part 1: date and custom-event triggers, team notifications)
+Last updated: 20 Dec 2026 (Phase 4 slice 4d part 2: playbooks, journey report, J4)
 
 ## How to update this tracker
 - One row per feature (requirement ids from `docs/product/PRODUCT_REQUIREMENTS.md`).
@@ -127,7 +127,7 @@ Part 3 (1M-contact load test) imported 1,000,000 contacts and refreshed four seg
 | Retry of failed runs, moving contacts to the published version, diff on publish | JRN-06 | Verified (PR #24, CI passed) | journeys, apps/web | journeys suite (4c), migrations test (0018), E2E `journeys.spec.ts` | ARCHITECTURE §34, DATABASE_SCHEMA 0018, API | A contact moves only if its step exists in the new version with the same type |
 | Test mode: the draft for one contact, no writes, optional emails to the tester | JRN-09 | Verified (PR #24, CI passed) | journeys, messaging (test send) | journeys suite (4c), E2E `journeys.spec.ts` | ARCHITECTURE §34, API | Waits are passed over; event waits follow the tester's choice |
 | Custom-event and date triggers, wait for a tracked event, team notification step | JRN-02, JRN-03 | Verified (PR #25, CI passed: journeys 16 / 16, E2E journey-triggers spec) | journeys, tracking, organization, apps/web, worker | journeys suite (4d), migrations test (0019), E2E `journey-triggers.spec.ts` | ARCHITECTURE §35, EVENT_CATALOG, API, DATABASE_SCHEMA 0019 | Date triggers read the organization's contacts each run (no expression index yet); notifications are email only |
-| Playbooks, journey report, J4 end to end in the browser | J4 | Planned (4d part 2) | | | | |
+| Five playbooks (welcome, lead nurture, e-book, re-engagement, webinar), journey report, J4 end to end in the browser | J4 | Testing | journeys, content, apps/web | journeys suite (4d), E2E `journey-playbook.spec.ts` | ARCHITECTURE §36, API | Report tables only (no charts); playbook templates are created before the journey and stay if it fails |
 
 ## Phases 5–8 — Not Started
 Landing pages (LP-01), web tracking, Content Studio (CNT-01 P1), Social (SOC-01), AI (AI-01), A/B (CMP-09), attribution (ANL-05), Sales integration (INT-04), hardening. Rows are added when each phase is planned.

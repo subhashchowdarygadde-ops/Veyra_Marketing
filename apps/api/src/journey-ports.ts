@@ -1,6 +1,6 @@
 import type { ContactService } from "./modules/audience/index.js";
 import type { ConsentService, PreferenceService } from "./modules/consent/index.js";
-import type { EmailRendering } from "./modules/content/index.js";
+import type { EmailRendering, TemplateService } from "./modules/content/index.js";
 import type { JourneyPorts } from "./modules/journeys/index.js";
 import type { MessagingService, PolicyService, SenderService } from "./modules/messaging/index.js";
 import type { MemberService } from "./modules/organization/index.js";
@@ -19,6 +19,8 @@ export function createJourneyPorts(d: {
   messaging: MessagingService;
   contacts: ContactService;
   members: Pick<MemberService, "recipientsInTx">;
+  /** Only the API creates templates (playbooks); the worker does not need them. */
+  templates?: Pick<TemplateService, "create">;
   urls: { web: string; api: string; tracking: string };
 }): JourneyPorts {
   return {
@@ -35,6 +37,10 @@ export function createJourneyPorts(d: {
     webUrl: d.urls.web,
     ownUrls: [d.urls.web, d.urls.api, d.urls.tracking],
     recipients: (tx, brandId, ids) => d.members.recipientsInTx(tx, brandId, ids),
+    createTemplate: async (ctx, input) => {
+      if (!d.templates) throw new Error("Templates are not available here");
+      return (await d.templates.create(ctx, input)).id;
+    },
     addTags: (tx, ctx, id, tags) => d.contacts.addTagsInTx(tx, ctx, [id], tags, "journey"),
     removeTags: (tx, ctx, id, tags) => d.contacts.removeTagsInTx(tx, ctx, [id], tags),
     addToLists: (tx, ctx, id, lists) => d.contacts.addToListsInTx(tx, ctx, [id], lists, "journey"),

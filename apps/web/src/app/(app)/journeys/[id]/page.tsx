@@ -23,6 +23,7 @@ import {
   type Journey,
   type JourneyDefinition,
   type JourneyIssue,
+  type JourneyReport,
   type JourneyRun,
   type JourneyRunStatus,
   type JourneyStats,
@@ -46,8 +47,8 @@ import {
 import { useSession } from "@/lib/session";
 import { useAction, useLoad } from "@/lib/use-async";
 
-type Tab = "builder" | "settings" | "test" | "contacts" | "versions";
-const TABS: Tab[] = ["builder", "settings", "test", "contacts", "versions"];
+type Tab = "builder" | "settings" | "test" | "contacts" | "report" | "versions";
+const TABS: Tab[] = ["builder", "settings", "test", "contacts", "report", "versions"];
 
 export default function JourneyPage() {
   const { id } = useParams<{ id: string }>();
@@ -315,6 +316,7 @@ export default function JourneyPage() {
             ["settings", "Trigger and rules"],
             ["test", "Test"],
             ["contacts", `Contacts (${j.active_runs} in it now)`],
+            ["report", "Report"],
             ["versions", "Versions"],
           ] as [Tab, string][]
         ).map(([t, label]) => (
@@ -425,6 +427,7 @@ export default function JourneyPage() {
           onChanged={() => void journey.reload()}
         />
       )}
+      {tab === "report" && <ReportTab journeyId={id} names={(nid) => stepName(draft, nid)} />}
       {tab === "versions" && (
         <VersionsTab
           journeyId={id}
@@ -1180,6 +1183,150 @@ function TestTab({ journeyId, dirty, canWrite }: { journeyId: string; dirty: boo
             </p>
           )}
         </div>
+      )}
+    </div>
+  );
+}
+
+function stepName(d: JourneyDefinition, id: string) {
+  const n = d.nodes.find((x) => x.id === id);
+  return n ? n.label || `${stepLabel(n.type)} (${id})` : id;
+}
+
+const pct = (v: number | null) => (v === null ? "—" : `${(v * 100).toFixed(1)}%`);
+
+/** The journey report: contacts who entered in the period, how far they got and each email's numbers. */
+function ReportTab({ journeyId, names }: { journeyId: string; names: (id: string) => string }) {
+  const [days, setDays] = useState(30);
+  const report = useLoad(
+    () => get<JourneyReport>(`/journeys/${journeyId}/report?days=${days}`),
+    [journeyId, days],
+  );
+  const r = report.data;
+  return (
+    <div className="section stack">
+      <ErrorAlert error={report.error} />
+      <label className="row small">
+        Contacts who entered in the last{" "}
+        <select aria-label="Period" value={days} onChange={(e) => setDays(Number(e.target.value))}>
+          <option value={7}>7 days</option>
+          <option value={30}>30 days</option>
+          <option value={90}>90 days</option>
+        </select>
+      </label>
+      {r && r.outcome.entered === 0 && (
+        <EmptyState title="Nobody entered in this period">
+          The report counts contacts who entered the journey in the period you choose.
+        </EmptyState>
+      )}
+      {r && r.outcome.entered > 0 && (
+        <>
+          <div className="kpis" data-testid="report-outcome">
+            {(
+              [
+                ["entered", "Entered"],
+                ["in_progress", "Still in it"],
+                ["completed", "Completed"],
+                ["goal_reached", "Goal reached"],
+                ["exited", "Exited"],
+                ["failed", "Failed"],
+              ] as const
+            ).map(([k, label]) => (
+              <div key={k}>
+                <span className="small muted">{label}</span>
+                <strong>{r.outcome[k]}</strong>
+              </div>
+            ))}
+            <div>
+              <span className="small muted">Conversion (goal reached ÷ entered)</span>
+              <strong>{pct(r.conversion_rate)}</strong>
+            </div>
+          </div>
+          <h3>How far contacts got</h3>
+          <table className="table" aria-label="Steps reached">
+            <thead>
+              <tr>
+                <th>Step</th>
+                <th>Reached</th>
+                <th>Of those who entered</th>
+                <th>Done</th>
+                <th>Skipped</th>
+                <th>Failed</th>
+              </tr>
+            </thead>
+            <tbody>
+              {r.steps.map((st) => (
+                <tr key={st.node_id}>
+                  <td>{st.label || names(st.node_id)}</td>
+                  <td>{st.reached}</td>
+                  <td>{pct(st.reached / r.outcome.entered)}</td>
+                  <td>{st.done}</td>
+                  <td>{st.skipped}</td>
+                  <td>{st.failed}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {r.emails.length > 0 && (
+            <>
+              <h3>Emails</h3>
+              <table className="table" aria-label="Email results">
+                <thead>
+                  <tr>
+                    <th>Email</th>
+                    <th>Sent</th>
+                    <th>Delivered</th>
+                    <th>Bounced</th>
+                    <th>Opened</th>
+                    <th>Clicked</th>
+                    <th>Click rate</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {r.emails.map((e) => (
+                    <tr key={e.node_id}>
+                      <td>
+                        {e.subject ?? names(e.node_id)}
+                        <div className="small muted">{e.label || names(e.node_id)}</div>
+                      </td>
+                      <td>{e.sent}</td>
+                      <td>
+                        {e.delivered} <span className="small muted">({pct(e.delivery_rate)})</span>
+                      </td>
+                      <td>{e.bounced}</td>
+                      <td>{e.track_opens ? `${e.opened} (${pct(e.open_rate)})` : "Not tracked"}</td>
+                      <td>{e.clicked}</td>
+                      <td>{pct(e.click_rate)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              <p className="small muted">
+                Sent means accepted by the email provider; delivered includes complaints; opens and clicks
+                count each email once. Rates are of delivered emails.
+              </p>
+            </>
+          )}
+          <h3>By day ({r.period.time_zone})</h3>
+          <table className="table" aria-label="Entries by day">
+            <thead>
+              <tr>
+                <th>Day</th>
+                <th>Entered</th>
+                <th>Goal reached since</th>
+              </tr>
+            </thead>
+            <tbody>
+              {r.by_day.map((d) => (
+                <tr key={d.day}>
+                  <td>{d.day}</td>
+                  <td>{d.entered}</td>
+                  <td>{d.goal_reached}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </>
       )}
     </div>
   );

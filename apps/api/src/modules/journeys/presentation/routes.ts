@@ -21,6 +21,7 @@ export function journeyRoutes(app: FastifyInstance, s: JourneyServices) {
     { schema: { querystring: z.object({ status: Status.optional(), brand_id: z.uuid().optional() }) } },
     async (req) => ok(req, await s.journeys.list(await req.tenant(), req.query)),
   );
+  r.get("/journey-playbooks", async (req) => ok(req, s.journeys.playbooks(await req.tenant())));
   r.post(
     "/journeys",
     {
@@ -30,6 +31,16 @@ export function journeyRoutes(app: FastifyInstance, s: JourneyServices) {
             name: z.string().max(120),
             brand_id: z.uuid(),
             description: z.string().max(500).nullable().optional(),
+            playbook: z
+              .object({
+                key: z.string().max(40),
+                sender_identity_id: z.uuid(),
+                form_id: z.uuid().optional(),
+                segment_id: z.uuid().optional(),
+                tag_id: z.uuid().optional(),
+              })
+              .strict()
+              .optional(),
           })
           .strict(),
       },
@@ -110,6 +121,22 @@ export function journeyRoutes(app: FastifyInstance, s: JourneyServices) {
       },
     },
     async (req) => ok(req, await s.journeys.stats(await req.tenant(), req.params.id, req.query)),
+  );
+  r.get(
+    "/journeys/:id/report",
+    {
+      schema: {
+        params: IdParam,
+        querystring: z.object({
+          days: z.coerce
+            .number()
+            .int()
+            .refine((d) => [7, 30, 90].includes(d))
+            .default(30),
+        }),
+      },
+    },
+    async (req) => ok(req, await s.journeys.report(await req.tenant(), req.params.id, req.query)),
   );
   r.post("/journeys/:id/migrate", { schema: { params: IdParam } }, async (req) =>
     ok(req, await s.journeys.migrate(await req.tenant(), req.params.id)),

@@ -81,6 +81,17 @@ export interface JourneyPorts {
     brandId: string,
     memberIds: string[],
   ): Promise<{ member_id: string; email: string; name: string }[]>;
+  /** content: a new template of the brand with starter copy (journey playbooks); its id. */
+  createTemplate(
+    ctx: TenantContext,
+    input: {
+      brand_id: string;
+      name: string;
+      subject: string;
+      preheader: string;
+      copy: { heading: string; html: string };
+    },
+  ): Promise<string>;
   /** audience: tag and list changes and contact updates, in the step's transaction. */
   addTags(tx: Tx, ctx: TenantContext, contactId: string, tagIds: string[]): Promise<number>;
   removeTags(tx: Tx, ctx: TenantContext, contactId: string, tagIds: string[]): Promise<number>;
