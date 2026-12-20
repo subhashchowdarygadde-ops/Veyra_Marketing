@@ -139,6 +139,8 @@ const ALLOWED_READS = {
     sending_domains: "needs-attention items for domains that are not verified",
     imports: "needs-attention items for failed imports",
     webhook_endpoints: "needs-attention items for failing or switched-off webhooks",
+    journeys: "needs-attention items for journeys with failed contacts",
+    journey_runs: "needs-attention items for journeys with failed contacts",
   },
   content: {
     brands: "templates belong to a brand and are rendered with its kit, footer and address",

@@ -57,6 +57,17 @@ export interface JourneyPorts {
     brandId: string,
     journeyId: string,
   ): { unsubscribe_url: string; one_click_url: string; preferences_url: string };
+  /** messaging: test emails of rendered content (test runs). */
+  sendTest(
+    ctx: TenantContext,
+    input: {
+      brand_id: string;
+      source_id: string;
+      sender_identity_id: string;
+      to: string[];
+      content: { subject: string; html: string; text: string };
+    },
+  ): Promise<{ mode: string; messages: { id: string; to_address: string; status: "queued" }[] }>;
   /** Our own addresses, whose links are never tracked. */
   ownUrls: string[];
   /** audience: tag and list changes and contact updates, in the step's transaction. */

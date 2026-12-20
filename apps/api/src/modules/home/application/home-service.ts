@@ -40,6 +40,7 @@ export class HomeService {
       if (can(ctx, "channels.manage")) items.push(...(await this.domains(tx)));
       if (can(ctx, "campaigns.read")) items.push(...(await this.campaigns(tx, ctx)));
       if (can(ctx, "contacts.import")) items.push(...(await this.imports(tx)));
+      if (can(ctx, "journeys.read")) items.push(...(await this.journeys(tx, ctx)));
       if (can(ctx, "developers.manage") && ctx.brands.all) items.push(...(await this.webhooks(tx)));
       return sortAttention(items);
     });
@@ -221,6 +222,36 @@ export class HomeService {
       }),
     );
     return items;
+  }
+
+  /** Journeys where contacts stopped on a failed step in the last 24 hours (JRN-08). */
+  private async journeys(tx: Tx, ctx: TenantContext): Promise<AttentionItem[]> {
+    const since = new Date(this.clock.now().getTime() - DAY);
+    const rows = await scopeToBrands(
+      tx
+        .selectFrom("journey_runs")
+        .innerJoin("journeys", "journeys.id", "journey_runs.journey_id")
+        .select(["journeys.id", "journeys.name", (eb) => eb.fn.countAll<string>().as("n")])
+        .where("journey_runs.status", "=", "failed")
+        .where("journey_runs.ended_at", ">=", since)
+        .groupBy(["journeys.id", "journeys.name"])
+        .orderBy("n", "desc")
+        .limit(MAX_PER_RULE),
+      "journeys",
+      ctx.brands,
+      { shared: false },
+    ).execute();
+    return rows.map((j) => {
+      const n = Number(j.n);
+      return {
+        key: `journey_failing:${j.id}`,
+        rule: "journey_failing" as const,
+        severity: "warning" as const,
+        title: `${j.name}: ${n} contact${n === 1 ? "" : "s"} stopped on a failed step`,
+        detail: "In the last 24 hours. See why in each contact's steps, fix the cause and retry them.",
+        action: { label: "See failed contacts", href: `/journeys/${j.id}?tab=contacts&status=failed` },
+      };
+    });
   }
 
   private async imports(tx: Tx): Promise<AttentionItem[]> {

@@ -1018,3 +1018,11 @@ td.break {
     grid-template-columns: 1fr;
   }
 }
+.journey-node-stats {
+  font-size: 12px;
+  color: var(--accent-700);
+  margin-top: auto;
+}
+.journey-test {
+  max-width: 720px;
+}

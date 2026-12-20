@@ -1016,7 +1016,7 @@ export interface LinkChecksTable {
 export type JourneyStatus = "draft" | "active" | "paused" | "archived";
 export type JourneyRunStatus =
   "active" | "waiting" | "completed" | "exited" | "goal_reached" | "failed" | "cancelled";
-export type JourneyStepOutcome = "done" | "skipped" | "waiting" | "failed" | "goal" | "exited";
+export type JourneyStepOutcome = "done" | "skipped" | "waiting" | "failed" | "goal" | "exited" | "retried";
 
 export interface JourneysTable {
   id: string;

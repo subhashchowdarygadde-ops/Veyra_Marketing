@@ -22,4 +22,6 @@
 - A job is one transaction: a failing step leaves nothing half done and is retried; after the last attempt the run is failed with the error in its trace.
 - A paused journey takes no new contacts and holds its runs; resuming continues them.
 
-Known limitations: no canvas builder yet (4b); no monitoring counts, test mode, run retry or version migration (4c); no playbooks, date-based or custom-event triggers, notifications or report (4d).
+Since 4c: counts per step (`stats`), retry of failed runs, moving runs to the published version (`migrate`) and test runs of the draft (`application/test-run.ts`, which writes nothing).
+
+Known limitations: no playbooks, date-based or custom-event triggers, notifications or report (4d).

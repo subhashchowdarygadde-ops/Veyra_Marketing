@@ -1,11 +1,11 @@
 "use client";
 
 import { useState } from "react";
-import type { JourneyDefinition, JourneyIssue, JourneyNode } from "@/lib/api";
+import type { JourneyDefinition, JourneyIssue, JourneyNode, JourneyStats } from "@/lib/api";
 import { describeCondition, durationText, layout, outlets, stepLabel } from "@/lib/journey-model";
 
 const W = 220;
-const H = 78;
+const H = 96;
 const GX = 48;
 const GY = 72;
 const TOP = 90;
@@ -52,6 +52,7 @@ export function JourneyCanvas({
   onSelect,
   issues,
   names,
+  stats,
 }: {
   def: JourneyDefinition;
   trigger: string;
@@ -59,6 +60,8 @@ export function JourneyCanvas({
   onSelect: (id: string) => void;
   issues: JourneyIssue[];
   names: (kind: string, id: string) => string;
+  /** Counts of the published journey, shown on each step. */
+  stats?: JourneyStats["nodes"] | null;
 }) {
   const [zoom, setZoom] = useState(1);
   const { placed, rows, columns } = layout(def);
@@ -185,6 +188,13 @@ export function JourneyCanvas({
                     </span>
                   )}
                   {!p.reachable && <span className="small">Not connected</span>}
+                  {stats?.[p.node.id] && (
+                    <span className="journey-node-stats" data-testid={`stats-${p.node.id}`}>
+                      {stats[p.node.id]!.now} here · {stats[p.node.id]!.passed} through
+                      {stats[p.node.id]!.skipped ? ` · ${stats[p.node.id]!.skipped} skipped` : ""}
+                      {stats[p.node.id]!.failed ? ` · ${stats[p.node.id]!.failed} failed` : ""}
+                    </span>
+                  )}
                 </button>
               );
             })}

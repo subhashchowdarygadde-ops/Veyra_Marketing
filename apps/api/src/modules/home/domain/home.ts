@@ -28,7 +28,8 @@ export type AttentionRule =
   | "campaign_untested"
   | "import_failed"
   | "webhook_disabled"
-  | "webhook_failing";
+  | "webhook_failing"
+  | "journey_failing";
 
 const ORDER: Record<Severity, number> = { critical: 0, warning: 1, info: 2 };
 

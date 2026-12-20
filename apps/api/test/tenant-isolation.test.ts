@@ -242,6 +242,7 @@ describe("every route", () => {
       "POST /api/v1/campaigns/:id/test-send": { to: ["x@example.test"] },
       "POST /api/v1/campaigns/:id/reject": { comment: "x" },
       "PATCH /api/v1/journeys/:id": { name: "x" },
+      "POST /api/v1/journeys/:id/test-run": { contact_id: "00000000-0000-7000-8000-000000000000" },
     };
     const idRoutes = env.routes.filter((r) => r.url.includes(":id"));
     expect(idRoutes.length).toBeGreaterThan(15);

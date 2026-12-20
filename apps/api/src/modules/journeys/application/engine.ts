@@ -8,6 +8,7 @@ import { newId } from "../../../shared/ids.js";
 import { enqueueEvent } from "../../../shared/outbox.js";
 import {
   Definition,
+  TRIGGERS_BY_EVENT,
   UPDATABLE_FIELDS,
   WAIT_EVENTS,
   durationMs,
@@ -17,7 +18,6 @@ import {
   type Node,
 } from "../domain/definition.js";
 import { evaluate, needs, type ContactFacts } from "../domain/evaluate.js";
-import { TRIGGERS_BY_EVENT } from "./journey-service.js";
 import type { JourneyPorts } from "./ports.js";
 import { STEP_ATTEMPTS, endRun, logStep, scheduleStep } from "./runs.js";
 
@@ -294,7 +294,7 @@ export class JourneyEngine {
           "failed",
           this.clock.now(),
           reason,
-          run.current_node ?? "",
+          run.current_node ?? undefined,
         );
         return `failed (${(err as Error).message})`;
       });
@@ -719,7 +719,7 @@ export class JourneyEngine {
 }
 
 /** Loads what conditions need about the contact, once per step until an action changes it. */
-class FactsLoader {
+export class FactsLoader {
   private cache: ContactFacts | null = null;
   private loaded = { emails: false, marketable: false, segments: false };
 
@@ -729,6 +729,18 @@ class FactsLoader {
     private readonly run: { id: string; contact_id: string },
     private readonly ports: JourneyPorts,
   ) {}
+
+  /** Everything, for a test run that then changes its own copy. */
+  async all(): Promise<ContactFacts> {
+    return this.get({
+      type: "all",
+      conditions: [
+        { type: "in_segment", segment_id: "" },
+        { type: "marketable_email" },
+        { type: "clicked_email", node_id: null },
+      ],
+    });
+  }
 
   invalidate() {
     this.cache = null;

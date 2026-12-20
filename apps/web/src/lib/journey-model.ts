@@ -271,3 +271,44 @@ export function describeCondition(c: JourneyCondition, names: (kind: string, id:
 
 export const durationText = (d: { amount: number; unit: string }) =>
   `${d.amount} ${d.amount === 1 ? d.unit.replace(/s$/, "") : d.unit}`;
+
+/** What publishing would change, against the published version: in words, one line each. */
+export function changes(published: JourneyDefinition | null, draft: JourneyDefinition): string[] {
+  if (!published) return ["First version: contacts start entering when you publish."];
+  const out: string[] = [];
+  const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+  if (!same(published.trigger, draft.trigger)) out.push("The trigger changes.");
+  if (!same(published.entry, draft.entry)) out.push("The entry rule changes.");
+  if (!same(published.goal, draft.goal))
+    out.push(
+      draft.goal ? (published.goal ? "The goal changes." : "A goal is added.") : "The goal is removed.",
+    );
+  if (!same(published.exit_when, draft.exit_when))
+    out.push(
+      draft.exit_when
+        ? published.exit_when
+          ? "The exit condition changes."
+          : "An exit condition is added."
+        : "The exit condition is removed.",
+    );
+  if (published.start !== draft.start) out.push(`The first step is now ${draft.start ?? "none"}.`);
+  const before = new Map(published.nodes.map((n) => [n.id, n]));
+  const after = new Map(draft.nodes.map((n) => [n.id, n]));
+  // Published versions carry each email's content; drafts do not, so it is left out of the comparison.
+  const strip = (n: JourneyNode) => {
+    const { content: _c, ...rest } = n as JourneyNode & { content?: unknown };
+    return rest;
+  };
+  for (const n of draft.nodes)
+    if (!before.has(n.id)) out.push(`Added: ${n.label || stepLabel(n.type)} (${n.id}).`);
+    else if (!same(strip(before.get(n.id)!), strip(n)))
+      out.push(`Changed: ${n.label || stepLabel(n.type)} (${n.id}).`);
+  for (const n of published.nodes)
+    if (!after.has(n.id)) out.push(`Removed: ${n.label || stepLabel(n.type)} (${n.id}).`);
+  const emails = draft.nodes.filter((n) => n.type === "send_email").length;
+  if (emails)
+    out.push(
+      `Email content is copied from the templates as they are now (${emails} email${emails === 1 ? "" : "s"}).`,
+    );
+  return out.length ? out : ["No changes to the steps."];
+}

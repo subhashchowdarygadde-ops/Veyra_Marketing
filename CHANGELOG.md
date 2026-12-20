@@ -4,6 +4,12 @@ All notable changes to VEYRA Marketing. Format: [Keep a Changelog](https://keepa
 
 ## [Unreleased]
 
+### Added (Phase 4, slice 4c: monitoring, retries, versions and test mode)
+- Migration `0018_journey_retries`: the step log records retries.
+- API: `GET /journeys/{id}/stats`, `POST /journey-runs/{id}/retry`, `POST /journeys/{id}/migrate`, `POST /journeys/{id}/test-run`.
+- Home: journeys with failed runs in the last 24 hours need attention, linking to those runs.
+- Web: counts on each step and totals, a publish dialog listing what changes, Retry on failed runs, "Move contacts to vN" under Versions, and a Test tab.
+
 ### Added (Phase 4, slice 4b: journey builder)
 - Web: Journeys list and the journey builder: a canvas of the steps with labelled paths and zoom, a panel to change each step and add steps on each path, trigger, entry rule, goal and exit condition, issues on the steps, publish, pause, resume and archive, the contacts in the journey with each one's steps, and versions.
 
