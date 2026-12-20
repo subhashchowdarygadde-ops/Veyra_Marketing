@@ -15,7 +15,13 @@ export {
   type TestContent,
 } from "./application/messaging-service.js";
 export type { EmailProvider, OutgoingEmail, SendResult } from "./application/providers.js";
-export { PolicyService, type PolicyInput, type SendingStatus } from "./application/policy-service.js";
+export {
+  PolicyService,
+  SEND_TIERS_REVIEW_TASK,
+  type PolicyInput,
+  type SendAllowance,
+  type SendingStatus,
+} from "./application/policy-service.js";
 export { EngagementService, type TrackingOptions } from "./application/engagement-service.js";
 export {
   RollupService,
@@ -30,7 +36,15 @@ export {
   type SuppressPort,
 } from "./application/delivery-service.js";
 export { SnsVerifier, fetchCert, type CertFetcher, type SnsMessage } from "./infrastructure/sns.js";
-export { parseSesEvent, pauseReason, quietUntil, nextStatus } from "./domain/delivery.js";
+export {
+  AUTO_MAX_TIER,
+  SEND_TIERS,
+  parseSesEvent,
+  pauseReason,
+  quietUntil,
+  nextStatus,
+  reviewTier,
+} from "./domain/delivery.js";
 export { CaptureProvider } from "./infrastructure/capture.js";
 export { SesProvider, type SesClientLike, type SesSettings } from "./infrastructure/ses.js";
 export { nodeDns } from "./infrastructure/node-dns.js";
@@ -38,6 +52,7 @@ export {
   checkRecords,
   expectedRecords,
   isAllowListed,
+  isFreeMailDomain,
   normaliseDomain,
   type DnsLookup,
   type SendingMode,

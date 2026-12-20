@@ -196,3 +196,53 @@ export function pauseReason(c: ReputationCounts): string | null {
     return `Complaints ${pct(complaint)} of ${c.accepted} emails in 7 days (limit 0.3%)`;
   return null;
 }
+
+/**
+ * Send tiers (MSG-06, SECURITY.md §4): marketing emails in any 24 hours, by tier. New organizations
+ * start at tier 0. Tiers up to AUTO_MAX_TIER are reached by themselves; the last one only by operators.
+ */
+export const SEND_TIERS = [500, 2_000, 10_000, 50_000, 200_000, 1_000_000] as const;
+export const AUTO_MAX_TIER = 4;
+/** A tier is held at least this long before it changes by itself. */
+export const TIER_HOLD_DAYS = 3;
+
+export interface TierInput {
+  tier: number;
+  /** Days since the tier last changed. */
+  heldDays: number;
+  paused: boolean;
+  /** The reputation window (7 days). */
+  counts: ReputationCounts;
+}
+
+export type TierDecision = { tier: number; reason: string } | null;
+
+/**
+ * The daily tier review. Down one tier when bounces or complaints reach the warning level (with enough
+ * volume to judge); up one when the last 7 days had at least twice today's daily limit accepted, with
+ * bounces and complaints well under the warnings. Never while paused (operators decide then), and at
+ * most one change per TIER_HOLD_DAYS.
+ */
+export function reviewTier(t: TierInput): TierDecision {
+  if (t.paused || t.heldDays < TIER_HOLD_DAYS) return null;
+  const c = t.counts;
+  const pct = (n: number) => `${(n * 100).toFixed(2)}%`;
+  if (c.accepted >= REPUTATION.minAccepted) {
+    const bounce = c.bounced_hard / c.accepted;
+    const complaint = c.complained / c.accepted;
+    if (bounce >= REPUTATION.warnBounceRate || complaint >= REPUTATION.warnComplaintRate) {
+      if (t.tier === 0) return null;
+      return {
+        tier: t.tier - 1,
+        reason: `Lowered: hard bounces ${pct(bounce)} and complaints ${pct(complaint)} in 7 days`,
+      };
+    }
+    const limit = SEND_TIERS[t.tier] ?? SEND_TIERS[0];
+    if (t.tier < AUTO_MAX_TIER && c.accepted >= 2 * limit)
+      return {
+        tier: t.tier + 1,
+        reason: `Raised: ${c.accepted.toLocaleString("en")} emails in 7 days with hard bounces ${pct(bounce)} and complaints ${pct(complaint)}`,
+      };
+  }
+  return null;
+}

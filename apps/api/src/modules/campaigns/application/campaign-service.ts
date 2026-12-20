@@ -763,6 +763,13 @@ export class CampaignService {
           .where("id", "<>", c.id)
           .where("recipient_count", "is not", null)
           .executeTakeFirst();
+        const { dailyLimit } = await this.ports.allowance(tx, ctx.orgId);
+        if (r.recipients.length > dailyLimit)
+          warnings.push({
+            code: "over_daily_limit",
+            message: `Your organization can send ${dailyLimit.toLocaleString("en")} marketing emails a day for now, so this campaign takes about ${Math.ceil(r.recipients.length / dailyLimit)} days to go out. The limit rises by itself after a week of sending with few bounces and complaints`,
+            step: "audience",
+          });
         const largest = Number(prev?.n ?? 0);
         if (largest > 0 && r.recipients.length > LARGE_AUDIENCE_FACTOR * largest)
           warnings.push({

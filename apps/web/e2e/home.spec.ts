@@ -17,6 +17,10 @@ test("home: needs attention, numbers and coming up", async ({ page }) => {
   await expect(attention).toContainText("Add a sending domain");
   await attention.getByRole("link", { name: "Add a domain" }).click();
   await expect(page).toHaveURL(/\/settings\/sending-domains$/);
+  // Free mailbox providers cannot be sending domains.
+  await page.getByLabel("Domain").fill("gmail.com");
+  await page.getByRole("button", { name: "Add domain" }).click();
+  await expect(page.getByText("cannot be sent as a free mailbox provider")).toBeVisible();
   await page.getByLabel("Domain").fill("chennai-looms.test");
   await page.getByRole("button", { name: "Add domain" }).click();
   await expect(page.getByRole("row", { name: /chennai-looms\.test/ }).first()).toContainText("Verified");
@@ -41,4 +45,8 @@ test("home: needs attention, numbers and coming up", async ({ page }) => {
 
   await expect(page.getByRole("heading", { name: "Coming up" })).toBeVisible();
   await expect(page.getByText("No campaigns are scheduled.")).toBeVisible();
+
+  // A new organization starts at the first daily sending limit.
+  await page.goto("/settings/sending-policy");
+  await expect(page.getByTestId("daily-limit")).toHaveText("500");
 });

@@ -59,6 +59,16 @@ export class HomeService {
           action: { label: "See sending health", href },
         },
       ];
+    const items: AttentionItem[] = [];
+    if (s.sent_24h >= s.daily_limit)
+      items.push({
+        key: "daily_limit_reached",
+        rule: "daily_limit_reached",
+        severity: "info",
+        title: "Today's sending limit is reached",
+        detail: `Your organization can send ${s.daily_limit.toLocaleString("en")} marketing emails in 24 hours for now. Campaigns carry on by themselves as the limit frees up; it rises after a week of sending with few bounces and complaints.`,
+        action: { label: "See sending limits", href },
+      });
     const problems = [];
     if (s.bounce_rate !== null && s.bounce_rate >= s.warn.bounce_rate)
       problems.push(`hard bounces at ${percent(s.bounce_rate)} (pause at ${percent(s.limits.bounce_rate)})`);
@@ -66,8 +76,9 @@ export class HomeService {
       problems.push(
         `complaints at ${percent(s.complaint_rate)} (pause at ${percent(s.limits.complaint_rate)})`,
       );
-    if (problems.length === 0) return [];
+    if (problems.length === 0) return items;
     return [
+      ...items,
       {
         key: "reputation_warning",
         rule: "reputation_warning",

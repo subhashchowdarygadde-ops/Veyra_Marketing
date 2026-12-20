@@ -688,6 +688,13 @@ export interface SendingPolicy {
   quiet_hours_start: string | null;
   quiet_hours_end: string | null;
   max_per_hour: number | null;
+  send_tier: {
+    tier: number;
+    daily_limit: number;
+    tiers: number[];
+    changed_at: string;
+    reason: string | null;
+  };
   paused_at: string | null;
   pause_reason: string | null;
   reputation: {

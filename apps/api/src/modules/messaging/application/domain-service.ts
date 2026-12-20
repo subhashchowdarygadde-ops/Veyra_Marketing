@@ -15,6 +15,7 @@ import { newId } from "../../../shared/ids.js";
 import {
   checkRecords,
   expectedRecords,
+  isFreeMailDomain,
   isTestDomain,
   normaliseDomain,
   type DnsLookup,
@@ -85,6 +86,15 @@ export class DomainService {
     if (!domain)
       throw validation("Check the highlighted fields", [
         { field: "domain", code: "invalid", message: "Enter a domain name such as example.com" },
+      ]);
+    if (isFreeMailDomain(domain))
+      throw validation("Check the highlighted fields", [
+        {
+          field: "domain",
+          code: "free_mail",
+          message:
+            "Marketing email cannot be sent as a free mailbox provider: use a domain your organization owns",
+        },
       ]);
     const { publicKey, privateKey } = generateKeyPairSync("rsa", {
       modulusLength: 2048,

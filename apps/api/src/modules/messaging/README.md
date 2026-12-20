@@ -8,7 +8,7 @@
 | Application | `application/domain-service.ts` (domains, DKIM keys, checks), `application/sender-service.ts` (sender addresses), `application/messaging-service.ts` (test sends, delivery, message log, test inbox), `application/delivery-service.ts` (provider webhooks, simulated events, suppression), `application/policy-service.ts` (frequency cap, quiet hours, pause, hourly limit), `application/engagement-service.ts` (tracked links, clicks, opens), `application/rollup-service.ts` (report rollups), `application/providers.ts` (`EmailProvider`) |
 | Infrastructure | `infrastructure/capture.ts` (test inbox), `infrastructure/ses.ts` (Amazon SES v2, raw MIME, bring-your-own DKIM), `infrastructure/node-dns.ts`, `infrastructure/sns.ts` (SNS signature verification) |
 | Presentation | `presentation/routes.ts` (`/sending/status`, `/sending-domains`, `/sender-identities`, `/email-templates/{id}/test-send`, `/messages`, `/captured-emails`, public `/public/r/{token}` and `/public/o/{token}`) |
-| Jobs | `messaging:send` (one message), `messaging:process_webhook` (one stored provider event), `messaging:rollup_source` (report rollup of one campaign, a minute after its messages change), hourly `messaging:check_domains` and `messaging:maintenance`; handlers in `apps/api/src/jobs.ts`, run by `apps/worker` |
+| Jobs | `messaging:send` (one message), `messaging:process_webhook` (one stored provider event), `messaging:rollup_source` (report rollup of one campaign, a minute after its messages change), hourly `messaging:check_domains` and `messaging:maintenance`, daily `messaging:review_send_tiers`; handlers in `apps/api/src/jobs.ts`, run by `apps/worker` |
 | Ops | `ops/resume-sending.ts`: operators resume sending after an automatic pause |
 | Tests | `apps/api/test/messaging.test.ts`, `delivery.test.ts`, `tenant-isolation.test.ts`, `apps/worker/test/tasks.test.ts`, `apps/web/e2e/sending.spec.ts` |
 
@@ -28,6 +28,7 @@
 
 - Delivery events: "delivered" only from the provider; outcomes never move back; each webhook is applied once. Hard bounces and complaints suppress at once.
 - Marketing only: automatic pause, frequency cap, quiet hours (contact's time zone, else the organization's), hourly limit for campaign dispatch. Hard suppression applies to every message.
+- Send tiers: at most the tier's daily limit of marketing emails in any 24 hours (500 for a new organization); reviewed daily (`messaging:review_send_tiers`), up after a clean week at volume, down at warning-level bounces or complaints; operators set any tier (`ops:set-send-tier`). Sending domains of free mailbox providers are refused.
 - Tracking (campaigns and journeys only, never test sends): links to other sites go through signed tracking addresses; the address is looked up, never taken from the request (no open redirect). First clicks per link and the first open are recorded once and emitted as `message.clicked` / `message.opened`; scanner-like clicks are redirected but kept apart.
 
-Known limitations: no send-rate limiting per provider yet (comes with campaign dispatch, 3c); opens and clicks come with our tracking domain (3c); `messages` is not partitioned yet (3c); unsubscribe links in test emails use sample addresses until campaigns (3c).
+Known limitations: `messages` is not partitioned yet; no ops console for sending reviews yet.

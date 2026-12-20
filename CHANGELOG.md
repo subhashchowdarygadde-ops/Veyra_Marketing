@@ -4,6 +4,12 @@ All notable changes to VEYRA Marketing. Format: [Keep a Changelog](https://keepa
 
 ## [Unreleased]
 
+### Added (Phase 3, slice 3d part 4: reputation protection)
+- Migration `0015_send_tiers`: send tiers on the sending policy.
+- Daily sending limits: 500 marketing emails in any 24 hours for a new organization, raised by itself after a clean week at volume (up to 200,000) and lowered after warning-level bounces or complaints; operators set any tier with `ops:set-send-tier`. Campaigns over the limit wait and carry on as it frees up; readiness warns about it and Home shows when it is reached.
+- Sending domains of free mailbox providers (gmail.com, yahoo.*, outlook.* and others) are refused.
+- Web: Daily sending limit in Settings › Sending policy.
+
 ### Added (Phase 3, slice 3d part 3: Home v1)
 - New `home` module: needs-attention items from real data (sending paused or near its limits, sending domains, failed, paused, untested or rejected campaigns, campaigns waiting for review, failed imports, failing or switched-off webhooks), each with a link to fix it; KPIs for 7, 30 or 90 days with the period before; scheduled campaigns and campaigns waiting for review. Each part follows the caller's permissions and brands.
 - Web: Home shows Needs attention, Your numbers (with a period choice) and Coming up; the setup checklist stays until it is complete.
