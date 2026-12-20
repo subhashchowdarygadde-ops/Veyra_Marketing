@@ -18,6 +18,7 @@ export interface AttentionItem {
 export type AttentionRule =
   | "sending_paused"
   | "reputation_warning"
+  | "daily_limit_reached"
   | "no_sending_domain"
   | "domain_unverified"
   | "approval_waiting"

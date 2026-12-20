@@ -251,6 +251,11 @@ describe("sending a campaign", () => {
       excluded: 60,
       exclusions: { unsubscribed: 50, suppressed_hard_bounce: 10 },
     });
+    // 940 is more than a new organization's 500 a day: a warning, not a block.
+    expect(r.warnings.map((w: any) => w.code)).toContain("over_daily_limit");
+    expect(r.warnings.find((w: any) => w.code === "over_daily_limit").message).toContain("about 2 days");
+    // This test is about the snapshot and batches, so the organization gets the next send tier.
+    await env.services.policies.setTier(o.orgId, 1, "test: batches of 500");
     const launched = await o.client.post(`/campaigns/${c.id}/launch`, {});
     expectStatus(launched, 200);
     expect(data(launched).status).toBe("sending");
@@ -880,6 +885,35 @@ describe("engagement and send time (3c part 2)", () => {
     // Without a limit the rest goes.
     expectStatus(await o.client.req("PUT", "/sending/policy", { ...base, max_per_hour: null }), 200);
     expect(await dispatcher.dispatch(o.orgId, c.id)).toBe("queued 50, 0 left");
+  });
+
+  it("MSG-06: the send tier's daily limit holds sending back until VEYRA or the review raises it", async () => {
+    const o = await sendingOrg("Tier Co");
+    const { listId } = await seedList(o, 600);
+    const c = await readyCampaign(o, listId);
+    await o.client.post(`/campaigns/${c.id}/launch`, {});
+    expect(await dispatcher.dispatch(o.orgId, c.id)).toBe("snapshot: 600 recipients, 0 excluded");
+    expect(await dispatcher.dispatch(o.orgId, c.id)).toBe("queued 500, 100 left");
+    expect(await dispatcher.dispatch(o.orgId, c.id)).toBe("waiting (daily limit reached)");
+    const job = await env.owner.query("SELECT run_at FROM graphile_worker.jobs WHERE key = $1", [
+      `campaign:${c.id}`,
+    ]);
+    expect(new Date(job.rows[0].run_at).getTime()).toBeGreaterThan(env.clock.now().getTime() + 14 * 60_000);
+    const home = data<any[]>(await o.client.get("/home/attention"));
+    expect(home.map((i) => i.rule)).toContain("daily_limit_reached");
+    const policy = data(await o.client.get("/sending/policy"));
+    expect(policy.send_tier).toMatchObject({ tier: 0, daily_limit: 500 });
+
+    await env.services.policies.setTier(o.orgId, 1, "test: reviewed by operations");
+    expect(await dispatcher.dispatch(o.orgId, c.id)).toBe("queued 100, 0 left");
+    const audit = await env.owner.query(
+      "SELECT changes FROM audit_logs WHERE organization_id = $1 AND action = 'sending.tier_changed'",
+      [o.orgId],
+    );
+    expect(audit.rows[0].changes).toMatchObject({
+      tier: { from: 0, to: 1 },
+      daily_limit: { from: 500, to: 2000 },
+    });
   });
 
   // Last in the file: it moves the test clock forward by most of a day.

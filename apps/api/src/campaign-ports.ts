@@ -32,7 +32,7 @@ export function createCampaignPorts(d: {
     eligibility: (tx, orgId, contacts) => d.consent.emailEligibility(tx, orgId, contacts),
     cappedContacts: (tx, orgId, ids) => d.policies.cappedContacts(tx, orgId, ids),
     sendingPaused: (tx, orgId) => d.policies.pausedReason(tx, orgId),
-    hourlyAllowance: (tx, orgId) => d.policies.hourlyAllowance(tx, orgId),
+    allowance: (tx, orgId) => d.policies.allowance(tx, orgId),
     usableSender: (tx, ctx, senderId, brandId) => d.senders.findUsable(tx, ctx, senderId, brandId),
     queue: (tx, orgId, email) => d.messaging.queueInTx(tx, orgId, email),
     metrics: (tx, orgId, id) => d.rollups.metrics(tx, orgId, "campaign", id),

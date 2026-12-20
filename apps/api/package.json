@@ -17,7 +17,8 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run",
     "load-test": "tsx load/load-test.ts",
-    "ops:resume-sending": "tsx ops/resume-sending.ts"
+    "ops:resume-sending": "tsx ops/resume-sending.ts",
+    "ops:set-send-tier": "tsx ops/set-send-tier.ts"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1192.0",

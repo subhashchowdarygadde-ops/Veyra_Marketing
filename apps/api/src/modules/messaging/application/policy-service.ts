@@ -7,10 +7,17 @@ import {
   systemContext,
   type TenantContext,
 } from "../../../shared/context.js";
-import { withTenant, type Db, type Tx } from "../../../shared/db.js";
+import { withTenant, withoutTenant, type Db, type Tx } from "../../../shared/db.js";
 import { validation } from "../../../shared/errors.js";
 import { newId } from "../../../shared/ids.js";
-import { REPUTATION, pauseReason, quietUntil, type ReputationCounts } from "../domain/delivery.js";
+import {
+  REPUTATION,
+  SEND_TIERS,
+  pauseReason,
+  quietUntil,
+  reviewTier,
+  type ReputationCounts,
+} from "../domain/delivery.js";
 
 export interface PolicyInput {
   frequency_cap_count: number | null;
@@ -29,7 +36,20 @@ export interface SendingStatus {
   bounce_rate: number | null;
   complaint_rate: number | null;
   warn: { bounce_rate: number; complaint_rate: number };
+  /** The send tier's limit for any 24 hours, and marketing emails queued in the last 24 hours. */
+  daily_limit: number;
+  sent_24h: number;
   limits: { bounce_rate: number; complaint_rate: number };
+}
+
+/** Daily review of send tiers (worker cron). */
+export const SEND_TIERS_REVIEW_TASK = "messaging:review_send_tiers";
+
+export interface SendAllowance {
+  remaining: number;
+  /** Which limit leaves the fewer emails. */
+  limitedBy: "hourly" | "daily";
+  dailyLimit: number;
 }
 
 export type Eligibility =
@@ -60,6 +80,13 @@ export class PolicyService {
         quiet_hours_start: hhmm(p.quiet_hours_start),
         quiet_hours_end: hhmm(p.quiet_hours_end),
         max_per_hour: p.max_per_hour,
+        send_tier: {
+          tier: p.send_tier,
+          daily_limit: SEND_TIERS[p.send_tier] ?? SEND_TIERS[0],
+          tiers: SEND_TIERS,
+          changed_at: p.tier_changed_at,
+          reason: p.tier_reason,
+        },
         paused_at: p.paused_at,
         pause_reason: p.pause_reason,
         reputation: {
@@ -148,21 +175,27 @@ export class PolicyService {
   }
 
   /**
-   * How many more marketing emails the organization may queue in the rolling hour (campaign
-   * dispatch), or null when it has no hourly limit.
+   * Marketing emails the organization may still queue now (campaign dispatch, MSG-06): the lower of
+   * its own hourly limit, if it set one, and its send tier's limit for any 24 hours.
    */
-  async hourlyAllowance(tx: Tx, orgId: string): Promise<number | null> {
+  async allowance(tx: Tx, orgId: string): Promise<SendAllowance> {
     const p = await this.load(tx, orgId);
-    if (!p.max_per_hour) return null;
-    const since = new Date(this.clock.now().getTime() - 3_600_000);
-    const { n } = await tx
+    const now = this.clock.now().getTime();
+    const r = await tx
       .selectFrom("messages")
-      .select((eb) => eb.fn.countAll<string>().as("n"))
+      .select([
+        sql<string>`count(*) FILTER (WHERE created_at >= ${new Date(now - 3_600_000)})`.as("hour"),
+        sql<string>`count(*)`.as("day"),
+      ])
       .where("organization_id", "=", orgId)
       .where("category", "=", "marketing")
-      .where("created_at", ">=", since)
+      .where("created_at", ">=", new Date(now - 86_400_000))
       .executeTakeFirstOrThrow();
-    return Math.max(0, p.max_per_hour - Number(n));
+    const dailyLimit = SEND_TIERS[p.send_tier] ?? SEND_TIERS[0];
+    const daily = Math.max(0, dailyLimit - Number(r.day));
+    const hourly = p.max_per_hour ? Math.max(0, p.max_per_hour - Number(r.hour)) : null;
+    if (hourly !== null && hourly <= daily) return { remaining: hourly, limitedBy: "hourly", dailyLimit };
+    return { remaining: daily, limitedBy: "daily", dailyLimit };
   }
 
   /** Why marketing sending is paused for the organization, or null (campaign readiness and dispatch). */
@@ -245,6 +278,86 @@ export class PolicyService {
   }
 
   /**
+   * Operators only: sets an organization's send tier (for example after reviewing a larger sender, or
+   * the last tier, which is never reached by itself). Audited with the note.
+   */
+  async setTier(orgId: string, tier: number, note: string) {
+    if (!Number.isInteger(tier) || tier < 0 || tier >= SEND_TIERS.length)
+      throw validation("Check the highlighted fields", [
+        { field: "tier", code: "invalid", message: `Use a tier from 0 to ${SEND_TIERS.length - 1}` },
+      ]);
+    await withTenant(this.db, orgId, async (tx) => {
+      const p = await this.load(tx, orgId);
+      await this.changeTier(tx, orgId, p.send_tier, tier, `Set by VEYRA: ${note}`);
+    });
+  }
+
+  /**
+   * Daily review of send tiers across organizations (worker): down after warning-level bounces or
+   * complaints, up after a clean week at volume (domain rule `reviewTier`).
+   */
+  async reviewTiers(limit = 1000): Promise<{ reviewed: number; changed: number }> {
+    const now = this.clock.now();
+    const due = await withoutTenant(this.db, async (tx) =>
+      (
+        await sql<{ organization_id: string }>`SELECT * FROM app_send_tiers_due(${new Date(
+          now.getTime() - 20 * 3_600_000,
+        )}, ${limit})`.execute(tx)
+      ).rows.map((r) => r.organization_id),
+    );
+    let changed = 0;
+    for (const orgId of due)
+      await withTenant(this.db, orgId, async (tx) => {
+        const p = await this.load(tx, orgId);
+        const decision = reviewTier({
+          tier: p.send_tier,
+          heldDays: (now.getTime() - p.tier_changed_at.getTime()) / 86_400_000,
+          paused: p.paused_at !== null,
+          counts: await this.counts(tx),
+        });
+        await tx
+          .updateTable("sending_policies")
+          .set({ tier_reviewed_at: now })
+          .where("organization_id", "=", orgId)
+          .execute();
+        if (decision) {
+          await this.changeTier(tx, orgId, p.send_tier, decision.tier, decision.reason);
+          changed++;
+        }
+      });
+    return { reviewed: due.length, changed };
+  }
+
+  private async changeTier(tx: Tx, orgId: string, from: number, to: number, reason: string) {
+    await tx
+      .updateTable("sending_policies")
+      .set({ send_tier: to, tier_changed_at: this.clock.now(), tier_reason: reason })
+      .where("organization_id", "=", orgId)
+      .execute();
+    await audit(tx, systemContext(orgId, newId()), {
+      action: "sending.tier_changed",
+      subjectType: "organization",
+      subjectId: orgId,
+      changes: {
+        tier: { from, to },
+        daily_limit: { from: SEND_TIERS[from], to: SEND_TIERS[to] },
+        reason,
+      },
+    });
+  }
+
+  private async sentLastDay(tx: Tx, orgId: string): Promise<number> {
+    const r = await tx
+      .selectFrom("messages")
+      .select((eb) => eb.fn.countAll<string>().as("n"))
+      .where("organization_id", "=", orgId)
+      .where("category", "=", "marketing")
+      .where("created_at", ">=", new Date(this.clock.now().getTime() - 86_400_000))
+      .executeTakeFirstOrThrow();
+    return Number(r.n);
+  }
+
+  /**
    * The organization's sending health for Home (inside the caller's transaction): the automatic
    * pause, and bounce and complaint rates over the reputation window with their warning and pause
    * limits. Rates are null until enough emails were accepted to judge them.
@@ -261,6 +374,8 @@ export class PolicyService {
       bounce_rate: judged ? c.bounced_hard / c.accepted : null,
       complaint_rate: judged ? c.complained / c.accepted : null,
       warn: { bounce_rate: REPUTATION.warnBounceRate, complaint_rate: REPUTATION.warnComplaintRate },
+      daily_limit: SEND_TIERS[p.send_tier] ?? SEND_TIERS[0],
+      sent_24h: await this.sentLastDay(tx, orgId),
       limits: { bounce_rate: REPUTATION.maxBounceRate, complaint_rate: REPUTATION.maxComplaintRate },
     };
   }

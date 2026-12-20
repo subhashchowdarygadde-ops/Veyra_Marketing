@@ -44,6 +44,7 @@ import {
   DomainService,
   MESSAGE_SEND_TASK,
   PolicyService,
+  SEND_TIERS_REVIEW_TASK,
   SnsVerifier,
   WEBHOOK_PROCESS_TASK,
   MESSAGING_MAINTENANCE_TASK,
@@ -72,6 +73,7 @@ export {
   TRACKING_MAINTENANCE_TASK,
   MESSAGE_SEND_TASK,
   MESSAGING_MAINTENANCE_TASK,
+  SEND_TIERS_REVIEW_TASK,
   WEBHOOK_PROCESS_TASK,
   CAMPAIGN_DISPATCH_TASK,
   SOURCE_ROLLUP_TASK,
@@ -260,7 +262,9 @@ export function createJobHandlers({
       return messaging.deliver(p.org, p.id, opts.lastAttempt);
     },
     [SENDING_DOMAINS_CHECK_TASK]: async (): Promise<number> => domains.checkDue(),
-    /** Applies one stored provider webhook (delivery, bounce, complaint). */
+    /** Daily: send tiers go up after a clean week at volume and down after warning-level rates. */
+    [SEND_TIERS_REVIEW_TASK]: async (): Promise<{ reviewed: number; changed: number }> =>
+      policies.reviewTiers(),
     /** Every minute: new outbox events become webhook deliveries. Returns how many. */
     [WEBHOOK_FANOUT_TASK]: async (): Promise<number> => webhooks.fanOut(),
     /** One attempt at a webhook delivery; schedules its own retries. */
@@ -278,6 +282,7 @@ export function createJobHandlers({
       if (!p || (type !== "campaign" && type !== "journey")) return false;
       return rollups.rollup(p.org, type, p.id);
     },
+    /** Applies one stored provider webhook (delivery, bounce, complaint). */
     [WEBHOOK_PROCESS_TASK]: async (payload: unknown): Promise<string | false> => {
       const id = (payload as { webhook_id?: unknown } | null)?.webhook_id;
       if (typeof id !== "string" || !/^[0-9a-f-]{36}$/i.test(id)) return false;

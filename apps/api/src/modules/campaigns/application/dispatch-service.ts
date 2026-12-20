@@ -19,6 +19,7 @@ import type { CampaignPorts } from "./ports.js";
 export const DISPATCH_BATCH = 500;
 /** When the hourly send limit is reached, the next batch is tried this much later. */
 const RATE_LIMIT_WAIT_MS = 5 * 60_000;
+const DAILY_LIMIT_WAIT_MS = 15 * 60_000;
 
 /**
  * Sends a launched campaign (worker, campaigns:dispatch). Each run does one step in one transaction:
@@ -185,11 +186,13 @@ export class DispatchService {
     if (!prepared.render)
       return this.fail(tx, orgId, c.id, "The content can no longer be rendered: fix it in a copy");
 
-    // The organization's hourly limit, if it has one (MSG-06): wait and try again when it is reached.
-    const allowance = await this.ports.hourlyAllowance(tx, orgId);
+    // The organization's hourly limit, if it has one, and its send tier's daily limit (MSG-06): wait
+    // and try again when one is reached.
+    const { remaining: allowance, limitedBy } = await this.ports.allowance(tx, orgId);
     if (allowance === 0) {
-      await this.next(tx, orgId, c.id, new Date(this.clock.now().getTime() + RATE_LIMIT_WAIT_MS));
-      return "waiting (hourly limit reached)";
+      const wait = limitedBy === "daily" ? DAILY_LIMIT_WAIT_MS : RATE_LIMIT_WAIT_MS;
+      await this.next(tx, orgId, c.id, new Date(this.clock.now().getTime() + wait));
+      return `waiting (${limitedBy} limit reached)`;
     }
     const now = this.clock.now();
     const pending = await tx
@@ -200,7 +203,7 @@ export class DispatchService {
       .where((eb) => eb.or([eb("send_at", "is", null), eb("send_at", "<=", now)]))
       .orderBy("send_at")
       .orderBy("contact_id")
-      .limit(Math.min(DISPATCH_BATCH, allowance ?? DISPATCH_BATCH))
+      .limit(Math.min(DISPATCH_BATCH, allowance))
       .execute();
     const contacts = pending.length
       ? await tx

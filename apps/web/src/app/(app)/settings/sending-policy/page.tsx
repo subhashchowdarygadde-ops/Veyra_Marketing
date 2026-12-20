@@ -108,6 +108,28 @@ export default function SendingPolicyPage() {
         </section>
       )}
       {p && (
+        <section className="section" aria-label="Daily sending limit">
+          <h2>Daily sending limit</h2>
+          <p>
+            Your organization can send{" "}
+            <strong data-testid="daily-limit">{p.send_tier.daily_limit.toLocaleString()}</strong> marketing
+            emails in any 24 hours (level {p.send_tier.tier + 1} of {p.send_tier.tiers.length}).
+          </p>
+          <p className="small muted">
+            Every organization starts at {p.send_tier.tiers[0]!.toLocaleString()} a day. The limit rises by
+            itself, at most once every 3 days, after 7 days with at least twice today&apos;s limit sent and
+            hard bounces under {pct(0.02)} and complaints under {pct(0.001)}; it falls when they reach those
+            rates. Campaigns over the limit carry on by themselves as it frees up. For a higher limit, contact
+            support.
+          </p>
+          {p.send_tier.reason && (
+            <p className="small">
+              Last change <DateTime value={p.send_tier.changed_at} />: {p.send_tier.reason}
+            </p>
+          )}
+        </section>
+      )}
+      {p && (
         <form className="section" onSubmit={submit} aria-label="Sending limits">
           <h2>Frequency cap</h2>
           <label className="row">

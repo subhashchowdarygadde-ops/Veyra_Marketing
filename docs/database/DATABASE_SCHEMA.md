@@ -205,6 +205,10 @@ Function `app_find_message_by_provider_id(provider, id)` (SECURITY DEFINER) find
 | `campaigns.track_clicks` (default true), `track_opens` (default false), `send_time` (organization, contact_local) | campaigns | |
 | `campaign_recipients.send_at` | campaigns | When the email is due (contact-local sending); partial index (campaign_id, send_at) on pending rows |
 
+### Send tiers as built — `database/migrations/0015_send_tiers.up.sql` (Phase 3, slice 3d part 4)
+
+`sending_policies` gains `send_tier` (0 to 5; daily limits in `SEND_TIERS`), `tier_changed_at`, `tier_reason` and `tier_reviewed_at`. `app_send_tiers_due(before, limit)` (security definer) lists organizations due for the daily review.
+
 ### Webhooks as built — `database/migrations/0014_webhooks.up.sql` (Phase 3, slice 3d part 2)
 
 | Table | Owner module | Notes |

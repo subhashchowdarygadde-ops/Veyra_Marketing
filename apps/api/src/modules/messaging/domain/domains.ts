@@ -16,6 +16,73 @@ export function normaliseDomain(input: string): string | null {
 }
 
 /**
+ * Free and consumer mailbox providers (SECURITY.md §4): nobody may send bulk mail as these domains,
+ * and their owners publish DMARC policies that reject it. Matched on the domain and its subdomains.
+ */
+const FREE_MAIL = new Set([
+  "gmail.com",
+  "googlemail.com",
+  "outlook.com",
+  "hotmail.com",
+  "live.com",
+  "msn.com",
+  "yahoo.com",
+  "ymail.com",
+  "rocketmail.com",
+  "aol.com",
+  "icloud.com",
+  "me.com",
+  "mac.com",
+  "proton.me",
+  "protonmail.com",
+  "pm.me",
+  "gmx.com",
+  "gmx.net",
+  "gmx.de",
+  "web.de",
+  "t-online.de",
+  "mail.com",
+  "zoho.com",
+  "zohomail.com",
+  "yandex.com",
+  "yandex.ru",
+  "mail.ru",
+  "qq.com",
+  "163.com",
+  "126.com",
+  "sina.com",
+  "naver.com",
+  "daum.net",
+  "rediffmail.com",
+  "libero.it",
+  "orange.fr",
+  "free.fr",
+  "laposte.net",
+  "wanadoo.fr",
+  "seznam.cz",
+  "wp.pl",
+  "o2.pl",
+  "interia.pl",
+  "bol.com.br",
+  "uol.com.br",
+  "tutanota.com",
+  "fastmail.com",
+  "hey.com",
+]);
+/** Country variants of the big providers (yahoo.co.uk, hotmail.fr, outlook.de, …). */
+const FREE_MAIL_FAMILIES = /^(yahoo|hotmail|outlook|live|gmx|yandex)\.[a-z]{2,3}(\.[a-z]{2})?$/;
+
+export function isFreeMailDomain(domain: string): boolean {
+  const d = domain.toLowerCase();
+  const labels = d.split(".");
+  for (let i = 0; i < labels.length - 1; i++) {
+    const tail = labels.slice(i).join(".");
+    if (FREE_MAIL.has(tail) || FREE_MAIL_FAMILIES.test(tail)) return true;
+  }
+  return false;
+}
+
+/**
  * Domains under the reserved `.test` top-level domain (RFC 2606) can never exist in public DNS. With
  * DNS_TEST_DOMAINS=true (development and tests only; refused in production) they count as verified
  * without a lookup, so the whole flow can be used locally.

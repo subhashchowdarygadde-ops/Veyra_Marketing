@@ -2,7 +2,7 @@ import type { EmailDocument } from "@veyra-marketing/content-model";
 import type { TenantContext } from "../../../shared/context.js";
 import type { Tx } from "../../../shared/db.js";
 import type { PreparedEmail } from "../../content/index.js";
-import type { QueuedEmail, SourceMetrics } from "../../messaging/index.js";
+import type { QueuedEmail, SendAllowance, SourceMetrics } from "../../messaging/index.js";
 
 /** A sender address that may send for the campaign's brand now (domain verified, not archived). */
 export interface UsableSender {
@@ -46,8 +46,8 @@ export interface CampaignPorts {
   cappedContacts(tx: Tx, orgId: string, contactIds: string[]): Promise<Set<string>>;
   /** messaging: why marketing sending is paused for the organization, or null. */
   sendingPaused(tx: Tx, orgId: string): Promise<string | null>;
-  /** messaging: marketing emails the organization may still queue this hour, or null (no limit). */
-  hourlyAllowance(tx: Tx, orgId: string): Promise<number | null>;
+  /** messaging: marketing emails the organization may still queue now (hourly limit and send tier). */
+  allowance(tx: Tx, orgId: string): Promise<SendAllowance>;
   /** messaging: the sender, if it may send for the brand; throws a validation error otherwise. */
   usableSender(tx: Tx, ctx: TenantContext, senderId: string, brandId: string): Promise<UsableSender>;
   /** messaging: the report rollup of the campaign's messages (recomputed when out of date). */

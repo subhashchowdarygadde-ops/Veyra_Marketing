@@ -885,6 +885,10 @@ export interface SendingPoliciesTable {
   paused_at: NullableTimestamp;
   pause_reason: string | null;
   max_per_hour: number | null;
+  send_tier: Generated<number>;
+  tier_changed_at: Generated<Date>;
+  tier_reason: string | null;
+  tier_reviewed_at: NullableTimestamp;
   updated_by: string | null;
   created_at: Generated<Date>;
   updated_at: Generated<Date>;

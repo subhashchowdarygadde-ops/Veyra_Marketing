@@ -12,7 +12,12 @@ import { AUDIENCE_CLEANUP_TASK, audienceTasks } from "./tasks/audience.js";
 import { MAINTENANCE_TASK, maintenanceTask } from "./tasks/maintenance.js";
 import { campaignTasks } from "./tasks/campaigns.js";
 import { WEBHOOK_FANOUT_TASK, WEBHOOKS_MAINTENANCE_TASK, integrationTasks } from "./tasks/integrations.js";
-import { MESSAGING_MAINTENANCE_TASK, SENDING_DOMAINS_CHECK_TASK, messagingTasks } from "./tasks/messaging.js";
+import {
+  MESSAGING_MAINTENANCE_TASK,
+  SEND_TIERS_REVIEW_TASK,
+  SENDING_DOMAINS_CHECK_TASK,
+  messagingTasks,
+} from "./tasks/messaging.js";
 import { SEGMENTS_SCHEDULE_TASK, segmentTasks } from "./tasks/segments.js";
 import { TIMELINE_PROJECT_TASK, TRACKING_MAINTENANCE_TASK, trackingTasks } from "./tasks/tracking.js";
 import { SYSTEM_EMAIL_TASK, systemEmailTask } from "./tasks/system-email.js";
@@ -64,6 +69,7 @@ const options = {
     `41 * * * * ${TRACKING_MAINTENANCE_TASK}`,
     `29 * * * * ${SENDING_DOMAINS_CHECK_TASK}`,
     `53 * * * * ${MESSAGING_MAINTENANCE_TASK}`,
+    `13 2 * * * ${SEND_TIERS_REVIEW_TASK}`,
     `* * * * * ${WEBHOOK_FANOUT_TASK}`,
     `47 * * * * ${WEBHOOKS_MAINTENANCE_TASK}`,
   ].join("\n"),
