@@ -281,12 +281,19 @@ All need `developers.manage` on all brands.
 | GET | `/webhook-deliveries/{id}` | One delivery with its body |
 | POST | `/webhook-deliveries/{id}/replay` | Sends it again now |
 
+### Home (Phase 3 slice 3d part 3, built)
+
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/home/attention` | Needs-attention items: `key`, `rule`, `severity` (critical, warning, info), `title`, `detail`, `action` { label, href }; only those the caller's permissions and brands allow |
+| GET | `/home/kpis?days=7\|30\|90` | KPI strip (default 30 days): each `key`, `label`, `value`, `previous` (the period before), `format` (count, rate), `definition`, `available` |
+| GET | `/home/upcoming` | `scheduled` (next 10) and `in_review` campaigns of the caller's brands, with brand names |
+
 ### Analytics, Home, integrations
 | Method | Path |
 |---|---|
 | GET | `/analytics/overview`, `/analytics/campaigns`, `/analytics/audience`, `/analytics/journeys`, `/analytics/forms`, `/metric-definitions` |
 | GET/POST | `/saved-reports` (P1) |
-| GET | `/home/attention`, `/home/upcoming` |
 | GET/POST | `/app-connections` (VEYRA Sales, P2) |
 | POST | `/inbound/veyra/{app}` | Signed ecosystem events |
 | GET | `/jobs/{id}`, `/search?q=` |
