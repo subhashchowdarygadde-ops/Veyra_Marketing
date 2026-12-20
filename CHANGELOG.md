@@ -4,6 +4,9 @@ All notable changes to VEYRA Marketing. Format: [Keep a Changelog](https://keepa
 
 ## [Unreleased]
 
+### Added (Phase 4, slice 4b: journey builder)
+- Web: Journeys list and the journey builder: a canvas of the steps with labelled paths and zoom, a panel to change each step and add steps on each path, trigger, entry rule, goal and exit condition, issues on the steps, publish, pause, resume and archive, the contacts in the journey with each one's steps, and versions.
+
 ### Added (Phase 4, slice 4a: journey engine and API)
 - Migration `0017_journeys`: journeys, their published versions, runs, the step log and event waits, with forced row-level security.
 - New `journeys` module: drafts checked against the definition schema, validation of structure and references, publishing immutable versions with the emails' content copied in, pause, resume, archive, runs and their step-by-step trace, cancel.

@@ -927,3 +927,149 @@ export interface LinkCheckResult {
   checked_at: string;
   message: string;
 }
+
+// ------------------------------------------------------------------ journeys (Phase 4)
+
+export type JourneyStatus = "draft" | "active" | "paused" | "archived";
+export type JourneyRunStatus =
+  "active" | "waiting" | "completed" | "exited" | "goal_reached" | "failed" | "cancelled";
+export interface Duration {
+  amount: number;
+  unit: "minutes" | "hours" | "days";
+}
+export type JourneyTrigger =
+  | { type: "contact_created" }
+  | { type: "form_submitted"; form_id: string }
+  | { type: "list_joined"; list_id: string }
+  | { type: "tag_added"; tag_id: string }
+  | { type: "segment_entered" | "segment_exited"; segment_id: string }
+  | { type: "email_clicked"; campaign_id: string | null }
+  | { type: "lifecycle_stage_changed"; to: string | null };
+export type JourneyCondition =
+  | { type: "all" | "any"; conditions: JourneyCondition[] }
+  | { type: "not"; condition: JourneyCondition }
+  | { type: "lifecycle_stage"; in: string[] }
+  | { type: "has_tag"; tag_id: string }
+  | { type: "in_list"; list_id: string }
+  | { type: "in_segment"; segment_id: string }
+  | { type: "clicked_email" | "opened_email"; node_id: string | null }
+  | {
+      type: "field";
+      field: string;
+      op: "is_set" | "is_not_set" | "equals" | "not_equals" | "contains";
+      value: string | null;
+    }
+  | { type: "marketable_email" };
+export type JourneyWaitEvent =
+  | { type: "email_clicked" | "email_opened"; node_id: string | null }
+  | { type: "form_submitted"; form_id: string }
+  | { type: "tag_added"; tag_id: string };
+interface NodeBase {
+  id: string;
+  label?: string;
+}
+export type JourneyNode = NodeBase &
+  (
+    | {
+        type: "send_email";
+        template_id: string;
+        sender_identity_id: string;
+        track_clicks: boolean;
+        track_opens: boolean;
+        next: string | null;
+      }
+    | { type: "add_tag" | "remove_tag"; tag_id: string; next: string | null }
+    | { type: "add_to_list" | "remove_from_list"; list_id: string; next: string | null }
+    | { type: "set_lifecycle_stage"; stage: string; next: string | null }
+    | { type: "update_field"; field: string; value: string | null; next: string | null }
+    | { type: "wait"; duration: Duration; next: string | null }
+    | {
+        type: "wait_until";
+        time: string;
+        days: string[];
+        time_zone: "contact" | "organization";
+        next: string | null;
+      }
+    | {
+        type: "wait_for_event";
+        event: JourneyWaitEvent;
+        timeout: Duration;
+        next: string | null;
+        timeout_next: string | null;
+      }
+    | { type: "condition"; condition: JourneyCondition; yes: string | null; no: string | null }
+    | {
+        type: "split";
+        branches: { label: string; condition: JourneyCondition; next: string | null }[];
+        else_next: string | null;
+      }
+    | { type: "exit" }
+  );
+export type JourneyNodeType = JourneyNode["type"];
+export interface JourneyDefinition {
+  schema_version: 1;
+  trigger: JourneyTrigger | null;
+  entry: { mode: "once" | "every_time" | "once_per_period"; period_days: number | null };
+  goal: JourneyCondition | null;
+  exit_when: JourneyCondition | null;
+  start: string | null;
+  nodes: JourneyNode[];
+}
+export interface JourneyIssue {
+  node_id: string | null;
+  path: string;
+  message: string;
+}
+export interface JourneySummary {
+  id: string;
+  brand_id: string;
+  name: string;
+  description: string | null;
+  status: JourneyStatus;
+  trigger_type: string | null;
+  published_version: number | null;
+  active_runs: number;
+  version: number;
+  updated_at: string;
+}
+export interface Journey extends Omit<JourneySummary, "published_version"> {
+  draft: JourneyDefinition;
+  issues: JourneyIssue[];
+  published_version: { id: string; number: number; published_at: string } | null;
+  created_at: string;
+}
+export interface JourneyVersion {
+  id: string;
+  number: number;
+  definition: JourneyDefinition;
+  published_at: string;
+  published_by_name: string | null;
+  active_runs: number;
+}
+export interface JourneyRun {
+  id: string;
+  contact_id: string;
+  contact_email: string | null;
+  version: number;
+  status: JourneyRunStatus;
+  current_node: string | null;
+  wake_at: string | null;
+  end_reason: string | null;
+  entered_at: string;
+  ended_at: string | null;
+}
+export interface JourneyTrace extends JourneyRun {
+  journey_id: string;
+  journey_name: string;
+  steps: {
+    seq: number;
+    node_id: string;
+    node_type: string;
+    outcome: "done" | "skipped" | "waiting" | "failed" | "goal" | "exited";
+    reason: string | null;
+    next_node: string | null;
+    message_id: string | null;
+    occurred_at: string;
+  }[];
+  wait: { node_id: string; event_type: string; timeout_at: string } | null;
+}

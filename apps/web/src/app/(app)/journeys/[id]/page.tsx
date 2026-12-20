@@ -1,0 +1,780 @@
+"use client";
+
+import Link from "next/link";
+import { useParams } from "next/navigation";
+import { useEffect, useMemo, useState } from "react";
+import { JourneyCanvas } from "@/components/journey-canvas";
+import { ConditionEditor, Pick } from "@/components/journey-condition";
+import { AddStep, StepPanel } from "@/components/journey-step";
+import { JourneyStatusBadge, RunStatusBadge } from "@/components/journey-status";
+import { DateTime, EmptyState, ErrorAlert, Notice, PageHeader } from "@/components/ui";
+import {
+  LIFECYCLE_STAGES,
+  get,
+  patch,
+  post,
+  type CampaignSummary,
+  type ContactList,
+  type EmailTemplateSummary,
+  type Form,
+  type Journey,
+  type JourneyDefinition,
+  type JourneyIssue,
+  type JourneyRun,
+  type JourneyRunStatus,
+  type JourneyTrace,
+  type JourneyTrigger,
+  type JourneyVersion,
+  type Segment,
+  type SenderIdentity,
+  type Tag,
+} from "@/lib/api";
+import { TRIGGER_TYPES, insertStep, removeStep, stepLabel, type Choices } from "@/lib/journey-model";
+import { useSession } from "@/lib/session";
+import { useAction, useLoad } from "@/lib/use-async";
+
+type Tab = "builder" | "settings" | "contacts" | "versions";
+
+export default function JourneyPage() {
+  const { id } = useParams<{ id: string }>();
+  const { permissions } = useSession();
+  const journey = useLoad(() => get<Journey>(`/journeys/${id}`), [id]);
+  const j = journey.data;
+  const [draft, setDraft] = useState<JourneyDefinition | null>(null);
+  const [meta, setMeta] = useState<{ name: string; description: string }>({ name: "", description: "" });
+  const [dirty, setDirty] = useState(false);
+  const [selected, setSelected] = useState<string | null>(null);
+  const [tab, setTab] = useState<Tab>("builder");
+  const [issues, setIssues] = useState<JourneyIssue[]>([]);
+  const [notice, setNotice] = useState<string | null>(null);
+  const action = useAction();
+
+  useEffect(() => {
+    if (!j) return;
+    setDraft(j.draft);
+    setMeta({ name: j.name, description: j.description ?? "" });
+    setIssues(j.issues);
+    setDirty(false);
+  }, [j]);
+
+  const choices = useChoices(j?.brand_id ?? null);
+  const names = useMemo(() => {
+    const maps: Record<string, Map<string, string>> = {
+      template: new Map(choices.templates.map((x) => [x.id, x.name])),
+      tag: new Map(choices.tags.map((x) => [x.id, x.name])),
+      list: new Map(choices.lists.map((x) => [x.id, x.name])),
+      segment: new Map(choices.segments.map((x) => [x.id, x.name])),
+      form: new Map(choices.forms.map((x) => [x.id, x.name])),
+      campaign: new Map(choices.campaigns.map((x) => [x.id, x.name])),
+    };
+    return (kind: string, value: string) => maps[kind]?.get(value) ?? "(missing)";
+  }, [choices]);
+
+  if (journey.error) return <ErrorAlert error={journey.error} />;
+  if (!j || !draft) return <p className="muted">Loading…</p>;
+
+  const canWrite = permissions.has("journeys.write") && j.status !== "archived";
+  const canPublish = permissions.has("journeys.publish");
+  const change = (d: JourneyDefinition) => {
+    setDraft(d);
+    setDirty(true);
+    setNotice(null);
+  };
+  const emailSteps = draft.nodes
+    .filter((n) => n.type === "send_email")
+    .map((n) => ({
+      id: n.id,
+      label: n.label || `${n.id}: ${names("template", (n as { template_id: string }).template_id)}`,
+    }));
+
+  async function save() {
+    const saved = await action.run(() =>
+      patch<Journey>(`/journeys/${id}`, {
+        name: meta.name,
+        description: meta.description || null,
+        draft,
+        version: j!.version,
+      }),
+    );
+    if (!saved) return null;
+    const checked = await action.run(() => post<{ issues: JourneyIssue[] }>(`/journeys/${id}/validate`));
+    journey.reload();
+    if (checked) setIssues(checked.issues);
+    return { saved, issues: checked?.issues ?? saved.issues };
+  }
+
+  async function run(path: string, done: string) {
+    if (path === "publish" && dirty) {
+      const r = await save();
+      if (!r) return;
+    }
+    const res = await action.run(() => post<Journey>(`/journeys/${id}/${path}`));
+    if (res) {
+      setNotice(done);
+      journey.reload();
+    }
+  }
+
+  const triggerText = draft.trigger
+    ? `${TRIGGER_TYPES.find((t) => t.type === draft.trigger!.type)?.label}${triggerDetail(draft.trigger, names)}`
+    : "No trigger chosen";
+  const node = draft.nodes.find((n) => n.id === selected) ?? null;
+
+  return (
+    <>
+      <p className="small">
+        <Link href="/journeys">Journeys</Link>
+      </p>
+      <PageHeader
+        title={j.name}
+        description={j.description ?? undefined}
+        actions={
+          <>
+            <JourneyStatusBadge status={j.status} version={j.published_version?.number ?? null} />
+            {canWrite && (
+              <button
+                className="btn"
+                disabled={!dirty || action.pending}
+                onClick={() => void save().then((r) => r && setNotice("Draft saved"))}
+              >
+                {dirty ? "Save draft" : "Saved"}
+              </button>
+            )}
+            {canPublish && j.status !== "archived" && (
+              <button
+                className="btn btn-primary"
+                disabled={action.pending}
+                onClick={() => void run("publish", "Published: new contacts start on this version")}
+              >
+                Publish
+              </button>
+            )}
+            {canPublish && j.status === "active" && (
+              <button
+                className="btn"
+                disabled={action.pending}
+                onClick={() => void run("pause", "Paused: no new contacts, and contacts in it are held")}
+              >
+                Pause
+              </button>
+            )}
+            {canPublish && j.status === "paused" && (
+              <button className="btn" disabled={action.pending} onClick={() => void run("resume", "Resumed")}>
+                Resume
+              </button>
+            )}
+            {canPublish && (j.status === "paused" || j.status === "draft") && (
+              <button
+                className="btn btn-ghost"
+                disabled={action.pending}
+                onClick={() => void run("archive", "Archived")}
+              >
+                Archive
+              </button>
+            )}
+          </>
+        }
+      />
+      <ErrorAlert error={action.error} />
+      {notice && <Notice>{notice}</Notice>}
+      {j.published_version && dirty === false && j.status !== "archived" && (
+        <p className="small muted">
+          Contacts already in the journey stay on the version they entered. Changes reach new contacts when
+          you publish.
+        </p>
+      )}
+      {issues.length > 0 && (
+        <div className="alert alert-warning" role="status" data-testid="journey-issues">
+          <strong>
+            {issues.length} issue{issues.length === 1 ? "" : "s"} to fix before publishing
+          </strong>
+          {dirty && <span className="small"> (as of the last save; save to check again)</span>}
+          <ul className="issue-list">
+            {issues.map((i, k) => (
+              <li key={k}>
+                {i.node_id && draft.nodes.some((n) => n.id === i.node_id) ? (
+                  <button
+                    type="button"
+                    className="link-button"
+                    onClick={() => {
+                      setSelected(i.node_id);
+                      setTab("builder");
+                    }}
+                  >
+                    {i.node_id}
+                  </button>
+                ) : null}
+                {i.node_id ? ": " : ""}
+                {i.message}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      <div className="tabs" role="tablist">
+        {(
+          [
+            ["builder", "Steps"],
+            ["settings", "Trigger and rules"],
+            ["contacts", `Contacts (${j.active_runs} in it now)`],
+            ["versions", "Versions"],
+          ] as [Tab, string][]
+        ).map(([t, label]) => (
+          <button key={t} role="tab" className="tab" aria-selected={tab === t} onClick={() => setTab(t)}>
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {tab === "builder" && (
+        <div className="journey-grid">
+          <div>
+            {draft.nodes.length === 0 ? (
+              <EmptyState title="No steps yet">
+                Add the first step: for example, send a welcome email, then wait two days.
+              </EmptyState>
+            ) : (
+              <JourneyCanvas
+                def={draft}
+                trigger={triggerText}
+                selected={selected}
+                onSelect={setSelected}
+                issues={issues}
+                names={names}
+              />
+            )}
+            {canWrite && (
+              <div className="field" style={{ marginTop: 12 }}>
+                <span className="label">
+                  {draft.nodes.length ? "Add a step at the start" : "Add the first step"}
+                </span>
+                <AddStep
+                  label={draft.nodes.length ? "Step to put first" : "First step"}
+                  choices={choices}
+                  onAdd={(t) => {
+                    const r = insertStep(draft, null, t, choices);
+                    change(r.def);
+                    setSelected(r.id);
+                  }}
+                />
+              </div>
+            )}
+            {draft.nodes.length > 0 && (
+              <details className="section">
+                <summary>All steps as a list</summary>
+                <ol>
+                  {draft.nodes.map((n) => (
+                    <li key={n.id}>
+                      <button type="button" className="link-button" onClick={() => setSelected(n.id)}>
+                        {n.label || stepLabel(n.type)} ({n.id})
+                      </button>
+                      {draft.start === n.id && <span className="small muted"> · first step</span>}
+                    </li>
+                  ))}
+                </ol>
+              </details>
+            )}
+          </div>
+          <aside className="editor-panel" aria-label="Step settings">
+            {node ? (
+              <StepPanel
+                key={node.id}
+                node={node}
+                issues={issues.filter((i) => i.node_id === node.id)}
+                choices={choices}
+                emailSteps={emailSteps}
+                readOnly={!canWrite}
+                onChange={(n) => change({ ...draft, nodes: draft.nodes.map((x) => (x.id === n.id ? n : x)) })}
+                onAddAfter={(key, t) => {
+                  const r = insertStep(draft, { node: node.id, key }, t, choices);
+                  change(r.def);
+                  setSelected(r.id);
+                }}
+                onRemove={() => {
+                  change(removeStep(draft, node.id));
+                  setSelected(null);
+                }}
+              />
+            ) : (
+              <p className="muted">Select a step on the canvas to change it or to add a step after it.</p>
+            )}
+          </aside>
+        </div>
+      )}
+
+      {tab === "settings" && (
+        <SettingsTab
+          draft={draft}
+          meta={meta}
+          readOnly={!canWrite}
+          choices={choices}
+          emailSteps={emailSteps}
+          onMeta={(m) => {
+            setMeta(m);
+            setDirty(true);
+          }}
+          onChange={change}
+        />
+      )}
+      {tab === "contacts" && <RunsTab journeyId={id} canCancel={canPublish} />}
+      {tab === "versions" && <VersionsTab journeyId={id} />}
+    </>
+  );
+}
+
+function triggerDetail(t: JourneyTrigger, names: (kind: string, id: string) => string) {
+  switch (t.type) {
+    case "form_submitted":
+      return `: ${names("form", t.form_id)}`;
+    case "tag_added":
+      return `: ${names("tag", t.tag_id)}`;
+    case "list_joined":
+      return `: ${names("list", t.list_id)}`;
+    case "segment_entered":
+    case "segment_exited":
+      return `: ${names("segment", t.segment_id)}`;
+    case "email_clicked":
+      return t.campaign_id ? `: ${names("campaign", t.campaign_id)}` : "";
+    case "lifecycle_stage_changed":
+      return t.to ? ` to ${t.to}` : "";
+    default:
+      return "";
+  }
+}
+
+/** The tags, lists, segments, forms, templates, senders and campaigns a journey of the brand may use. */
+function useChoices(brandId: string | null): Choices {
+  const data = useLoad(async () => {
+    if (!brandId) return null;
+    const [templates, senders, tags, lists, segments, forms, campaigns] = await Promise.all([
+      get<EmailTemplateSummary[]>(`/email-templates?brand_id=${brandId}`),
+      get<SenderIdentity[]>("/sender-identities"),
+      get<Tag[]>("/tags"),
+      get<ContactList[]>("/lists"),
+      get<Segment[]>("/segments"),
+      get<Form[]>("/forms"),
+      get<CampaignSummary[]>(`/campaigns?brand_id=${brandId}`),
+    ]);
+    const ours = (b: string | null) => b === null || b === brandId;
+    return {
+      templates: templates.filter((t) => !t.archived_at).map((t) => ({ id: t.id, name: t.name })),
+      senders: senders
+        .filter((s) => !s.archived_at && ours(s.brand_id) && s.domain_status === "verified")
+        .map((s) => ({ id: s.id, label: `${s.from_name} <${s.from_email}>` })),
+      tags: tags.map((t) => ({ id: t.id, name: t.name })),
+      lists: lists.filter((l) => !l.archived_at && ours(l.brand_id)).map((l) => ({ id: l.id, name: l.name })),
+      segments: segments
+        .filter((s) => !s.archived_at && ours(s.brand_id))
+        .map((s) => ({ id: s.id, name: s.name })),
+      forms: forms
+        .filter((f) => f.status !== "archived" && f.brand_id === brandId)
+        .map((f) => ({ id: f.id, name: f.name })),
+      campaigns: campaigns.map((c) => ({ id: c.id, name: c.name })),
+    };
+  }, [brandId]);
+  return (
+    data.data ?? { templates: [], senders: [], tags: [], lists: [], segments: [], forms: [], campaigns: [] }
+  );
+}
+
+function SettingsTab({
+  draft,
+  meta,
+  readOnly,
+  choices,
+  emailSteps,
+  onMeta,
+  onChange,
+}: {
+  draft: JourneyDefinition;
+  meta: { name: string; description: string };
+  readOnly: boolean;
+  choices: Choices;
+  emailSteps: { id: string; label: string }[];
+  onMeta: (m: { name: string; description: string }) => void;
+  onChange: (d: JourneyDefinition) => void;
+}) {
+  const t = draft.trigger;
+  const setTrigger = (type: string) => {
+    const first = (items: { id: string }[]) => items[0]?.id;
+    const next: JourneyTrigger | null =
+      type === "contact_created"
+        ? { type }
+        : type === "form_submitted" && first(choices.forms)
+          ? { type, form_id: first(choices.forms)! }
+          : type === "tag_added" && first(choices.tags)
+            ? { type, tag_id: first(choices.tags)! }
+            : type === "list_joined" && first(choices.lists)
+              ? { type, list_id: first(choices.lists)! }
+              : (type === "segment_entered" || type === "segment_exited") && first(choices.segments)
+                ? { type, segment_id: first(choices.segments)! }
+                : type === "email_clicked"
+                  ? { type, campaign_id: null }
+                  : type === "lifecycle_stage_changed"
+                    ? { type, to: null }
+                    : null;
+    onChange({ ...draft, trigger: next });
+  };
+  const available = (type: string) =>
+    type === "form_submitted"
+      ? choices.forms.length > 0
+      : type === "tag_added"
+        ? choices.tags.length > 0
+        : type === "list_joined"
+          ? choices.lists.length > 0
+          : type.startsWith("segment_")
+            ? choices.segments.length > 0
+            : true;
+  return (
+    <fieldset disabled={readOnly} className="section stack" style={{ maxWidth: 720 }}>
+      <div className="field">
+        <label htmlFor="journey-name">Name</label>
+        <input
+          id="journey-name"
+          value={meta.name}
+          maxLength={120}
+          onChange={(e) => onMeta({ ...meta, name: e.target.value })}
+        />
+      </div>
+      <div className="field">
+        <label htmlFor="journey-description">Description</label>
+        <input
+          id="journey-description"
+          value={meta.description}
+          maxLength={500}
+          onChange={(e) => onMeta({ ...meta, description: e.target.value })}
+        />
+      </div>
+      <div className="field">
+        <label htmlFor="journey-trigger">Starts when</label>
+        <select id="journey-trigger" value={t?.type ?? ""} onChange={(e) => setTrigger(e.target.value)}>
+          <option value="">Choose…</option>
+          {TRIGGER_TYPES.map((x) => (
+            <option key={x.type} value={x.type} disabled={!available(x.type)}>
+              {x.label}
+            </option>
+          ))}
+        </select>
+      </div>
+      {t?.type === "form_submitted" && (
+        <Pick
+          label="Which form"
+          value={t.form_id}
+          items={choices.forms}
+          onChange={(v) => onChange({ ...draft, trigger: { ...t, form_id: v } })}
+        />
+      )}
+      {t?.type === "tag_added" && (
+        <Pick
+          label="Which tag"
+          value={t.tag_id}
+          items={choices.tags}
+          onChange={(v) => onChange({ ...draft, trigger: { ...t, tag_id: v } })}
+        />
+      )}
+      {t?.type === "list_joined" && (
+        <Pick
+          label="Which list"
+          value={t.list_id}
+          items={choices.lists}
+          onChange={(v) => onChange({ ...draft, trigger: { ...t, list_id: v } })}
+        />
+      )}
+      {(t?.type === "segment_entered" || t?.type === "segment_exited") && (
+        <Pick
+          label="Which segment"
+          value={t.segment_id}
+          items={choices.segments}
+          onChange={(v) => onChange({ ...draft, trigger: { ...t, segment_id: v } })}
+        />
+      )}
+      {t?.type === "email_clicked" && (
+        <select
+          aria-label="Which campaign"
+          value={t.campaign_id ?? ""}
+          onChange={(e) => onChange({ ...draft, trigger: { ...t, campaign_id: e.target.value || null } })}
+        >
+          <option value="">Any campaign</option>
+          {choices.campaigns.map((c) => (
+            <option key={c.id} value={c.id}>
+              {c.name}
+            </option>
+          ))}
+        </select>
+      )}
+      {t?.type === "lifecycle_stage_changed" && (
+        <select
+          aria-label="Which stage"
+          value={t.to ?? ""}
+          onChange={(e) => onChange({ ...draft, trigger: { ...t, to: e.target.value || null } })}
+        >
+          <option value="">Any stage</option>
+          {LIFECYCLE_STAGES.map((s) => (
+            <option key={s.value} value={s.value}>
+              {s.label}
+            </option>
+          ))}
+        </select>
+      )}
+      <div className="field">
+        <label htmlFor="journey-entry">A contact can enter</label>
+        <select
+          id="journey-entry"
+          value={draft.entry.mode}
+          onChange={(e) => {
+            const mode = e.target.value as JourneyDefinition["entry"]["mode"];
+            onChange({
+              ...draft,
+              entry: {
+                mode,
+                period_days: mode === "once_per_period" ? (draft.entry.period_days ?? 30) : null,
+              },
+            });
+          }}
+        >
+          <option value="once">Once</option>
+          <option value="once_per_period">Once every so many days</option>
+          <option value="every_time">Every time the trigger happens (one run at a time)</option>
+        </select>
+      </div>
+      {draft.entry.mode === "once_per_period" && (
+        <div className="field">
+          <label htmlFor="journey-period">Days before they may enter again</label>
+          <input
+            id="journey-period"
+            type="number"
+            min={1}
+            max={3650}
+            value={draft.entry.period_days ?? 30}
+            onChange={(e) =>
+              onChange({
+                ...draft,
+                entry: { ...draft.entry, period_days: Math.max(1, Math.round(Number(e.target.value) || 1)) },
+              })
+            }
+          />
+        </div>
+      )}
+      {(["goal", "exit_when"] as const).map((key) => (
+        <div key={key} className="fieldset stack">
+          <label>
+            <input
+              type="checkbox"
+              checked={draft[key] !== null}
+              onChange={(e) =>
+                onChange({
+                  ...draft,
+                  [key]: e.target.checked ? { type: "lifecycle_stage", in: ["customer"] } : null,
+                })
+              }
+            />{" "}
+            {key === "goal"
+              ? "Goal: contacts who meet it leave as converted"
+              : "Exit condition: contacts who meet it leave"}
+          </label>
+          {draft[key] && (
+            <ConditionEditor
+              id={key}
+              value={draft[key]!}
+              onChange={(c) => onChange({ ...draft, [key]: c })}
+              choices={choices}
+              emailSteps={emailSteps}
+            />
+          )}
+          <span className="small muted">Checked before every step.</span>
+        </div>
+      ))}
+    </fieldset>
+  );
+}
+
+function RunsTab({ journeyId, canCancel }: { journeyId: string; canCancel: boolean }) {
+  const { organization } = useSession();
+  const [status, setStatus] = useState<JourneyRunStatus | "">("");
+  const runs = useLoad(
+    () => get<JourneyRun[]>(`/journeys/${journeyId}/runs${status ? `?status=${status}` : ""}`),
+    [journeyId, status],
+  );
+  const [open, setOpen] = useState<string | null>(null);
+  return (
+    <div className="section">
+      <ErrorAlert error={runs.error} />
+      <label className="row small" style={{ marginBottom: 12 }}>
+        Show{" "}
+        <select
+          aria-label="Run status"
+          value={status}
+          onChange={(e) => setStatus(e.target.value as JourneyRunStatus | "")}
+        >
+          <option value="">Everyone</option>
+          <option value="waiting">Waiting</option>
+          <option value="active">In progress</option>
+          <option value="completed">Completed</option>
+          <option value="goal_reached">Goal reached</option>
+          <option value="exited">Exited</option>
+          <option value="failed">Failed</option>
+          <option value="cancelled">Cancelled</option>
+        </select>
+      </label>
+      {runs.data?.length === 0 ? (
+        <EmptyState title="Nobody has entered yet">
+          Contacts enter when the trigger happens after the journey is published.
+        </EmptyState>
+      ) : (
+        <table className="table">
+          <thead>
+            <tr>
+              <th>Contact</th>
+              <th>Version</th>
+              <th>Status</th>
+              <th>Now at</th>
+              <th>Entered</th>
+              <th />
+            </tr>
+          </thead>
+          <tbody>
+            {runs.data?.map((r) => (
+              <RunRow
+                key={r.id}
+                run={r}
+                open={open === r.id}
+                onToggle={() => setOpen(open === r.id ? null : r.id)}
+                timeZone={organization?.time_zone}
+                canCancel={canCancel}
+                onChanged={() => void runs.reload()}
+              />
+            ))}
+          </tbody>
+        </table>
+      )}
+    </div>
+  );
+}
+
+function RunRow({
+  run,
+  open,
+  onToggle,
+  timeZone,
+  canCancel,
+  onChanged,
+}: {
+  run: JourneyRun;
+  open: boolean;
+  onToggle: () => void;
+  timeZone?: string;
+  canCancel: boolean;
+  onChanged: () => void;
+}) {
+  const trace = useLoad(
+    async () => (open ? get<JourneyTrace>(`/journey-runs/${run.id}`) : null),
+    [open, run.id],
+  );
+  const cancel = useAction();
+  const live = run.status === "active" || run.status === "waiting";
+  return (
+    <>
+      <tr>
+        <td>
+          <Link href={`/audience/contacts/${run.contact_id}`}>{run.contact_email ?? "Contact"}</Link>
+        </td>
+        <td>v{run.version}</td>
+        <td>
+          <RunStatusBadge status={run.status} />
+        </td>
+        <td>
+          {live ? run.current_node : <span className="muted">{run.end_reason}</span>}
+          {run.status === "waiting" && run.wake_at && (
+            <span className="small muted">
+              {" "}
+              until <DateTime value={run.wake_at} timeZone={timeZone} />
+            </span>
+          )}
+        </td>
+        <td>
+          <DateTime value={run.entered_at} timeZone={timeZone} />
+        </td>
+        <td>
+          <button type="button" className="btn btn-ghost btn-sm" onClick={onToggle} aria-expanded={open}>
+            {open ? "Hide steps" : "Show steps"}
+          </button>
+        </td>
+      </tr>
+      {open && (
+        <tr>
+          <td colSpan={6}>
+            <ErrorAlert error={trace.error ?? cancel.error} />
+            {trace.data && (
+              <ol className="timeline" aria-label="Steps taken">
+                {trace.data.steps.map((s) => (
+                  <li key={s.seq}>
+                    <strong>{s.node_id}</strong>{" "}
+                    <span className="small muted">({stepLabel(s.node_type)})</span>: {s.outcome}
+                    {s.reason ? ` · ${s.reason}` : ""}{" "}
+                    <span className="small muted">
+                      <DateTime value={s.occurred_at} timeZone={timeZone} />
+                    </span>
+                  </li>
+                ))}
+                {trace.data.steps.length === 0 && <li className="muted">No step has run yet.</li>}
+              </ol>
+            )}
+            {canCancel && live && (
+              <button
+                type="button"
+                className="btn btn-danger btn-sm"
+                disabled={cancel.pending}
+                onClick={() =>
+                  void cancel.run(() => post(`/journey-runs/${run.id}/cancel`)).then((r) => r && onChanged())
+                }
+              >
+                Take out of the journey
+              </button>
+            )}
+          </td>
+        </tr>
+      )}
+    </>
+  );
+}
+
+function VersionsTab({ journeyId }: { journeyId: string }) {
+  const { organization } = useSession();
+  const versions = useLoad(() => get<JourneyVersion[]>(`/journeys/${journeyId}/versions`), [journeyId]);
+  return (
+    <div className="section">
+      <ErrorAlert error={versions.error} />
+      {versions.data?.length === 0 ? (
+        <EmptyState title="Not published yet">
+          Publishing saves the steps as a version that can no longer change.
+        </EmptyState>
+      ) : (
+        <table className="table">
+          <thead>
+            <tr>
+              <th>Version</th>
+              <th>Published</th>
+              <th>By</th>
+              <th>Steps</th>
+              <th>Contacts in it now</th>
+            </tr>
+          </thead>
+          <tbody>
+            {versions.data?.map((v) => (
+              <tr key={v.id}>
+                <td>v{v.number}</td>
+                <td>
+                  <DateTime value={v.published_at} timeZone={organization?.time_zone} />
+                </td>
+                <td>{v.published_by_name ?? <span className="muted">—</span>}</td>
+                <td>{v.definition.nodes.length}</td>
+                <td>{v.active_runs}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </div>
+  );
+}

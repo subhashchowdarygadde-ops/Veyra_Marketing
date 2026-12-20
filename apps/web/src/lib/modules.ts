@@ -24,7 +24,7 @@ export const MODULES: ModuleDef[] = [
   {
     slug: "journeys",
     label: "Journeys",
-    phase: "Phase 4",
+    phase: null,
     summary: "Automated, multi-step journeys triggered by behaviour and data.",
   },
   {

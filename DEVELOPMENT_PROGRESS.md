@@ -3,7 +3,7 @@
 Statuses: **Not Started** · **Planned** · **In Progress** · **Implemented** · **Testing** · **Verified** · **Blocked**
 "Verified" means the listed tests were executed in CI and passed. "Implemented" without tests is never shown as Verified.
 
-Last updated: 20 Dec 2026 (Phase 4 slice 4a: journey engine and API)
+Last updated: 20 Dec 2026 (Phase 4 slice 4b: journey builder)
 
 ## How to update this tracker
 - One row per feature (requirement ids from `docs/product/PRODUCT_REQUIREMENTS.md`).
@@ -122,8 +122,8 @@ Part 3 (1M-contact load test) imported 1,000,000 contacts and refreshed four seg
 | Journey definition (triggers, entry rules, goal, exit condition, 11 step types, nested conditions) and validator (structure and references) | JRN-02 … JRN-05 | Verified (PR #22, CI passed: journeys 10 / 10, isolation) | journeys | journeys suite, isolation | API, ARCHITECTURE §32 | Date-based and custom-event triggers, notifications, webhooks and random split come in 4d or later |
 | Drafts, immutable published versions with email content copied in, pause, resume, archive | JRN-06 | Verified (PR #22, CI passed) | journeys | journeys suite (version-change scenario), isolation | API, DATABASE_SCHEMA 0017 | Moving runs to a new version is 4c |
 | Engine: event router, entry rules, step jobs, waits, event waits with timeouts, goals, consent and limit checks on emails, retries, failed runs, per-contact trace, cancel | JRN-07 | Verified (PR #22, CI passed) | journeys, worker | journeys suite (J4 at the API level, waits, failures, pause) | ARCHITECTURE §32, EVENT_CATALOG | Retry of a failed run, monitoring counts and alerts are 4c |
-| Canvas builder | JRN-01 | Planned (4b) | | | | |
-| Monitoring, test mode | JRN-08, JRN-09 | Planned (4c) | | | | |
+| Builder: journey list, canvas (rows by longest path, labelled paths, zoom, keyboard list), step panel, trigger and rules, issues on steps, publish, pause, resume, archive, contacts with their steps, versions | JRN-01 | Testing (PR #23: E2E journeys spec locally) | apps/web | E2E `journeys.spec.ts` (build, publish, a contact through it via the worker) | ARCHITECTURE §33 | No drag and drop of steps; positions are computed |
+| Monitoring, test mode, diff on publish | JRN-08, JRN-09 | Planned (4c) | | | | |
 | Playbooks, journey report, J4 end to end in the browser | J4 | Planned (4d) | | | | |
 
 ## Phases 5–8 — Not Started
