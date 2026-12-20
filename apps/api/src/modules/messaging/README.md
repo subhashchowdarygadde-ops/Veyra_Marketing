@@ -5,14 +5,14 @@
 | Layer | Files |
 |---|---|
 | Domain | `domain/domains.ts` (domain names, expected DNS records, record checks, allow-list matching), `domain/delivery.ts` (SES events, status ranking, quiet hours, pause thresholds), `domain/engagement.ts` (tracking tokens, link rewriting, open pixel, scanner heuristics) |
-| Application | `application/domain-service.ts` (domains, DKIM keys, checks), `application/sender-service.ts` (sender addresses), `application/messaging-service.ts` (test sends, delivery, message log, test inbox), `application/delivery-service.ts` (provider webhooks, simulated events, suppression), `application/policy-service.ts` (frequency cap, quiet hours, pause, hourly limit), `application/engagement-service.ts` (tracked links, clicks, opens), `application/providers.ts` (`EmailProvider`) |
+| Application | `application/domain-service.ts` (domains, DKIM keys, checks), `application/sender-service.ts` (sender addresses), `application/messaging-service.ts` (test sends, delivery, message log, test inbox), `application/delivery-service.ts` (provider webhooks, simulated events, suppression), `application/policy-service.ts` (frequency cap, quiet hours, pause, hourly limit), `application/engagement-service.ts` (tracked links, clicks, opens), `application/rollup-service.ts` (report rollups), `application/providers.ts` (`EmailProvider`) |
 | Infrastructure | `infrastructure/capture.ts` (test inbox), `infrastructure/ses.ts` (Amazon SES v2, raw MIME, bring-your-own DKIM), `infrastructure/node-dns.ts`, `infrastructure/sns.ts` (SNS signature verification) |
 | Presentation | `presentation/routes.ts` (`/sending/status`, `/sending-domains`, `/sender-identities`, `/email-templates/{id}/test-send`, `/messages`, `/captured-emails`, public `/public/r/{token}` and `/public/o/{token}`) |
-| Jobs | `messaging:send` (one message), `messaging:process_webhook` (one stored provider event), hourly `messaging:check_domains` and `messaging:maintenance`; handlers in `apps/api/src/jobs.ts`, run by `apps/worker` |
+| Jobs | `messaging:send` (one message), `messaging:process_webhook` (one stored provider event), `messaging:rollup_source` (report rollup of one campaign, a minute after its messages change), hourly `messaging:check_domains` and `messaging:maintenance`; handlers in `apps/api/src/jobs.ts`, run by `apps/worker` |
 | Ops | `ops/resume-sending.ts`: operators resume sending after an automatic pause |
 | Tests | `apps/api/test/messaging.test.ts`, `delivery.test.ts`, `tenant-isolation.test.ts`, `apps/worker/test/tasks.test.ts`, `apps/web/e2e/sending.spec.ts` |
 
-**Owns tables:** `sending_domains`, `sender_identities`, `messages`, `message_payloads`, `message_events`, `captured_emails`, `tracked_links`, `link_clicks`, `sending_policies`, `send_reputation_daily`, `inbound_webhooks`. Reads `contacts` and `organizations` (time zones for quiet hours).
+**Owns tables:** `sending_domains`, `sender_identities`, `messages`, `message_payloads`, `message_events`, `captured_emails`, `tracked_links`, `link_clicks`, `source_metrics`, `sending_policies`, `send_reputation_daily`, `inbound_webhooks`. Reads `contacts` and `organizations` (time zones for quiet hours).
 
 **Depends on (ports, wired in `app.ts`):** `content` (rendered template for a test), `organization` (member addresses), `consent` (hard suppression; suppression on bounces and complaints).
 

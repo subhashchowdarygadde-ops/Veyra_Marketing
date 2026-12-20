@@ -144,6 +144,22 @@ test("campaign: checklist, readiness, test, launch, unsubscribe", async ({ page 
   expect(click.status()).toBe(302);
   expect(click.headers()["location"]).toBe("https://kerala-spices.example/onam");
 
+  // The report: one recipient, one email sent (the test inbox counts as sent), metric explanations.
+  await page.goto("/campaigns");
+  await page.getByRole("link", { name: "Onam offer" }).click();
+  await page.getByRole("link", { name: "View report" }).click();
+  await expect(page.getByRole("heading", { name: "Report: Onam offer" })).toBeVisible();
+  await expect(page.getByTestId("metric-recipients")).toHaveText("1");
+  await expect(page.getByTestId("metric-sent")).toHaveText("1");
+  await expect(page.getByRole("region", { name: "Links" })).toContainText(
+    "https://kerala-spices.example/onam",
+  );
+  const csv = await page.request.get(
+    (await page.getByRole("link", { name: "Download CSV" }).getAttribute("href"))!,
+  );
+  expect(csv.headers()["content-type"]).toMatch(/^text\/csv/);
+  expect(await csv.text()).toContain("Recipients,1,");
+
   // The recipient opens the link and confirms.
   await page.goto(unsubscribe);
   await expect(

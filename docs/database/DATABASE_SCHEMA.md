@@ -205,7 +205,15 @@ Function `app_find_message_by_provider_id(provider, id)` (SECURITY DEFINER) find
 | `campaigns.track_clicks` (default true), `track_opens` (default false), `send_time` (organization, contact_local) | campaigns | |
 | `campaign_recipients.send_at` | campaigns | When the email is due (contact-local sending); partial index (campaign_id, send_at) on pending rows |
 
-Both tables have forced row-level security. `message_events` gets `opened` and `clicked` events with dedupe keys `open`, `click:{link}` and `automated-click:{link}`.
+### Reporting as built — `database/migrations/0013_reporting.up.sql` (Phase 3, slice 3d part 1)
+
+| Table | Owner module | Notes |
+|---|---|---|
+| `source_metrics` | messaging | PK (organization_id, source_type, source_id): messages, accepted, delivered, deferred, bounced_soft, bounced_hard, complained, rejected, failed, opened, clicked, clicks, by_day / by_domain / by_link jsonb, computed_at. A rollup recomputed from `messages`, `message_events`, `tracked_links` and `link_clicks`; forced row-level security |
+
+Index `consent_records_source_idx` (organization_id, source_ref) counts unsubscribes per campaign.
+
+Both tables of 0012 have forced row-level security. `message_events` gets `opened` and `clicked` events with dedupe keys `open`, `click:{link}` and `automated-click:{link}`.
 
 ### Audience (`audience`, `consent`, `tracking`, `segmentation`) — Phase 0 design
 | Table | Key columns | Indexes |

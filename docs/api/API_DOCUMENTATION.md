@@ -238,6 +238,8 @@ A domain is **verified** when DKIM (`TXT {selector}._domainkey.{domain}`) and th
 | POST | `/public/unsubscribe/view` | none (signed token) | `{ token }` → `{ organization, brand, email (masked), unsubscribed, preferences_url }` |
 | POST | `/public/unsubscribe` | none (signed token) | `{ token }`: the person confirms on the unsubscribe page |
 | POST | `/public/unsubscribe/one-click?token=` | none (signed token) | RFC 8058: mail clients post `List-Unsubscribe=One-Click` (any body accepted) |
+| GET | `/campaigns/{id}/report` | campaigns.read | 3d: `{ campaign, counts (recipients, excluded, queued, sent, delivered, deferred, bounced_hard, bounced_soft, complained, rejected, failed, unsubscribed, opened?, clicked?, clicks?), rates (delivery, bounce, complaint, unsubscribe, open?, click?, click_to_open?), exclusions, by_day[], by_domain[], by_link[], computed_at, metrics }`. `metrics` is the metric catalogue (label, formula, caveat). Engagement metrics are null when that tracking was off; rates are null when the denominator is 0 |
+| GET | `/campaigns/{id}/report.csv` | campaigns.read | The same as CSV (attachment) |
 | GET, HEAD | `/public/r/{token}` | none (signed token) | Tracked link (part 2): `302` to the link's stored address (`Cache-Control: no-store`, `Referrer-Policy: no-referrer`); `404` text page for a token that is not valid. 300 a minute per IP |
 | GET | `/public/o/{token}` | none (signed token) | Open pixel (part 2): always a 1×1 GIF; records the first open when the token is valid |
 | GET / PUT | `/sending/policy` | content.read / channels.manage, all brands | Part 2 adds `max_per_hour` (100 to 1,000,000 or null; left out: unchanged) |

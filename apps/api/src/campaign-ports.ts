@@ -1,7 +1,12 @@
 import type { CampaignPorts } from "./modules/campaigns/index.js";
 import type { ConsentService, PreferenceService } from "./modules/consent/index.js";
 import type { EmailRendering, TemplateService } from "./modules/content/index.js";
-import type { MessagingService, PolicyService, SenderService } from "./modules/messaging/index.js";
+import type {
+  MessagingService,
+  PolicyService,
+  RollupService,
+  SenderService,
+} from "./modules/messaging/index.js";
 
 /**
  * How the campaigns module reaches content, consent and messaging. Shared by the API (app.ts) and
@@ -15,6 +20,7 @@ export function createCampaignPorts(d: {
   policies: PolicyService;
   senders: SenderService;
   messaging: MessagingService;
+  rollups: RollupService;
   urls: { web: string; api: string; tracking: string };
 }): CampaignPorts {
   return {
@@ -29,6 +35,8 @@ export function createCampaignPorts(d: {
     hourlyAllowance: (tx, orgId) => d.policies.hourlyAllowance(tx, orgId),
     usableSender: (tx, ctx, senderId, brandId) => d.senders.findUsable(tx, ctx, senderId, brandId),
     queue: (tx, orgId, email) => d.messaging.queueInTx(tx, orgId, email),
+    metrics: (tx, orgId, id) => d.rollups.metrics(tx, orgId, "campaign", id),
+    unsubscribes: (tx, orgId, id) => d.consent.unsubscribeCount(tx, orgId, `campaign:${id}`),
     sendTest: (ctx, input) => d.messaging.sendPreparedTest(ctx, input),
     links: (orgId, contactId, brandId, campaignId) =>
       d.preferences.emailLinks(orgId, contactId, brandId, `campaign:${campaignId}`, d.urls),

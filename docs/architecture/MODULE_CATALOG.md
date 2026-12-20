@@ -12,6 +12,8 @@ Every backend module lives in `apps/api/src/modules/<name>/` and has a README wi
 
 **Phase 3 slice 3c part 2 as built:** `messaging` owns `tracked_links` and `link_clicks` and gained `EngagementService` (tracked links, open pixel, `message.clicked` and `message.opened`) and `hourlyAllowance`; `tracking` puts both events on the contact timeline. `campaigns` also reads `organizations` (the time zone for contact-local sending).
 
+**Phase 3 slice 3d part 1 as built:** `messaging` owns `source_metrics` (report rollups, `RollupService`, job `messaging:rollup_source`); `consent` gained `unsubscribeCount`; `campaigns` serves the report and its metric catalogue through `CampaignPorts.metrics` and `unsubscribes`.
+
 **Phase 3 slice 3b part 2 as built:** `messaging` also owns `sending_policies`, `send_reputation_daily` and `inbound_webhooks` (the planned `send_reputation`, by day). It reads `contacts` and `organizations` for time zones (quiet hours) and suppresses through `SuppressionService.suppressInTx`.
 
 **Phase 3 slice 3b part 1 as built:** `messaging` owns `sending_domains`, `sender_identities`, `messages`, `message_payloads`, `message_events` and `captured_emails`. It reaches other modules only through ports wired in `app.ts`: test content from `content` (`TemplateService`), member addresses from `organization` (`MemberService`) and hard suppression from `consent` (`SuppressionService.isSuppressedInTx`). Providers: `CaptureProvider` and `SesProvider` behind `EmailProvider`. `channel_connections`, `tracked_links`, `inbound_webhooks`, `rate_limits` and `send_reputation` come with part 2 and slice 3c.

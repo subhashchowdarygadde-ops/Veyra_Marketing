@@ -25,6 +25,7 @@ import {
   type ReadinessItem,
 } from "../domain/campaign.js";
 import { earliestStart, wallTime } from "../domain/local-time.js";
+import { METRIC_CATALOGUE, csvField, reportRates } from "../domain/report.js";
 import { checkSources, organizationTimeZone, resolveAudience } from "./audience.js";
 import type { CampaignPorts } from "./ports.js";
 
@@ -560,6 +561,93 @@ export class CampaignService {
   }
 
   /** Recipients of a campaign that started sending: eligible (queued) and excluded, with reasons. */
+  /**
+   * The campaign report (ANL-01, ANL-02): the audience snapshot, delivery and engagement counts and
+   * rates, by day, by recipient domain and by link, each metric with its definition. Numbers come
+   * from the messaging rollup (at most a minute behind; recomputed when older than 10 minutes).
+   */
+  async report(ctx: TenantContext, id: string) {
+    requirePermission(ctx, "campaigns.read");
+    return withTenant(this.db, ctx.orgId, async (tx) => {
+      const c = await this.find(tx, ctx, id);
+      const m = await this.ports.metrics(tx, ctx.orgId, id);
+      const unsubscribed = await this.ports.unsubscribes(tx, ctx.orgId, id);
+      const counts = {
+        recipients: c.recipient_count,
+        excluded: c.excluded_count,
+        queued: c.queued_count,
+        sent: m.accepted,
+        delivered: m.delivered,
+        deferred: m.deferred,
+        bounced_hard: m.bounced_hard,
+        bounced_soft: m.bounced_soft,
+        complained: m.complained,
+        rejected: m.rejected,
+        failed: m.failed,
+        unsubscribed,
+        opened: c.track_opens ? m.opened : null,
+        clicked: c.track_clicks ? m.clicked : null,
+        clicks: c.track_clicks ? m.clicks : null,
+      };
+      const rates = reportRates({ ...m, unsubscribed });
+      return {
+        campaign: {
+          id: c.id,
+          name: c.name,
+          status: c.status,
+          subject: c.subject,
+          launched_at: c.launched_at,
+          sending_started_at: c.sending_started_at,
+          finished_at: c.finished_at,
+          track_opens: c.track_opens,
+          track_clicks: c.track_clicks,
+        },
+        counts,
+        rates: {
+          ...rates,
+          open_rate: c.track_opens ? rates.open_rate : null,
+          click_to_open_rate: c.track_opens && c.track_clicks ? rates.click_to_open_rate : null,
+          click_rate: c.track_clicks ? rates.click_rate : null,
+        },
+        exclusions: c.exclusions ?? {},
+        exclusion_labels: EXCLUSION_REASONS,
+        by_day: m.by_day,
+        by_domain: m.by_domain,
+        by_link: c.track_clicks ? m.by_link : [],
+        computed_at: m.computed_at,
+        metrics: METRIC_CATALOGUE,
+      };
+    });
+  }
+
+  /** The report as CSV (ANL-04): one metric per row, then the links. */
+  async reportCsv(ctx: TenantContext, id: string): Promise<{ name: string; csv: string }> {
+    const r = await this.report(ctx, id);
+    const line = (...v: (string | number | null)[]) => `${v.map(csvField).join(",")}\r\n`;
+    let csv = line("metric", "value", "definition");
+    for (const [k, v] of Object.entries(r.counts))
+      csv += line(METRIC_CATALOGUE[k]?.label ?? k, v, METRIC_CATALOGUE[k]?.formula ?? "");
+    for (const [k, v] of Object.entries(r.rates))
+      csv += line(
+        METRIC_CATALOGUE[k]?.label ?? k,
+        v === null ? null : Number(v.toFixed(4)),
+        METRIC_CATALOGUE[k]?.formula ?? "",
+      );
+    for (const [reason, n] of Object.entries(r.exclusions))
+      csv += line(`Left out: ${EXCLUSION_REASONS[reason] ?? reason}`, n, "");
+    if (r.by_link.length) {
+      csv += line();
+      csv += line("link", "clicked", "total clicks");
+      for (const l of r.by_link) csv += line(String(l.url), Number(l.clicked), Number(l.clicks));
+    }
+    const slug = r.campaign.name
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-|-$/g, "")
+      .slice(0, 60);
+    return { name: `campaign-report-${slug || "campaign"}.csv`, csv };
+  }
+
   async recipients(
     ctx: TenantContext,
     id: string,

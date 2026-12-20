@@ -4,6 +4,11 @@ All notable changes to VEYRA Marketing. Format: [Keep a Changelog](https://keepa
 
 ## [Unreleased]
 
+### Added (Phase 3, slice 3d part 1: campaign report)
+- Migration `0013_reporting`: report rollups per campaign (`source_metrics`), recomputed a minute after the campaign's emails change.
+- Campaign report: recipients, sent, delivered, hard and soft bounces, complaints, unsubscribes, estimated opens, unique and total clicks, with rates; by day, by recipient domain and by link; CSV download. Every number has a definition from the metric catalogue.
+- Web: View report on a campaign that has started, and the report page.
+
 ### Added (Phase 3, slice 3c part 2: engagement and send time)
 - Migration `0012_engagement`: tracked links and click counts, first open and click on messages, the hourly limit on sending policies, and tracking and send-time options on campaigns.
 - Click tracking (on by default per campaign): links in campaign emails go through signed tracking addresses (`/public/r/{token}`) and on to the stored address; first clicks become `message.clicked` and appear on the contact's activity. Clicks that look like link scanners still go through but are not counted.

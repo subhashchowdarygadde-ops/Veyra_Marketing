@@ -31,6 +31,8 @@ import {
 import {
   DeliveryService,
   EngagementService,
+  RollupService,
+  SOURCE_ROLLUP_TASK,
   DomainService,
   MESSAGE_SEND_TASK,
   PolicyService,
@@ -64,6 +66,7 @@ export {
   MESSAGING_MAINTENANCE_TASK,
   WEBHOOK_PROCESS_TASK,
   CAMPAIGN_DISPATCH_TASK,
+  SOURCE_ROLLUP_TASK,
 };
 
 /** Hourly: DNS re-checks of sending domains. */
@@ -181,9 +184,12 @@ export function createJobHandlers({
       policies,
       senders: new SenderService(db),
       messaging,
+      rollups: new RollupService(db, clock),
       urls: { ...urls, tracking: urls.tracking || urls.api },
     }),
   );
+
+  const rollups = new RollupService(db, clock);
 
   const ids = (payload: unknown, key: string): { org: string; id: string } | null => {
     const p = payload as Record<string, unknown> | null;
@@ -231,6 +237,13 @@ export function createJobHandlers({
     },
     [SENDING_DOMAINS_CHECK_TASK]: async (): Promise<number> => domains.checkDue(),
     /** Applies one stored provider webhook (delivery, bounce, complaint). */
+    /** Report rollup of one campaign's (or journey's) messages. */
+    [SOURCE_ROLLUP_TASK]: async (payload: unknown): Promise<string | false> => {
+      const p = ids(payload, "source_id");
+      const type = (payload as { source_type?: unknown } | null)?.source_type;
+      if (!p || (type !== "campaign" && type !== "journey")) return false;
+      return rollups.rollup(p.org, type, p.id);
+    },
     [WEBHOOK_PROCESS_TASK]: async (payload: unknown): Promise<string | false> => {
       const id = (payload as { webhook_id?: unknown } | null)?.webhook_id;
       if (typeof id !== "string" || !/^[0-9a-f-]{36}$/i.test(id)) return false;

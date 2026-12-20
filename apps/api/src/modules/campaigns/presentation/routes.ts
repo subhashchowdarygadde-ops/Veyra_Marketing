@@ -184,6 +184,17 @@ export function campaignRoutes(app: FastifyInstance, s: CampaignServices) {
   r.post("/campaigns/:id/cancel", { schema: { params: IdParam } }, async (req) =>
     ok(req, await s.campaigns.cancel(await req.tenant(), req.params.id)),
   );
+  r.get("/campaigns/:id/report", { schema: { params: IdParam } }, async (req) =>
+    ok(req, await s.campaigns.report(await req.tenant(), req.params.id)),
+  );
+  r.get("/campaigns/:id/report.csv", { schema: { params: IdParam } }, async (req, reply) => {
+    const f = await s.campaigns.reportCsv(await req.tenant(), req.params.id);
+    return reply
+      .type("text/csv; charset=utf-8")
+      .header("Content-Disposition", `attachment; filename="${f.name}"`)
+      .header("Cache-Control", "no-store")
+      .send(f.csv);
+  });
   r.get(
     "/campaigns/:id/recipients",
     {
