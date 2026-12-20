@@ -57,6 +57,12 @@ const Field = z
       })
       .strict()
       .optional(),
+    step: z.number().int().min(0).max(20).optional(),
+    show_if: z
+      .object({ field: Text(40), values: z.array(Text(200)).max(100) })
+      .strict()
+      .nullable()
+      .optional(),
   })
   .strict();
 const Definition = z
@@ -65,6 +71,7 @@ const Definition = z
     description: Text(1000).nullable().optional(),
     submit_label: Text(80),
     fields: z.array(Field).max(30),
+    step_titles: z.array(Text(200)).max(20).nullable().optional(),
   })
   .strict() as unknown as z.ZodType<FormDefinition>;
 const Settings = z

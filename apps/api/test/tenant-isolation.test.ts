@@ -88,6 +88,7 @@ beforeAll(async () => {
   ).id;
   const template = data(await b.client.get(`/email-templates/${ids.template}`));
   ids.page = data(await b.client.post("/landing-pages", { name: "B page", brand_id: b.defaultBrandId })).id;
+  ids.pageDomain = data(await b.client.post("/page-domains", { hostname: "pages.b-org.example" })).id;
   ids.site = data(
     await b.client.post("/tracking-sites", { name: "B site", allowed_origins: ["https://b.example.com"] }),
   ).id;
@@ -163,6 +164,8 @@ describe("every route", () => {
     "GET /api/v1/public/pages/:org/:slug",
     "HEAD /api/v1/public/pages/:org/:slug",
     "POST /api/v1/public/pages/:org/:slug/view",
+    "GET /api/v1/public/hosts/:host/pages/:slug",
+    "HEAD /api/v1/public/hosts/:host/pages/:slug",
     // Website tracking snippet: a public key and the site's allowed origins (tracking module).
     "POST /api/v1/public/collect/:key",
     "OPTIONS /api/v1/public/collect/:key",
@@ -225,6 +228,7 @@ describe("every route", () => {
       "/api/v1/saved-sections/": ids.savedSection!,
       "/api/v1/landing-pages/": ids.page!,
       "/api/v1/tracking-sites/": ids.site!,
+      "/api/v1/page-domains/": ids.pageDomain!,
       "/api/v1/sending-domains/": ids.sendingDomain!,
       "/api/v1/sender-identities/": ids.sender!,
       "/api/v1/messages/": ids.message!,
@@ -309,6 +313,7 @@ describe("every route", () => {
       "/email-templates",
       "/landing-pages",
       "/tracking-sites",
+      "/page-domains",
       "/saved-sections",
       "/sending-domains",
       "/sender-identities",

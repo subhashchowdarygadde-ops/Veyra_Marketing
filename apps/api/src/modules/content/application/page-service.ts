@@ -36,11 +36,15 @@ export interface PageUpdate {
   noindex?: boolean;
   document?: PageDocument;
   version?: number;
+  /** A verified custom domain of the organization, or null for the platform address. */
+  domain_id?: string | null;
 }
 
 export interface PagesConfig {
   /** Public address of a page: the platform's pages address with the organization's slug. */
   pageUrl: (orgSlug: string, pageSlug: string) => string;
+  /** Public address of a page on a verified custom domain. */
+  domainUrl?: (host: string, pageSlug: string) => string;
   /** Secret for the daily visitor hashes of page analytics. */
   visitorKey: string;
 }
@@ -69,6 +73,7 @@ const LIST_COLUMNS = [
   "landing_pages.version",
   "landing_pages.created_at",
   "landing_pages.updated_at",
+  "landing_pages.domain_id",
 ] as const;
 
 /** A slug from a name: lower case letters, digits and hyphens. */
@@ -110,7 +115,8 @@ export class PageService {
       if (q.brand_id) query = query.where("landing_pages.brand_id", "=", q.brand_id);
       if (!q.include_archived) query = query.where("landing_pages.status", "<>", "archived");
       const rows = await query.orderBy("landing_pages.updated_at", "desc").limit(MAX_PAGES).execute();
-      return rows.map((r) => ({ ...r, public_url: this.config.pageUrl(org, r.slug) }));
+      const url = await this.urls(tx, org);
+      return rows.map((r) => ({ ...r, public_url: url(r.slug, r.domain_id) }));
     });
   }
 
@@ -131,7 +137,7 @@ export class PageService {
         ...p,
         document,
         issues,
-        public_url: this.config.pageUrl(await this.orgSlug(tx), p.slug),
+        public_url: (await this.urls(tx, await this.orgSlug(tx)))(p.slug, p.domain_id),
         published_version: published?.number ?? null,
       };
     });
@@ -207,6 +213,17 @@ export class PageService {
         const { issues } = await this.check(tx, p.brand_id, document, next);
         // The address of a published page is what people have bookmarked and shared.
         const slugChanged = input.slug !== undefined && input.slug !== p.slug;
+        if (input.domain_id) {
+          const d = await tx
+            .selectFrom("page_domains")
+            .select("status")
+            .where("id", "=", input.domain_id)
+            .executeTakeFirst();
+          if (d?.status !== "verified")
+            throw validation("Check the address", [
+              { field: "domain_id", code: "invalid", message: "Choose a verified domain" },
+            ]);
+        }
         await tx
           .updateTable("landing_pages")
           .set({
@@ -214,6 +231,7 @@ export class PageService {
             ...(input.slug !== undefined ? { slug: input.slug } : {}),
             ...(input.canonical_url !== undefined ? { canonical_url: input.canonical_url } : {}),
             ...(input.noindex !== undefined ? { noindex: input.noindex } : {}),
+            ...(input.domain_id !== undefined ? { domain_id: input.domain_id } : {}),
             title: next.title,
             description: next.description,
             og_image_file_id: next.og_image_file_id,
@@ -233,6 +251,9 @@ export class PageService {
           changes: {
             ...(input.name !== undefined ? { name: input.name } : {}),
             ...(slugChanged ? { slug: input.slug } : {}),
+            ...(input.domain_id !== undefined && input.domain_id !== p.domain_id
+              ? { domain_id: input.domain_id }
+              : {}),
             ...(input.title !== undefined ? { title: input.title } : {}),
             ...(input.document !== undefined ? { document: "changed" } : {}),
           },
@@ -399,6 +420,33 @@ export class PageService {
         ).rows[0],
     );
     if (!found) throw pageNotFound();
+    return this.liveVersion({ ...found, org_slug: orgSlug }, pageSlug);
+  }
+
+  /** The live page with this address on a verified custom domain (5c). */
+  async publicPageOnHost(host: string, pageSlug: string) {
+    const h = host.toLowerCase().replace(/:\d+$/, "");
+    if (!SLUG.test(pageSlug) || h.length > 253) throw pageNotFound();
+    const found = await withoutTenant(
+      this.db,
+      async (tx) =>
+        (
+          await sql<{
+            organization_id: string;
+            org_slug: string;
+            page_id: string;
+            version_id: string;
+          }>`SELECT * FROM app_find_domain_page(${h}, ${pageSlug})`.execute(tx)
+        ).rows[0],
+    );
+    if (!found) throw pageNotFound();
+    return this.liveVersion(found, pageSlug);
+  }
+
+  private async liveVersion(
+    found: { organization_id: string; org_slug: string; page_id: string; version_id: string },
+    pageSlug: string,
+  ) {
     return withTenant(this.db, found.organization_id, async (tx) => {
       const v = await tx
         .selectFrom("landing_page_versions")
@@ -413,14 +461,16 @@ export class PageService {
           "landing_page_versions.html",
           "landing_page_versions.form_keys",
           "landing_page_versions.published_at",
+          "landing_pages.domain_id",
           "brands.name as brand_name",
           "brands.archived_at as brand_archived_at",
         ])
         .where("landing_page_versions.id", "=", found.version_id)
         .executeTakeFirst();
       if (!v || v.brand_archived_at) throw pageNotFound();
-      const { brand_archived_at: _, form_keys, ...rest } = v;
-      return { id: found.page_id, ...rest, forms: form_keys, url: this.config.pageUrl(orgSlug, pageSlug) };
+      const { brand_archived_at: _, form_keys, domain_id, ...rest } = v;
+      const url = (await this.urls(tx, found.org_slug))(pageSlug, domain_id);
+      return { id: found.page_id, org: found.org_slug, ...rest, forms: form_keys, url };
     });
   }
 
@@ -636,6 +686,25 @@ export class PageService {
       }),
     );
     return this.get(ctx, id);
+  }
+
+  /** The public address of each page: on its verified custom domain, else the platform address. */
+  private async urls(tx: Tx, orgSlug: string) {
+    const domains = new Map(
+      (
+        await tx
+          .selectFrom("page_domains")
+          .select(["id", "hostname"])
+          .where("status", "=", "verified")
+          .execute()
+      ).map((d) => [d.id, d.hostname]),
+    );
+    return (slug: string, domainId: string | null) => {
+      const host = domainId ? domains.get(domainId) : undefined;
+      return host && this.config.domainUrl
+        ? this.config.domainUrl(host, slug)
+        : this.config.pageUrl(orgSlug, slug);
+    };
   }
 
   private async orgSlug(tx: Tx) {

@@ -84,6 +84,19 @@ const textToOptions = (t: string) =>
  * Edits a form's working copy: its fields and its settings. Saving does not change what visitors see
  * until the form is published again.
  */
+/** Whether each field starts a new step (the first field always starts the first one). */
+const breaksOf = (fields: FormField[]) =>
+  fields.map((f, j) => j > 0 && (f.step ?? 0) > (fields[j - 1]!.step ?? 0));
+/** Step numbers from the "new step here" marks, so steps always follow the order of the fields. */
+const withSteps = (fields: FormField[], breaks: boolean[]) => {
+  let step = 0;
+  return fields.map((f, j) => {
+    if (j > 0 && breaks[j]) step += 1;
+    return { ...f, step };
+  });
+};
+const CHOICE: FormFieldType[] = ["select", "radio", "checkboxes", "checkbox"];
+
 export function FormBuilder({
   form,
   customFields,
@@ -122,10 +135,20 @@ export function FormBuilder({
   const move = (i: number, by: number) =>
     setDef((d) => {
       const fields = [...d.fields];
+      const breaks = breaksOf(fields);
       const [f] = fields.splice(i, 1);
+      const [b] = breaks.splice(i, 1);
       fields.splice(i + by, 0, f!);
-      return { ...d, fields };
+      breaks.splice(i + by, 0, b!);
+      return { ...d, fields: withSteps(fields, breaks) };
     });
+  const setBreak = (i: number, on: boolean) =>
+    setDef((d) => {
+      const breaks = breaksOf(d.fields);
+      breaks[i] = on;
+      return { ...d, fields: withSteps(d.fields, breaks) };
+    });
+  const stepCount = Math.max(0, ...def.fields.map((f) => f.step ?? 0)) + 1;
   const toggle = (key: "list_ids" | "tag_ids", id: string, on: boolean) =>
     setSettings((s) => ({ ...s, [key]: on ? [...s[key], id] : s[key].filter((x) => x !== id) }));
 
@@ -134,7 +157,13 @@ export function FormBuilder({
     setSaved(false);
     const body = {
       version: form.version,
-      definition: def,
+      definition: {
+        ...def,
+        step_titles:
+          stepCount > 1 && (def.step_titles ?? []).some((t) => t?.trim())
+            ? Array.from({ length: stepCount }, (_, j) => def.step_titles?.[j] ?? "")
+            : null,
+      },
       settings: {
         ...settings,
         allowed_origins: originsText
@@ -196,6 +225,23 @@ export function FormBuilder({
         <ol className="form-fields">
           {def.fields.map((f, i) => (
             <li key={i} className="form-field-card">
+              {i > 0 && (
+                <label className="row small" style={{ marginBottom: 8 }}>
+                  <input
+                    type="checkbox"
+                    checked={breaksOf(def.fields)[i]}
+                    disabled={disabled}
+                    onChange={(e) => setBreak(i, e.target.checked)}
+                  />{" "}
+                  Start a new step with this field
+                  {stepCount > 1 && <span className="muted"> (step {(f.step ?? 0) + 1})</span>}
+                </label>
+              )}
+              {fieldErr(i, "step") && (
+                <p className="rule-error" role="alert">
+                  {fieldErr(i, "step")}
+                </p>
+              )}
               <div className="row" style={{ justifyContent: "space-between" }}>
                 <strong>
                   {TYPES.find((t) => t.value === f.type)?.label}: {f.label || "Untitled"}
@@ -385,6 +431,18 @@ export function FormBuilder({
                   </Field>
                 )
               )}
+              {f.type !== "hidden" && f.type !== "email" && f.type !== "phone" && i > 0 && (
+                <ShowIf
+                  i={i}
+                  field={f}
+                  earlier={def.fields.slice(0, i).filter((x) => CHOICE.includes(x.type) && !x.show_if)}
+                  disabled={disabled}
+                  error={
+                    fieldErr(i, "show_if.field") ?? fieldErr(i, "show_if.values") ?? fieldErr(i, "show_if")
+                  }
+                  onChange={(show_if) => update(i, { show_if })}
+                />
+              )}
               {f.type !== "hidden" && (
                 <label className="row small">
                   <input
@@ -399,6 +457,33 @@ export function FormBuilder({
             </li>
           ))}
         </ol>
+        {stepCount > 1 && (
+          <fieldset className="section-sub">
+            <legend>Step titles (optional)</legend>
+            {errors["definition.step_titles"] && (
+              <p className="rule-error" role="alert">
+                {errors["definition.step_titles"]}
+              </p>
+            )}
+            <div className="grid-2">
+              {Array.from({ length: stepCount }, (_, j) => (
+                <Field key={j} label={`Step ${j + 1} title`} name={`step-title-${j}`}>
+                  <input
+                    id={`step-title-${j}`}
+                    maxLength={120}
+                    disabled={disabled}
+                    value={def.step_titles?.[j] ?? ""}
+                    onChange={(e) => {
+                      const titles = Array.from({ length: stepCount }, (_, k) => def.step_titles?.[k] ?? "");
+                      titles[j] = e.target.value;
+                      setDef({ ...def, step_titles: titles });
+                    }}
+                  />
+                </Field>
+              ))}
+            </div>
+          </fieldset>
+        )}
         {!disabled && (
           <div className="row">
             <label htmlFor="add-type" className="sr-only">
@@ -558,5 +643,74 @@ export function FormBuilder({
         </button>
       )}
     </form>
+  );
+}
+
+/** "Show only when": a condition on an earlier choice field that is always shown. */
+function ShowIf({
+  i,
+  field,
+  earlier,
+  disabled,
+  error,
+  onChange,
+}: {
+  i: number;
+  field: FormField;
+  earlier: FormField[];
+  disabled: boolean;
+  error?: string;
+  onChange: (v: FormField["show_if"]) => void;
+}) {
+  const source = earlier.find((x) => x.id === field.show_if?.field);
+  const choices =
+    source?.type === "checkbox"
+      ? [
+          { value: "true", label: "Ticked" },
+          { value: "false", label: "Not ticked" },
+        ]
+      : (source?.options ?? []);
+  if (earlier.length === 0 && !field.show_if) return null;
+  return (
+    <div className="grid-2">
+      <Field label="Show only when" name={`f${i}-showif`} error={error}>
+        <select
+          id={`f${i}-showif`}
+          value={field.show_if?.field ?? ""}
+          disabled={disabled}
+          onChange={(e) => onChange(e.target.value ? { field: e.target.value, values: [] } : null)}
+        >
+          <option value="">Always show</option>
+          {earlier.map((x) => (
+            <option key={x.id} value={x.id}>
+              {x.label || x.id}
+            </option>
+          ))}
+        </select>
+      </Field>
+      {field.show_if && (
+        <fieldset className="checks">
+          <legend>is one of</legend>
+          {choices.map((o) => (
+            <label key={o.value}>
+              <input
+                type="checkbox"
+                disabled={disabled}
+                checked={field.show_if!.values.includes(o.value)}
+                onChange={(e) =>
+                  onChange({
+                    field: field.show_if!.field,
+                    values: e.target.checked
+                      ? [...field.show_if!.values, o.value]
+                      : field.show_if!.values.filter((v) => v !== o.value),
+                  })
+                }
+              />{" "}
+              {o.label}
+            </label>
+          ))}
+        </fieldset>
+      )}
+    </div>
   );
 }

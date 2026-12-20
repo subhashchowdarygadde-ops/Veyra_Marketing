@@ -7,6 +7,26 @@ import { useAction } from "@/lib/use-async";
 
 const UTM = ["utm_source", "utm_medium", "utm_campaign", "utm_term", "utm_content"];
 
+type PublicField = PublicForm["fields"][number];
+
+/** Same rule as the API (forms domain, isShown): a condition on an earlier choice field. */
+function shown(f: PublicField, values: Record<string, unknown>) {
+  if (!f.show_if) return true;
+  const v = values[f.show_if.field];
+  const given = Array.isArray(v) ? v.map(String) : v === undefined || v === null ? [] : [String(v)];
+  return f.show_if.values.some((x) => given.includes(x));
+}
+
+function isEmpty(v: unknown) {
+  return (
+    v === undefined ||
+    v === null ||
+    v === false ||
+    (typeof v === "string" && v.trim() === "") ||
+    (Array.isArray(v) && v.length === 0)
+  );
+}
+
 /**
  * Renders a published form for visitors and submits it. Used by the hosted page and by landing
  * pages, which pass their id so their analytics count the submission.
@@ -17,7 +37,32 @@ export function PublicFormView({ form, landingPageId }: { form: PublicForm; land
   const hp = useRef<HTMLInputElement>(null);
   const shownAt = useRef(Date.now());
   const submit = useAction();
-  const errors = submit.error instanceof ApiError ? submit.error.fieldErrors() : {};
+  const [step, setStep] = useState(0);
+  const [missing, setMissing] = useState<Record<string, string>>({});
+  const errors = {
+    ...(submit.error instanceof ApiError ? submit.error.fieldErrors() : {}),
+    ...missing,
+  };
+  // When the API refuses an answer, show the first step with something to fix.
+  useEffect(() => {
+    if (!(submit.error instanceof ApiError)) return;
+    const bad = submit.error.fieldErrors();
+    const first = form.fields.find((f) => bad[f.id] !== undefined);
+    if (first) setStep(first.step ?? 0);
+  }, [submit.error, form.fields]);
+  const steps = Math.max(0, ...form.fields.map((f) => f.step ?? 0)) + 1;
+  const visible = form.fields.filter((f) => (f.step ?? 0) === step && shown(f, values));
+  const last = step === steps - 1;
+
+  /** Required answers of this step, checked before moving on (the API checks everything again). */
+  function checkStep() {
+    const out: Record<string, string> = {};
+    for (const f of visible)
+      if (f.required && isEmpty(values[f.id]))
+        out[f.id] = f.type === "consent" ? "Tick the box to continue" : "This field is required";
+    setMissing(out);
+    return Object.keys(out).length === 0;
+  }
   useEffect(() => {
     shownAt.current = Date.now();
   }, []);
@@ -25,6 +70,17 @@ export function PublicFormView({ form, landingPageId }: { form: PublicForm; land
 
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault();
+    if (!last) {
+      if (checkStep()) setStep(step + 1);
+      return;
+    }
+    setMissing({});
+    const answers = Object.fromEntries(
+      Object.entries(values).filter(([id]) => {
+        const f = form.fields.find((x) => x.id === id);
+        return f ? shown(f, values) : false;
+      }),
+    );
     const params = new URLSearchParams(window.location.search);
     const utm = Object.fromEntries(
       UTM.filter((k) => params.get(k)).map((k) => [k, params.get(k)!.slice(0, 200)]),
@@ -33,7 +89,7 @@ export function PublicFormView({ form, landingPageId }: { form: PublicForm; land
       post<{ status: string; message: string; redirect_url: string | null }>(
         `/public/forms/${form.key}/submit`,
         {
-          values,
+          values: answers,
           utm,
           page_url: landingPageId ? window.location.href : document.referrer || window.location.href,
           ...(landingPageId ? { landing_page_id: landingPageId } : {}),
@@ -51,6 +107,12 @@ export function PublicFormView({ form, landingPageId }: { form: PublicForm; land
   return (
     <form onSubmit={(e) => void onSubmit(e)} noValidate aria-label={form.title ?? "Sign-up form"}>
       {form.description && <p>{form.description}</p>}
+      {steps > 1 && (
+        <p className="small muted" aria-live="polite">
+          Step {step + 1} of {steps}
+          {form.step_titles?.[step] ? `: ${form.step_titles[step]}` : ""}
+        </p>
+      )}
       {submit.error instanceof ApiError && submit.error.status === 422 ? (
         <div className="alert alert-error" role="alert">
           {submit.error.message}
@@ -68,7 +130,7 @@ export function PublicFormView({ form, landingPageId }: { form: PublicForm; land
           <input ref={hp} type="text" name="website" tabIndex={-1} autoComplete="off" />
         </label>
       </div>
-      {form.fields.map((f) => {
+      {visible.map((f) => {
         const name = `field-${f.id}`;
         const label = `${f.label}${f.required ? " *" : ""}`;
         if (f.type === "consent" || f.type === "checkbox")
@@ -166,9 +228,23 @@ export function PublicFormView({ form, landingPageId }: { form: PublicForm; land
           </Field>
         );
       })}
-      <button className="btn btn-primary" disabled={submit.pending}>
-        {form.submit_label}
-      </button>
+      <div className="row">
+        {step > 0 && (
+          <button
+            type="button"
+            className="btn"
+            onClick={() => {
+              setMissing({});
+              setStep(step - 1);
+            }}
+          >
+            Back
+          </button>
+        )}
+        <button className="btn btn-primary" disabled={submit.pending}>
+          {last ? form.submit_label : "Next"}
+        </button>
+      </div>
     </form>
   );
 }

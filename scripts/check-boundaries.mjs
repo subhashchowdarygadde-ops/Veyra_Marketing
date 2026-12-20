@@ -49,6 +49,7 @@ const OWNERSHIP = {
     "saved_sections",
     "landing_pages",
     "landing_page_versions",
+    "page_domains",
     "landing_page_stats_daily",
     "landing_page_sources_daily",
     "landing_page_visitors",

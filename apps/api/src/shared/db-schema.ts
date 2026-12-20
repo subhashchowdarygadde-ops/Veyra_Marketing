@@ -665,8 +665,23 @@ export interface LandingPagesTable {
   published_version_id: string | null;
   published_at: NullableTimestamp;
   has_changes: Generated<boolean>;
+  domain_id: string | null;
   created_by: string | null;
   updated_by: string | null;
+  created_at: Generated<Date>;
+  updated_at: Generated<Date>;
+}
+
+export interface PageDomainsTable {
+  id: string;
+  organization_id: string;
+  hostname: string;
+  verification_token: string;
+  status: Generated<"pending" | "verified">;
+  verified_at: NullableTimestamp;
+  last_checked_at: NullableTimestamp;
+  last_error: string | null;
+  created_by: string | null;
   created_at: Generated<Date>;
   updated_at: Generated<Date>;
 }
@@ -1221,6 +1236,7 @@ export interface Database {
   email_templates: EmailTemplatesTable;
   landing_pages: LandingPagesTable;
   landing_page_versions: LandingPageVersionsTable;
+  page_domains: PageDomainsTable;
   landing_page_stats_daily: LandingPageStatsDailyTable;
   landing_page_sources_daily: LandingPageSourcesDailyTable;
   landing_page_visitors: LandingPageVisitorsTable;

@@ -32,6 +32,21 @@ export interface FormField {
   default_value?: string | null;
   /** Consent checkboxes only: never pre-ticked. */
   consent?: { channel: Channel; topic_id?: string | null; text: string };
+  /** Multi-step forms: the step (0-based) the field is on. Steps follow the order of the fields. */
+  step?: number;
+  /**
+   * Conditional fields: shown (and checked, and saved) only when an earlier choice field has one of
+   * these values. For a single checkbox the values are "true" or "false".
+   */
+  show_if?: { field: string; values: string[] } | null;
+}
+
+/** Whether a field is shown, given the answers so far (also used by the browser renderers). */
+export function isShown(field: FormField, values: Record<string, unknown>): boolean {
+  if (!field.show_if) return true;
+  const v = values[field.show_if.field];
+  const given = Array.isArray(v) ? v.map(String) : v === undefined || v === null ? [] : [String(v)];
+  return field.show_if.values.some((x) => given.includes(x));
 }
 
 export interface FormDefinition {
@@ -39,6 +54,8 @@ export interface FormDefinition {
   description?: string | null;
   submit_label: string;
   fields: FormField[];
+  /** Multi-step forms: one title per step, empty for none (steps = the highest field step + 1). */
+  step_titles?: string[] | null;
 }
 
 export interface FormSettings {
@@ -74,7 +91,10 @@ export const LIMITS = {
   consentText: 1000,
   valueLength: 2000,
   origins: 20,
+  steps: 10,
+  stepTitle: 120,
 };
+const CHOICE_TYPES = new Set<FieldType>(["select", "radio", "checkboxes", "checkbox"]);
 const FIELD_ID = /^[a-z][a-z0-9_]{0,39}$/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const COUNTRY = /^[A-Z]{2}$/;
@@ -193,6 +213,44 @@ export function validateForm(
   }
   if (!definition.submit_label?.trim()) err("definition.submit_label", "Enter the button text");
 
+  // Steps and conditions.
+  let step = 0;
+  fields.forEach((f, i) => {
+    const p = `definition.fields.${i}`;
+    const s = f.step ?? 0;
+    if (!Number.isInteger(s) || s < 0 || s >= LIMITS.steps)
+      err(`${p}.step`, `Use a step from 1 to ${LIMITS.steps}`);
+    else if (s < step || s > step + 1)
+      err(
+        `${p}.step`,
+        "Steps follow the order of the fields: keep each step's fields together, without gaps",
+      );
+    else step = s;
+    if (i === 0 && s !== 0) err(`${p}.step`, "The first field is on the first step");
+    if (!f.show_if) return;
+    const at = fields.findIndex((x) => x.id === f.show_if!.field);
+    const source = at >= 0 ? fields[at]! : null;
+    if (!source || at >= i) err(`${p}.show_if.field`, "Choose a field above this one");
+    else if (!CHOICE_TYPES.has(source.type) || source.show_if)
+      err(`${p}.show_if.field`, "Conditions can use a choice field that is always shown");
+    else {
+      const allowed =
+        source.type === "checkbox"
+          ? new Set(["true", "false"])
+          : new Set((source.options ?? []).map((o) => o.value));
+      if (!f.show_if.values?.length || f.show_if.values.some((v) => !allowed.has(v)))
+        err(`${p}.show_if.values`, "Choose one or more of that field's options");
+    }
+    if (f.maps_to === "email" || f.maps_to === "phone" || f.type === "hidden")
+      err(`${p}.show_if`, "Email, phone and hidden fields are always included");
+  });
+  const steps = step + 1;
+  const titles = definition.step_titles ?? [];
+  if (titles.length > 0 && titles.length !== steps)
+    err("definition.step_titles", `Give one title per step (${steps}); leave a title empty for none`);
+  if (titles.some((t) => typeof t !== "string" || t.length > LIMITS.stepTitle))
+    err("definition.step_titles", "Step titles are at most 120 characters");
+
   if (!settings.success_message?.trim() && !settings.redirect_url)
     err("settings.success_message", "Enter a message or a page to show after submitting");
   if (settings.redirect_url && !isHttps(settings.redirect_url))
@@ -230,6 +288,8 @@ export function parseSubmission(
   const out: ParsedSubmission = { contact: { attributes: {} }, consents: [], data: {}, errors: [] };
   const err = (field: string, message: string, code = "invalid") => out.errors.push({ field, code, message });
   for (const f of definition.fields) {
+    // Fields whose condition is not met are ignored, as if they were not on the form.
+    if (!isShown(f, out.data)) continue;
     const raw = f.type === "hidden" ? (f.default_value ?? values[f.id]) : values[f.id];
     let value: unknown;
     if (f.type === "consent" || f.type === "checkbox")

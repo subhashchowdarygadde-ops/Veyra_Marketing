@@ -16,5 +16,11 @@ export {
   type PageUpdate,
   type PagesConfig,
 } from "./application/page-service.js";
+export {
+  PageDomainService,
+  normalizeHost,
+  type PageDomainsConfig,
+  type TxtLookup,
+} from "./application/page-domain-service.js";
 export { EmailRendering, formatAddress, type PreparedEmail } from "./application/rendering.js";
 export { contentRoutes, publicPageRoutes, type ContentServices } from "./presentation/routes.js";

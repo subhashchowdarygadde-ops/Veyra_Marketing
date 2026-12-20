@@ -50,6 +50,19 @@
     f.appendChild(alert);
     var inputs = {};
     var errors = {};
+    var wraps = [];
+    var step = 0;
+    var steps =
+      Math.max.apply(
+        null,
+        [0].concat(
+          form.fields.map(function (x) {
+            return x.step || 0;
+          }),
+        ),
+      ) + 1;
+    var progress = el("p", { class: "veyra-form-step", "aria-live": "polite" });
+    if (steps > 1) f.appendChild(progress);
 
     form.fields.forEach(function (field) {
       var id = "veyra-" + key + "-" + field.id;
@@ -119,8 +132,41 @@
       var err = el("span", { class: "veyra-field-error", role: "alert" });
       wrap.appendChild(err);
       errors[field.id] = err;
+      wraps.push({ field: field, wrap: wrap });
       f.appendChild(wrap);
     });
+
+    function current() {
+      var values = {};
+      for (var id in inputs) values[id] = inputs[id]();
+      return values;
+    }
+    // Same rule as the API (forms domain, isShown): a condition on an earlier choice field.
+    function shown(field, values) {
+      if (!field.show_if) return true;
+      var v = values[field.show_if.field];
+      var given = Array.isArray(v) ? v.map(String) : v === undefined || v === null ? [] : [String(v)];
+      return field.show_if.values.some(function (x) {
+        return given.indexOf(x) >= 0;
+      });
+    }
+    function refresh() {
+      var values = current();
+      wraps.forEach(function (w) {
+        w.wrap.hidden = (w.field.step || 0) !== step || !shown(w.field, values);
+      });
+      progress.textContent =
+        "Step " +
+        (step + 1) +
+        " of " +
+        steps +
+        (form.step_titles && form.step_titles[step] ? ": " + form.step_titles[step] : "");
+      button.textContent = step === steps - 1 ? form.submit_label : "Next";
+      back.hidden = step === 0;
+    }
+    function isEmpty(v) {
+      return v === "" || v === false || v === undefined || (Array.isArray(v) && v.length === 0);
+    }
 
     // Honeypot: hidden from people; bots fill it in.
     var hpWrap = el("div", {
@@ -130,15 +176,41 @@
     var hp = el("input", { type: "text", name: "website", tabindex: "-1", autocomplete: "off" });
     hpWrap.appendChild(hp);
     f.appendChild(hpWrap);
+    var back = el("button", { type: "button", class: "veyra-form-back" }, "Back");
+    back.addEventListener("click", function () {
+      step = Math.max(0, step - 1);
+      refresh();
+    });
+    f.appendChild(back);
     var button = el("button", { type: "submit", class: "veyra-form-submit" }, form.submit_label);
     f.appendChild(button);
+    f.addEventListener("change", refresh);
+    refresh();
 
     f.addEventListener("submit", function (e) {
       e.preventDefault();
       alert.textContent = "";
       for (var k in errors) errors[k].textContent = "";
+      var all = current();
+      if (step < steps - 1) {
+        var ok = true;
+        wraps.forEach(function (w) {
+          if (!w.wrap.hidden && w.field.required && isEmpty(all[w.field.id])) {
+            errors[w.field.id].textContent =
+              w.field.type === "consent" ? "Tick the box to continue" : "This field is required";
+            ok = false;
+          }
+        });
+        if (ok) {
+          step += 1;
+          refresh();
+        }
+        return;
+      }
       var values = {};
-      for (var id in inputs) values[id] = inputs[id]();
+      wraps.forEach(function (w) {
+        if (shown(w.field, all)) values[w.field.id] = all[w.field.id];
+      });
       var params = new URLSearchParams(window.location.search);
       var utm = {};
       UTM.forEach(function (k) {
@@ -161,9 +233,19 @@
         .catch(function (err) {
           button.disabled = false;
           alert.textContent = err.message || "Something went wrong. Try again.";
+          var firstStep = null;
           (err.details || []).forEach(function (d) {
-            if (d.field && errors[d.field]) errors[d.field].textContent = d.message;
+            if (d.field && errors[d.field]) {
+              errors[d.field].textContent = d.message;
+              wraps.forEach(function (w) {
+                if (w.field.id === d.field && firstStep === null) firstStep = w.field.step || 0;
+              });
+            }
           });
+          if (firstStep !== null && firstStep !== step) {
+            step = firstStep;
+            refresh();
+          }
         });
     });
     root.appendChild(f);
