@@ -77,8 +77,8 @@ test("planned modules say so and offer no actions that do nothing", async ({ pag
   await page.getByRole("button", { name: "Create organization" }).click();
   await expect(page.getByRole("heading", { name: /Welcome/ })).toBeVisible();
 
-  await page.getByRole("link", { name: /Social/ }).click();
-  await expect(page.getByRole("heading", { name: "Social is planned" })).toBeVisible();
+  await page.getByRole("link", { name: /Analytics/ }).click();
+  await expect(page.getByRole("heading", { name: "Analytics is planned" })).toBeVisible();
   await expect(page.getByRole("main").getByRole("button")).toHaveCount(0);
 });
 
