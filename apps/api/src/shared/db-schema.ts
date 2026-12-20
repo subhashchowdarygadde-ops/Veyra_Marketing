@@ -672,6 +672,53 @@ export interface LandingPagesTable {
   updated_at: Generated<Date>;
 }
 
+export interface AssetFoldersTable {
+  id: string;
+  organization_id: string;
+  brand_id: string | null;
+  parent_id: string | null;
+  name: string;
+  created_by: string | null;
+  created_at: Generated<Date>;
+  updated_at: Generated<Date>;
+}
+
+export interface AssetsTable {
+  file_id: string;
+  organization_id: string;
+  folder_id: string | null;
+  name: string;
+  alt_text: Generated<string>;
+  tags: Generated<string[]>;
+  width: number | null;
+  height: number | null;
+  created_at: Generated<Date>;
+  updated_at: Generated<Date>;
+}
+
+export interface SocialPostsTable {
+  id: string;
+  organization_id: string;
+  brand_id: string;
+  networks: string[];
+  body: Generated<string>;
+  media_file_ids: Generated<string[]>;
+  link_url: string | null;
+  scheduled_at: NullableTimestamp;
+  status: Generated<"draft" | "in_review" | "approved" | "archived">;
+  issue_count: Generated<number>;
+  review_note: string | null;
+  submitted_by: string | null;
+  submitted_at: NullableTimestamp;
+  approved_by: string | null;
+  approved_at: NullableTimestamp;
+  version: Generated<number>;
+  created_by: string | null;
+  updated_by: string | null;
+  created_at: Generated<Date>;
+  updated_at: Generated<Date>;
+}
+
 export interface PageDomainsTable {
   id: string;
   organization_id: string;
@@ -1237,6 +1284,9 @@ export interface Database {
   landing_pages: LandingPagesTable;
   landing_page_versions: LandingPageVersionsTable;
   page_domains: PageDomainsTable;
+  asset_folders: AssetFoldersTable;
+  assets: AssetsTable;
+  social_posts: SocialPostsTable;
   landing_page_stats_daily: LandingPageStatsDailyTable;
   landing_page_sources_daily: LandingPageSourcesDailyTable;
   landing_page_visitors: LandingPageVisitorsTable;

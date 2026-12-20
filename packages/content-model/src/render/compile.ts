@@ -2,6 +2,7 @@ import { convert } from "html-to-text";
 import mjml2html from "mjml";
 import {
   FONT_STACKS,
+  SOCIAL_NETWORKS,
   blocksOf,
   type Block,
   type BrandKit,
@@ -123,6 +124,10 @@ export function validateEmail(src: EmailSource, opts: CompileOptions): Issue[] {
           issues.push({ path, message: "Add a logo to the brand kit first" });
         link(path, b.url, false);
         break;
+      case "social":
+        if (opts.brand.kit.social_links.length === 0)
+          issues.push({ path, message: "Add social links to the brand kit first" });
+        break;
       case "html":
         liquid(path, b.html);
         links(path, b.html);
@@ -185,6 +190,15 @@ export async function compileEmail(src: EmailSource, opts: CompileOptions): Prom
         return `<mj-image src="${attr(src)}" alt="${attr(opts.brand.name)}" width="${b.width}px" align="${b.align}"${
           b.url ? ` href="${url(b.url)}"` : ""
         } />`;
+      }
+      case "social": {
+        const links = opts.brand.kit.social_links
+          .map(
+            (l) =>
+              `<a href="${attr(l.url)}" style="color:${opts.brand.kit.primary_color}">${SOCIAL_NETWORKS[l.network]}</a>`,
+          )
+          .join(" &middot; ");
+        return links ? `<mj-text align="${b.align}" font-size="13px">${links}</mj-text>` : "";
       }
       case "divider":
         return `<mj-divider border-color="${b.color ?? "#e5e7eb"}" border-width="${b.thickness}px" />`;

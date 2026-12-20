@@ -466,7 +466,12 @@ export interface TimelineEntry {
   occurred_at: string;
 }
 
-export async function uploadFile(file: File, purpose: "import" | "asset", brandId: string | null = null) {
+export async function uploadFile(
+  file: File,
+  purpose: "import" | "asset",
+  brandId: string | null = null,
+  folderId: string | null = null,
+) {
   const created = await post<{
     file: { id: string };
     upload: { method: "PUT"; url: string; headers: Record<string, string> };
@@ -499,6 +504,8 @@ export async function uploadFile(file: File, purpose: "import" | "asset", brandI
   }
   if (!res.ok) throw new ApiError(res.status, "upload_failed", "The upload failed. Try again.");
   await post(`/files/${id}/complete`);
+  // Every uploaded asset goes into the asset library (name, image size), wherever it was uploaded.
+  if (purpose === "asset") await post(`/assets/${id}/register`, folderId ? { folder_id: folderId } : {});
   return id;
 }
 
@@ -1224,4 +1231,68 @@ export interface PageDomain {
   last_error: string | null;
   created_at: string;
   records: { type: "TXT" | "CNAME"; name: string; value: string }[];
+}
+
+// ----- asset library (Phase 6) -----
+export interface AssetFolder {
+  id: string;
+  brand_id: string | null;
+  parent_id: string | null;
+  name: string;
+  created_at: string;
+}
+export interface Asset {
+  id: string;
+  brand_id: string | null;
+  filename: string;
+  mime_type: string;
+  size_bytes: number;
+  created_at: string;
+  name: string;
+  alt_text: string;
+  tags: string[];
+  folder_id: string | null;
+  width: number | null;
+  height: number | null;
+  in_library: boolean;
+}
+export interface AssetDetail extends Asset {
+  used_in: {
+    type: "email_template" | "saved_section" | "landing_page" | "brand_kit" | "campaign";
+    id: string;
+    name: string;
+  }[];
+}
+
+// ----- social -----
+export type SocialNetwork = "linkedin" | "facebook" | "instagram" | "x";
+export type SocialPostStatus = "draft" | "in_review" | "approved" | "archived";
+export interface SocialNetworkRules {
+  key: SocialNetwork;
+  label: string;
+  maxChars: number;
+  maxImages: number;
+  needsImage: boolean;
+}
+export interface SocialPost {
+  id: string;
+  brand_id: string;
+  networks: SocialNetwork[];
+  body: string;
+  media_file_ids: string[];
+  link_url: string | null;
+  scheduled_at: string | null;
+  status: SocialPostStatus;
+  issue_count: number;
+  review_note: string | null;
+  submitted_by: string | null;
+  submitted_at: string | null;
+  approved_by: string | null;
+  approved_at: string | null;
+  version: number;
+  created_at: string;
+  updated_at: string;
+}
+export interface SocialPostDetail extends SocialPost {
+  issues: ErrorDetail[];
 }

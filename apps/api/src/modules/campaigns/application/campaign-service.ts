@@ -11,6 +11,7 @@ import {
   type TenantContext,
 } from "../../../shared/context.js";
 import type { CampaignAudience, CampaignStatus, CampaignUtm } from "../../../shared/db-schema.js";
+import { sql } from "kysely";
 import { withTenant, type Db, type Tx } from "../../../shared/db.js";
 import { AppError, conflict, notFound, validation, type ErrorDetail } from "../../../shared/errors.js";
 import { newId } from "../../../shared/ids.js";
@@ -93,6 +94,16 @@ export class CampaignService {
     private readonly ports: CampaignPorts,
     private readonly checkLink: LinkChecker = createLinkChecker({ allowPrivate: false }),
   ) {}
+
+  /** Content module port (asset library): campaigns whose email uses the file. */
+  async usingFile(tx: Tx, fileId: string) {
+    const rows = await tx
+      .selectFrom("campaigns")
+      .select(["id", "name"])
+      .where(sql<boolean>`document::text LIKE ${`%${fileId}%`}`)
+      .execute();
+    return rows.map((r) => ({ type: "campaign" as const, id: r.id, name: r.name }));
+  }
 
   async list(
     ctx: TenantContext,

@@ -205,6 +205,19 @@ Function `app_find_message_by_provider_id(provider, id)` (SECURITY DEFINER) find
 | `campaigns.track_clicks` (default true), `track_opens` (default false), `send_time` (organization, contact_local) | campaigns | |
 | `campaign_recipients.send_at` | campaigns | When the email is due (contact-local sending); partial index (campaign_id, send_at) on pending rows |
 
+### Social posts — `database/migrations/0026_social_posts.up.sql` (Phase 6, SOC-01)
+
+| Table | Owner | Notes |
+|---|---|---|
+| `social_posts` | social | `brand_id` (same organization), `networks` (1–4 of linkedin, facebook, instagram, x), `body` (≤ 63,206), `media_file_ids` (≤ 10), `link_url`, `scheduled_at`, `status` (draft, in_review, approved, archived; `approved_at` set exactly when approved), `issue_count`, `review_note`, who submitted and approved and when, `version`. Index on (organization, scheduled_at) for the calendar. At most 5,000 per organization |
+
+### Asset library — `database/migrations/0025_assets.up.sql` (Phase 6, Content Studio)
+
+| Table | Owner | Notes |
+|---|---|---|
+| `asset_folders` | content | `brand_id` (null = shared), `parent_id` (same organization; deleting a parent cascades, but the API deletes only empty folders), `name` unique among siblings, case ignored. At most 500 per organization |
+| `assets` | content | One row per library file (`file_id` → `files`, cascade): `folder_id` (set null when the folder goes), `name`, `alt_text`, `tags` (≤ 20, lower case; GIN index), `width`, `height` (images) |
+
 ### Custom page domains — `database/migrations/0024_page_domains.up.sql` (Phase 5, slice 5c)
 
 | Table | Owner | Notes |

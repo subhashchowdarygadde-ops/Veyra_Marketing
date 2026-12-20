@@ -39,7 +39,12 @@ export const MODULES: ModuleDef[] = [
     phase: null,
     summary: "Sign-up forms, their submissions, and landing pages.",
   },
-  { slug: "social", label: "Social", phase: "Phase 6", summary: "Plan, schedule and publish social posts." },
+  {
+    slug: "social",
+    label: "Social",
+    phase: null,
+    summary: "Plan, review and approve social posts on a calendar.",
+  },
   {
     slug: "analytics",
     label: "Analytics",
@@ -83,6 +88,7 @@ export const AUDIENCE = [
 export const CONTENT = [
   { slug: "templates", label: "Email templates" },
   { slug: "saved-sections", label: "Saved sections" },
+  { slug: "assets", label: "Assets" },
   { slug: "brand-kits", label: "Brand kits" },
   { slug: "test-inbox", label: "Test inbox" },
 ];

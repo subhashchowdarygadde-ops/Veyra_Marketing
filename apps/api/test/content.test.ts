@@ -238,3 +238,23 @@ describe("email templates", () => {
     expectStatus(await viewer.client.req("PUT", `/brands/${o.defaultBrandId}/kit`, { font: "arial" }), 403);
   });
 });
+
+describe("brand kit social links (Phase 6)", () => {
+  it("stores https links per network and refuses anything else", async () => {
+    const links = [
+      { network: "instagram", url: "https://instagram.com/acme" },
+      { network: "website", url: "https://acme.example" },
+    ];
+    const updated = data(
+      await o.client.req("PUT", `/brands/${o.defaultBrandId}/kit`, { social_links: links }),
+    );
+    expect(updated.kit.social_links).toEqual(links);
+    const bad = await o.client.req("PUT", `/brands/${o.defaultBrandId}/kit`, {
+      social_links: [{ network: "myspace", url: "http://x" }],
+    });
+    expectStatus(bad, 422);
+    expect(bad.json().error.details.map((d: any) => d.field)).toEqual(
+      expect.arrayContaining(["social_links.0.network", "social_links.0.url"]),
+    );
+  });
+});

@@ -66,8 +66,10 @@ import { SiteService, TrackingService, siteRoutes, trackingRoutes } from "./modu
 import { FormService, PublicFormService, formsRoutes } from "./modules/forms/index.js";
 import {
   EmailRendering,
+  AssetService,
   PageDomainService,
   PageService,
+  assetRoutes,
   TemplateService,
   contentRoutes,
   publicPageRoutes,
@@ -103,6 +105,7 @@ import {
 } from "./modules/integrations/index.js";
 import { HomeService, homeRoutes } from "./modules/home/index.js";
 import { JourneyEngine, JourneyService, journeyRoutes } from "./modules/journeys/index.js";
+import { PostService, socialRoutes } from "./modules/social/index.js";
 import { createJourneyPorts } from "./journey-ports.js";
 
 export interface AppDeps {
@@ -316,6 +319,23 @@ export async function buildApp({
     campaignPorts,
     linkChecker ?? createLinkChecker({ allowPrivate: config.WEBHOOKS_ALLOW_PRIVATE }),
   );
+  const assets = new AssetService(db, {
+    head: async (orgId, fileId) => {
+      // The first 64 KB: enough for the headers that give an image's size.
+      const stream = await (await files.openInternal(orgId, fileId)).stream();
+      const chunks: Buffer[] = [];
+      let size = 0;
+      for await (const chunk of stream as AsyncIterable<Buffer>) {
+        chunks.push(chunk);
+        size += chunk.length;
+        if (size >= 65_536) break;
+      }
+      if ("destroy" in stream && typeof stream.destroy === "function") stream.destroy();
+      return Buffer.concat(chunks).subarray(0, 65_536);
+    },
+    removeFile: (ctx, fileId) => files.remove(ctx, fileId),
+    usages: [(tx, fileId) => campaigns.usingFile(tx, fileId)],
+  });
   const webhooks = new WebhookService(
     db,
     clock,
@@ -336,6 +356,7 @@ export async function buildApp({
     urls: { web: config.WEB_PUBLIC_URL, api: config.API_PUBLIC_URL, tracking: trackingUrl },
   });
   const journeys = new JourneyService(db, clock, journeyPorts);
+  const socialPosts = new PostService(db, clock);
   // The worker runs journeys; tests drive the same engine directly.
   const journeyEngine = new JourneyEngine(db, clock, journeyPorts);
   const home = new HomeService(db, clock, {
@@ -491,10 +512,12 @@ export async function buildApp({
         publicRateLimit: config.PUBLIC_RATE_LIMIT_PER_MINUTE,
       });
       contentRoutes(v1, { templates, pages, pageDomains });
+      assetRoutes(v1, assets);
       publicPageRoutes(v1, pages, config.PUBLIC_RATE_LIMIT_PER_MINUTE * 10);
       messagingRoutes(v1, { domains, senders, messaging, policies, delivery, engagement });
       campaignRoutes(v1, { campaigns });
       journeyRoutes(v1, { journeys });
+      socialRoutes(v1, { posts: socialPosts });
       integrationRoutes(v1, { webhooks });
       homeRoutes(v1, { home });
     },
@@ -536,6 +559,7 @@ export async function buildApp({
       templates,
       pages,
       pageDomains,
+      assets,
       domains,
       senders,
       messaging,

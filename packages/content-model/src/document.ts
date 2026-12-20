@@ -94,6 +94,9 @@ export const LogoBlock = z
   })
   .strict();
 
+/** The brand kit's social links, as a row of text links (no remote icons, so nothing to track). */
+export const SocialBlock = z.object({ ...base, type: z.literal("social"), align: Align }).strict();
+
 export const DividerBlock = z
   .object({
     ...base,
@@ -131,6 +134,7 @@ export const Block = z.discriminatedUnion("type", [
   ButtonBlock,
   ImageBlock,
   LogoBlock,
+  SocialBlock,
   DividerBlock,
   SpacerBlock,
   HtmlBlock,
@@ -153,6 +157,7 @@ export const BLOCK_TARGETS: Record<BlockType, readonly ContentTarget[]> = {
   button: ["email", "page"],
   image: ["email", "page"],
   logo: ["email", "page"],
+  social: ["email", "page"],
   divider: ["email", "page"],
   spacer: ["email", "page"],
   html: ["email", "page"],
@@ -202,9 +207,31 @@ export const PageDocument = EmailDocument.extend({
 export type PageDocument = z.infer<typeof PageDocument>;
 
 /** Brand kit basics (brands.kit): used for the logo block, footer and default colours. */
+export const SOCIAL_NETWORKS = {
+  website: "Website",
+  facebook: "Facebook",
+  instagram: "Instagram",
+  linkedin: "LinkedIn",
+  x: "X",
+  youtube: "YouTube",
+  tiktok: "TikTok",
+  whatsapp: "WhatsApp",
+} as const;
+export type SocialNetwork = keyof typeof SOCIAL_NETWORKS;
+export const SocialLink = z
+  .object({
+    network: z.enum(Object.keys(SOCIAL_NETWORKS) as [SocialNetwork, ...SocialNetwork[]]),
+    url: z
+      .string()
+      .max(LIMITS.url)
+      .regex(/^https:\/\/[^\s"'<>]+$/, "Use a full https:// address"),
+  })
+  .strict();
+
 export const BrandKit = z
   .object({
     logo_file_id: z.uuid().nullable(),
+    social_links: z.array(SocialLink).max(8),
     primary_color: Color,
     text_color: Color,
     background_color: Color,
@@ -215,6 +242,7 @@ export type BrandKit = z.infer<typeof BrandKit>;
 
 export const DEFAULT_BRAND_KIT: BrandKit = {
   logo_file_id: null,
+  social_links: [],
   primary_color: "#4f46e5",
   text_color: "#1f2937",
   background_color: "#f3f4f6",
@@ -264,6 +292,8 @@ export function defaultBlock(type: BlockType, kit: BrandKit = DEFAULT_BRAND_KIT)
       return { id, type, file_id: null, src: null, alt: "", width: null, url: null, align: "center" };
     case "logo":
       return { id, type, width: 160, align: "center", url: null };
+    case "social":
+      return { id, type, align: "center" };
     case "divider":
       return { id, type, color: "#e5e7eb", thickness: 1 };
     case "spacer":

@@ -1,6 +1,7 @@
 import {
   BLOCK_TARGETS,
   FONT_STACKS,
+  SOCIAL_NETWORKS,
   blocksOf,
   type Block,
   type PageDocument,
@@ -110,6 +111,10 @@ export function validatePage(doc: PageDocument, seo: PageSeo, opts: PageOptions)
           issues.push({ path, message: "Add a logo to the brand kit first" });
         link(path, b.url, false);
         break;
+      case "social":
+        if (opts.brand.kit.social_links.length === 0)
+          issues.push({ path, message: "Add social links to the brand kit first" });
+        break;
       case "html":
         noLiquid(path, b.html);
         links(path, b.html);
@@ -172,6 +177,15 @@ export function renderPage(doc: PageDocument, opts: PageOptions): RenderedPage {
         if (!src) return "";
         const img = `<img src="${attr(src)}" alt="${attr(opts.brand.name)}" width="${b.width}" />`;
         return `<p class="vp-img" style="${textAlign(b.align)}">${b.url ? `<a href="${href(b.url)}">${img}</a>` : img}</p>`;
+      }
+      case "social": {
+        const links = opts.brand.kit.social_links
+          .map(
+            (l) =>
+              `<a href="${href(l.url)}" style="color:${color(null, opts.brand.kit.primary_color)}" rel="noopener">${SOCIAL_NETWORKS[l.network]}</a>`,
+          )
+          .join(" &middot; ");
+        return links ? `<p style="${textAlign(b.align)}">${links}</p>` : "";
       }
       case "divider":
         return `<hr class="vp-hr" style="border-top:${b.thickness}px solid ${color(b.color, "#e5e7eb")}" />`;

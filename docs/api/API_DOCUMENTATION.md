@@ -328,6 +328,31 @@ Permissions: `forms.read` to read, `forms.write` to change and publish. Pages be
 | GET | `/public/pages/{organization slug}/{page slug}` | Public, no credentials. The live version: `title`, `description`, `og_image_url`, `canonical_url`, `noindex`, `html` (rendered and sanitised), `forms` (public keys), `brand_name`, `url`, `id`. `404` when there is no live page |
 | POST | `/public/pages/{organization slug}/{page slug}/view` | Public. `{ referrer?, utm_source? }` → 204. Sent by the live page in the visitor's browser; counted without cookies; crawlers and link previews are ignored |
 
+### Asset library (Phase 6; read `content.read`, change `assets.write`)
+| Method | Path | Notes |
+|---|---|---|
+| GET / POST | `/asset-folders` | POST `{ name, brand_id (null = shared, needs all brands), parent_id? }` → 201; a child is in its parent's brand; at most 4 levels; `409` on a name already used among its siblings |
+| PATCH / DELETE | `/asset-folders/{id}` | PATCH `{ name }`. DELETE only when the folder is empty (`409` otherwise) |
+| GET | `/assets` | `?limit (≤ 100)&cursor&brand_id&folder_id (id or "none")&q&tag&kind (image\|document)`. Every uploaded asset file the caller's brands can see, newest first, with `name`, `alt_text`, `tags`, `folder_id`, `width`, `height`, `in_library` |
+| GET | `/assets/{file id}` | Adds `used_in: [{ type: email_template \| saved_section \| landing_page \| brand_kit \| campaign, id, name }]` |
+| POST | `/assets/{file id}/register` | `{ folder_id? }`. Adds an uploaded file to the library (name from the file name, image size read from the file's header). Safe to repeat; the web app calls it after every asset upload |
+| PATCH | `/assets/{file id}` | `{ name?, alt_text?, tags?, folder_id? }`. Tags are lower-cased and de-duplicated |
+| DELETE | `/assets/{file id}` | `409` with one detail per place that uses the file; otherwise the file is deleted |
+
+### Social posts (Phase 6, SOC-01; read `social.read`, write `social.write`, approve `social.publish`)
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/social-networks` | Each network's `key`, `label`, `maxChars`, `maxImages`, `needsImage` |
+| POST | `/social-networks/count` | `{ body, link_url? }` → characters per network as each network counts them (X: every link counts 23) |
+| GET / POST | `/social-posts` | GET `?from&to&brand_id&status` (with `from` and `to`: posts in that window plus unscheduled ones; archived only with `status=archived`). POST `{ brand_id, networks (1–4 of linkedin, facebook, instagram, x), body?, media_file_ids? (uploaded asset images of the brand or shared), link_url? (https), scheduled_at? (future) }` → 201 |
+| GET / PATCH | `/social-posts/{id}` | GET adds `issues` (what stops review). PATCH any of the POST fields except `brand_id`, plus `version` (`409` when stale). Editing a post in review or approved moves it back to draft; `409` while archived |
+| POST | `/social-posts/{id}/submit` | Draft → in review; `422` with the issues while it breaks a network's rules |
+| POST | `/social-posts/{id}/approve` | In review → approved; `403` for the person who sent it for review |
+| POST | `/social-posts/{id}/request-changes` | `{ note }`. In review → draft with the note |
+| POST | `/social-posts/{id}/archive`, `/restore` | Restore returns it as a draft |
+
+Nothing here publishes to a network: that needs connected accounts (later).
+
 ### Custom page domains (Phase 5c; read `forms.read`, change `channels.manage`)
 | Method | Path | Notes |
 |---|---|---|
