@@ -1012,6 +1012,81 @@ export interface LinkChecksTable {
   checked_at: Generated<Date>;
 }
 
+// ===================================================================== journeys (0017)
+export type JourneyStatus = "draft" | "active" | "paused" | "archived";
+export type JourneyRunStatus =
+  "active" | "waiting" | "completed" | "exited" | "goal_reached" | "failed" | "cancelled";
+export type JourneyStepOutcome = "done" | "skipped" | "waiting" | "failed" | "goal" | "exited";
+
+export interface JourneysTable {
+  id: string;
+  organization_id: string;
+  brand_id: string;
+  name: string;
+  description: string | null;
+  status: Generated<JourneyStatus>;
+  draft: Json;
+  published_version_id: string | null;
+  trigger_type: string | null;
+  version: Generated<number>;
+  created_by: string | null;
+  created_at: Generated<Date>;
+  updated_at: Generated<Date>;
+  archived_at: Date | null;
+}
+
+export interface JourneyVersionsTable {
+  id: string;
+  organization_id: string;
+  journey_id: string;
+  number: number;
+  definition: Json;
+  published_by: string | null;
+  published_at: Generated<Date>;
+}
+
+export interface JourneyRunsTable {
+  id: string;
+  organization_id: string;
+  journey_id: string;
+  version_id: string;
+  contact_id: string;
+  status: Generated<JourneyRunStatus>;
+  current_node: string | null;
+  step_seq: Generated<number>;
+  wake_at: Date | null;
+  trigger_event_id: string | null;
+  end_reason: string | null;
+  entered_at: Generated<Date>;
+  ended_at: Date | null;
+  updated_at: Generated<Date>;
+}
+
+export interface JourneyRunStepsTable {
+  id: string;
+  organization_id: string;
+  run_id: string;
+  seq: number;
+  node_id: string;
+  node_type: string;
+  outcome: JourneyStepOutcome;
+  reason: string | null;
+  next_node: string | null;
+  message_id: string | null;
+  attempt: Generated<number>;
+  occurred_at: Generated<Date>;
+}
+
+export interface JourneyWaitsTable {
+  run_id: string;
+  organization_id: string;
+  contact_id: string;
+  node_id: string;
+  event_type: string;
+  timeout_at: Date;
+  created_at: Generated<Date>;
+}
+
 export interface Database {
   users: UsersTable;
   user_tokens: UserTokensTable;
@@ -1082,4 +1157,9 @@ export interface Database {
   campaign_recipients: CampaignRecipientsTable;
   campaign_reviews: CampaignReviewsTable;
   link_checks: LinkChecksTable;
+  journeys: JourneysTable;
+  journey_versions: JourneyVersionsTable;
+  journey_runs: JourneyRunsTable;
+  journey_run_steps: JourneyRunStepsTable;
+  journey_waits: JourneyWaitsTable;
 }

@@ -258,14 +258,25 @@ Exclusion reasons: `excluded_audience`, `no_email`, `unsubscribed`, `no_consent`
 | POST | `/webhooks/providers/{provider}/{connection_id}` | Provider callbacks; signature verified; stored then processed |
 | GET | `/campaigns/{id}/report`, `/campaigns/{id}/links` | Phase 3d (report and link clicks) |
 
-### Journeys
-| Method | Path |
-|---|---|
-| GET/POST/PATCH | `/journeys`, `/journeys/{id}` (draft definition) |
-| POST | `/journeys/{id}/validate`, `/publish`, `/pause`, `/resume`, `/archive`, `/test-run` |
-| GET | `/journeys/{id}/versions`, `/journeys/{id}/report`, `/journeys/{id}/runs?status=failed`, `/journey-runs/{id}` (trace) |
-| POST | `/journey-runs/{id}/retry`, `/journey-runs/{id}/cancel` |
-| GET | `/playbooks` |
+### Journeys (Phase 4 slice 4a, built)
+
+The definition's shape is in `apps/api/src/modules/journeys/domain/definition.ts` (ARCHITECTURE.md §32).
+
+| Method | Path | Permission | Notes |
+|---|---|---|---|
+| GET | `/journeys` | journeys.read | `?status=draft\|active\|paused\|archived` (default: all but archived), `?brand_id=`. Each with `published_version` (number) and `active_runs` |
+| POST | `/journeys` | journeys.write | `{ name, brand_id, description? }` → `201` draft with an empty definition. At most 1,000 journeys that are not archived |
+| GET | `/journeys/{id}` | journeys.read | The journey with `draft`, structural `issues`, `published_version { id, number, published_at }` and `active_runs` |
+| PATCH | `/journeys/{id}` | journeys.write | `{ name?, description?, draft?, version? }`. A draft that does not match the schema → `422` with the paths; a stale `version` → `409`; archived → `409 invalid_state_transition` |
+| POST | `/journeys/{id}/validate` | journeys.read | `{ issues: [{ node_id, path, message }] }`, including missing or foreign tags, lists, segments, forms, campaigns, templates and senders |
+| POST | `/journeys/{id}/publish` | journeys.publish | New immutable version with the emails' content copied in; status becomes `active` (a paused journey stays paused). Any issue → `422` |
+| POST | `/journeys/{id}/pause`, `/resume`, `/archive` | journeys.publish | Pause only when active, resume only when paused; archive only a draft or paused journey (its runs end as cancelled) |
+| GET | `/journeys/{id}/versions` | journeys.read | Newest first, with `definition` and `active_runs` per version |
+| GET | `/journeys/{id}/runs` | journeys.read | `?status=`, `?contact_id=`, `?limit=` (≤ 500): runs with contact email, version, status, current step, `wake_at`, `end_reason` |
+| GET | `/journey-runs/{id}` | journeys.read | Trace: the run with every step (`seq, node_id, node_type, outcome, reason, next_node, message_id, attempt, occurred_at`) and the event it waits for, if any |
+| POST | `/journey-runs/{id}/cancel` | journeys.publish | Ends a run in progress as cancelled; a run that already ended → `409` |
+
+Planned: `/journeys/{id}/test-run`, `/journeys/{id}/report`, `/journey-runs/{id}/retry` (4c and 4d), `/playbooks` (4d).
 
 ### Webhooks (Phase 3 slice 3d part 2, built)
 

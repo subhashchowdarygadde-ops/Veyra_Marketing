@@ -1,0 +1,565 @@
+import { starterDocument } from "@veyra-marketing/content-model";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { JourneyEngine, emptyDefinition, validate, type Node } from "../src/modules/journeys/index.js";
+import { Definition, nextTimeOfDay } from "../src/modules/journeys/domain/definition.js";
+import { DAY, HOUR } from "../src/shared/clock.js";
+import {
+  Client,
+  addMember,
+  createTestEnv,
+  data,
+  expectStatus,
+  ownerWithOrg,
+  type TestEnv,
+} from "./helpers.js";
+
+/**
+ * Journeys (Phase 4 slice 4a): the definition and its validator, drafts and immutable published
+ * versions, entry rules, the engine's steps, waits, conditions, goals and failures, and the brief's
+ * e-book journey (J4) at the API level.
+ */
+
+let env: TestEnv;
+let anon: Client;
+
+beforeAll(async () => {
+  env = await createTestEnv({ DNS_TEST_DOMAINS: "true" });
+  anon = new Client(env.app);
+});
+afterAll(async () => env?.close());
+
+// Each test moves the clock forward through waits; the next one starts at the real time again, as
+// the domain events it routes carry the database's time.
+let advanced = 0;
+const advance = (ms: number) => {
+  env.clock.advance(ms);
+  advanced += ms;
+};
+/** API calls run at the real time: sessions expire when the clock jumps days ahead. */
+async function realTime<T>(fn: () => Promise<T>): Promise<T> {
+  env.clock.advance(-advanced);
+  try {
+    return await fn();
+  } finally {
+    env.clock.advance(advanced);
+  }
+}
+afterEach(() => {
+  env.clock.advance(-advanced);
+  advanced = 0;
+});
+
+const engine = () => env.services.journeyEngine;
+
+function readyDoc() {
+  const d = starterDocument();
+  for (const s of d.sections)
+    for (const c of s.columns) {
+      c.blocks = c.blocks.filter((b) => b.type !== "logo");
+      for (const b of c.blocks) if (b.type === "button") b.url = "https://shop.example.com/offer";
+    }
+  return d;
+}
+
+/** An organization ready to send, with a template and a published form with email consent. */
+async function setup(name: string) {
+  const o = await ownerWithOrg(env, name);
+  const domain = `${name.toLowerCase().replace(/[^a-z]/g, "")}.test`;
+  expectStatus(await o.client.post("/sending-domains", { domain }), 201);
+  const sender = data(
+    await o.client.post("/sender-identities", {
+      from_name: name,
+      from_email: `news@${domain}`,
+      brand_id: null,
+    }),
+  );
+  expectStatus(
+    await o.client.patch(`/brands/${o.defaultBrandId}`, {
+      footer_address: { lines: ["Hauptstraße 1"], city: "Berlin", postal_code: "10115", country: "DE" },
+    }),
+    200,
+  );
+  const template = async (subject: string) =>
+    data(
+      await o.client.post("/email-templates", {
+        name: subject,
+        brand_id: o.defaultBrandId,
+        subject,
+        preheader: "",
+        document: readyDoc(),
+      }),
+    ).id as string;
+  const form = data(
+    await o.client.post("/forms", {
+      name: "E-book",
+      brand_id: o.defaultBrandId,
+      definition: {
+        title: "Get the e-book",
+        submit_label: "Send it",
+        fields: [
+          { id: "email", type: "email", label: "Email", required: true, maps_to: "email" },
+          {
+            id: "news",
+            type: "consent",
+            label: "News",
+            consent: { channel: "email", topic_id: null, text: "Send me news by email." },
+          },
+        ],
+      },
+      settings: {},
+    }),
+  );
+  expectStatus(await o.client.post(`/forms/${form.id}/publish`), 200);
+  const tag = data(await o.client.post("/tags", { name: "ebook" })).id as string;
+  const submit = async (email: string) => {
+    const res = await anon.req("POST", `/public/forms/${form.public_key}/submit`, {
+      values: { email, news: true },
+      elapsed_ms: 5000,
+    });
+    expect(res.statusCode).toBeLessThan(300);
+    const contacts = data<any[]>(await o.client.get(`/contacts?q=${encodeURIComponent(email)}`));
+    return contacts[0].id as string;
+  };
+  return { ...o, senderId: sender.id as string, template, formId: form.id as string, tag, submit };
+}
+type Org = Awaited<ReturnType<typeof setup>>;
+
+/** Routes every pending domain event (as the worker's every-minute job does). */
+async function route() {
+  const total = { entered: 0, resumed: 0 };
+  for (let i = 0; i < 50; i++) {
+    const r = await engine().route(5000);
+    total.entered += r.entered;
+    total.resumed += r.resumed;
+    if (r.events === 0) break;
+  }
+  return total;
+}
+
+async function runsOf(o: Org, journeyId: string) {
+  return realTime(async () => data<any[]>(await o.client.get(`/journeys/${journeyId}/runs`)));
+}
+
+async function trace(o: Org, runId: string) {
+  return realTime(async () => data<any>(await o.client.get(`/journey-runs/${runId}`)));
+}
+
+async function journey(o: Org, def: Partial<Definition>, publish = true) {
+  const j = data(
+    await o.client.post("/journeys", { name: `Journey ${Math.random()}`, brand_id: o.defaultBrandId }),
+  );
+  const saved = await o.client.patch(`/journeys/${j.id}`, { draft: { ...emptyDefinition(), ...def } });
+  expectStatus(saved, 200);
+  if (publish) expectStatus(await o.client.post(`/journeys/${j.id}/publish`), 200);
+  return data(saved) as { id: string; version: number };
+}
+
+const email = (id: string, template: string, sender: string, next: string | null): Node => ({
+  id,
+  type: "send_email",
+  template_id: template,
+  sender_identity_id: sender,
+  track_clicks: true,
+  track_opens: false,
+  next,
+});
+
+describe("journey definitions", () => {
+  const base = { ...emptyDefinition(), trigger: { type: "contact_created" as const } };
+
+  it("finds loops, unreachable steps, missing links and email references", () => {
+    const d = Definition.parse({
+      ...base,
+      start: "a",
+      nodes: [
+        { id: "a", type: "wait", duration: { amount: 1, unit: "days" }, next: "b" },
+        {
+          id: "b",
+          type: "condition",
+          condition: { type: "clicked_email", node_id: "a" },
+          yes: "a",
+          no: "zz",
+        },
+        { id: "c", type: "exit" },
+      ],
+    });
+    const messages = validate(d).map((i) => i.message);
+    expect(messages).toEqual(
+      expect.arrayContaining([
+        "Goes to a step that does not exist (zz)",
+        '"a" is not an email step of this journey',
+        "Steps cannot lead back to an earlier step",
+        "Nothing leads to this step",
+      ]),
+    );
+  });
+
+  it("asks for a trigger and a first step", () => {
+    expect(validate(emptyDefinition()).map((i) => i.path)).toEqual(["trigger", "nodes"]);
+  });
+
+  it("finds the next time of day in a time zone, on the chosen weekdays", () => {
+    // Thursday 17 Dec 2026, 09:00 UTC = 14:30 in Kolkata.
+    const from = new Date("2026-12-17T09:00:00Z");
+    expect(nextTimeOfDay(from, "15:00", [], "Asia/Kolkata").toISOString()).toBe("2026-12-17T09:30:00.000Z");
+    expect(nextTimeOfDay(from, "09:00", [], "Asia/Kolkata").toISOString()).toBe("2026-12-18T03:30:00.000Z");
+    expect(nextTimeOfDay(from, "09:00", ["mon"], "Europe/Berlin").toISOString()).toBe(
+      "2026-12-21T08:00:00.000Z",
+    );
+  });
+});
+
+describe("drafts and versions", () => {
+  it("saves drafts with a version check, validates references and publishes immutable versions", async () => {
+    const o = await setup("Drafts Co");
+    const t = await o.template("Welcome");
+    const j = data(await o.client.post("/journeys", { name: "Welcome", brand_id: o.defaultBrandId }));
+    expect(j).toMatchObject({ status: "draft", published_version: null, version: 1 });
+    expect(j.issues.length).toBeGreaterThan(0);
+
+    const missing = "00000000-0000-4000-8000-000000000001";
+    const draft = {
+      ...emptyDefinition(),
+      trigger: { type: "tag_added", tag_id: missing },
+      start: "send",
+      nodes: [email("send", t, o.senderId, null)],
+    };
+    const saved = data(await o.client.patch(`/journeys/${j.id}`, { draft, version: 1 }));
+    expect(saved.version).toBe(2);
+    expectStatus(await o.client.patch(`/journeys/${j.id}`, { name: "Old", version: 1 }), 409);
+    expectStatus(
+      await o.client.patch(`/journeys/${j.id}`, { draft: { ...draft, nodes: [{ id: "x", type: "nope" }] } }),
+      422,
+    );
+
+    const v = data(await o.client.post(`/journeys/${j.id}/validate`));
+    expect(v.issues.map((i: any) => i.message)).toEqual([
+      `Tag ${missing} is missing, archived or belongs to another brand`,
+    ]);
+    expectStatus(await o.client.post(`/journeys/${j.id}/publish`), 422);
+
+    expectStatus(
+      await o.client.patch(`/journeys/${j.id}`, {
+        draft: { ...draft, trigger: { type: "tag_added", tag_id: o.tag } },
+      }),
+      200,
+    );
+    const published = data(await o.client.post(`/journeys/${j.id}/publish`));
+    expect(published).toMatchObject({
+      status: "active",
+      trigger_type: "tag_added",
+      published_version: { number: 1 },
+    });
+
+    // The version holds the email as it was; changing the template later does not change it.
+    expectStatus(await o.client.patch(`/email-templates/${t}`, { subject: "Changed" }), 200);
+    const versions = data<any[]>(await o.client.get(`/journeys/${j.id}/versions`));
+    expect(versions).toHaveLength(1);
+    expect(versions[0].definition.nodes[0].content.subject).toBe("Welcome");
+
+    const list = data<any[]>(await o.client.get("/journeys"));
+    expect(list.find((x) => x.id === j.id)).toMatchObject({ published_version: 1, active_runs: 0 });
+    const audit = await env.owner.query(
+      "SELECT action FROM audit_logs WHERE subject_id = $1 ORDER BY occurred_at",
+      [j.id],
+    );
+    expect(audit.rows.map((r) => r.action)).toEqual([
+      "journey.created",
+      "journey.updated",
+      "journey.updated",
+      "journey.published",
+    ]);
+  });
+
+  it("needs journeys.publish to publish, and hides journeys of other brands", async () => {
+    const o = await setup("Perms Co");
+    const j = await journey(
+      o,
+      { trigger: { type: "contact_created" }, start: "end", nodes: [{ id: "end", type: "exit" }] },
+      false,
+    );
+    const viewer = await addMember(env, o.client, "viewer");
+    expectStatus(await viewer.client.get(`/journeys/${j.id}`), 200);
+    expectStatus(await viewer.client.post(`/journeys/${j.id}/publish`), 403);
+    const brand = data(await o.client.post("/brands", { name: "Other brand" }));
+    const scoped = await addMember(env, o.client, "marketing_manager", {
+      brand_access: "selected",
+      brand_ids: [brand.id],
+    });
+    expectStatus(await scoped.client.get(`/journeys/${j.id}`), 404);
+  });
+});
+
+describe("the e-book journey (J4)", () => {
+  it("runs form → tag → email → wait → branch on click → email → wait → goal, step by step", async () => {
+    const o = await setup("Ebook Co");
+    const [first, clicked, notClicked] = [
+      await o.template("Your e-book"),
+      await o.template("Great, more for you"),
+      await o.template("Did you see it?"),
+    ];
+    const j = await journey(o, {
+      trigger: { type: "form_submitted", form_id: o.formId },
+      goal: { type: "lifecycle_stage", in: ["customer"] },
+      start: "tag",
+      nodes: [
+        { id: "tag", type: "add_tag", tag_id: o.tag, next: "ebook" },
+        email("ebook", first, o.senderId, "wait2"),
+        { id: "wait2", type: "wait", duration: { amount: 2, unit: "days" }, next: "clicked" },
+        {
+          id: "clicked",
+          type: "condition",
+          condition: { type: "clicked_email", node_id: "ebook" },
+          yes: "more",
+          no: "nudge",
+        },
+        email("more", clicked, o.senderId, "wait3"),
+        email("nudge", notClicked, o.senderId, "wait3"),
+        { id: "wait3", type: "wait", duration: { amount: 3, unit: "days" }, next: null },
+      ],
+    });
+
+    const emailA = `a.${Date.now()}@example.org`;
+    const a = await o.submit(emailA);
+    const b = await o.submit(`b.${Date.now()}@example.org`);
+    expect((await route()).entered).toBe(2);
+    const runs = await runsOf(o, j.id);
+    const runA = runs.find((r) => r.contact_id === a)!;
+    const runB = runs.find((r) => r.contact_id === b)!;
+    expect(runA).toMatchObject({ status: "active", version: 1, current_node: "tag" });
+
+    expect(await engine().step(o.orgId, runA.id)).toMatch(/^waiting until/);
+    expect(await engine().step(o.orgId, runB.id)).toMatch(/^waiting until/);
+    let t = await trace(o, runA.id);
+    expect(t.steps.map((s: any) => [s.node_id, s.outcome, s.reason])).toEqual([
+      ["tag", "done", "Tag added"],
+      ["ebook", "done", "Email queued"],
+      ["wait2", "waiting", "Waiting"],
+    ]);
+    expect(t).toMatchObject({ status: "waiting", current_node: "wait2" });
+    const msgA = t.steps[1].message_id;
+    const msg = await env.owner.query(
+      "SELECT source_type, source_id, idempotency_key, subject FROM messages WHERE id = $1",
+      [msgA],
+    );
+    expect(msg.rows[0]).toMatchObject({
+      source_type: "journey",
+      source_id: j.id,
+      idempotency_key: `journey:${runA.id}:ebook`,
+      subject: "Your e-book",
+    });
+    const tags = data<any>(await o.client.get(`/contacts/${a}`)).tags.map((x: any) => x.id);
+    expect(tags).toContain(o.tag);
+
+    // A clicks the first email; B does not.
+    await env.owner.query("UPDATE messages SET first_clicked_at = now() WHERE id = $1", [msgA]);
+    expect(await engine().step(o.orgId, runA.id)).toBe("skipped (not due)");
+    advance(2 * DAY + HOUR);
+    await engine().step(o.orgId, runA.id);
+    await engine().step(o.orgId, runB.id);
+    t = await trace(o, runA.id);
+    expect(t.steps.slice(3).map((s: any) => [s.node_id, s.outcome, s.reason])).toEqual([
+      ["wait2", "done", "Waited"],
+      ["clicked", "done", "Yes"],
+      ["more", "done", "Email queued"],
+      ["wait3", "waiting", "Waiting"],
+    ]);
+    const tb = await trace(o, runB.id);
+    expect(tb.steps.slice(3).map((s: any) => [s.node_id, s.reason])).toEqual([
+      ["wait2", "Waited"],
+      ["clicked", "No"],
+      ["nudge", "Email queued"],
+      ["wait3", "Waiting"],
+    ]);
+
+    // A becomes a customer: the goal ends the run. B reaches the end.
+    await realTime(async () =>
+      expectStatus(await o.client.patch(`/contacts/${a}`, { lifecycle_stage: "customer" }), 200),
+    );
+    advance(3 * DAY + HOUR);
+    expect(await engine().step(o.orgId, runA.id)).toBe("goal reached");
+    expect(await engine().step(o.orgId, runB.id)).toBe("completed");
+    expect((await trace(o, runA.id)).status).toBe("goal_reached");
+    expect(await trace(o, runB.id)).toMatchObject({
+      status: "completed",
+      end_reason: "Reached the end of the journey",
+    });
+
+    const events = await env.owner.query(
+      "SELECT event_type, count(*)::int AS n FROM outbox_events WHERE organization_id = $1 AND event_type LIKE 'journey.%' GROUP BY 1 ORDER BY 1",
+      [o.orgId],
+    );
+    expect(events.rows).toEqual([
+      { event_type: "journey.entered", n: 2 },
+      { event_type: "journey.exited", n: 1 },
+      { event_type: "journey.goal_reached", n: 1 },
+      { event_type: "journey.published", n: 1 },
+    ]);
+
+    // Entry rule "once": submitting the form again does not start a second run.
+    await realTime(() => o.submit(emailA));
+    expect((await route()).entered).toBe(0);
+  });
+});
+
+describe("the engine", () => {
+  it("keeps contacts on the version they entered when a new version is published (JRN-06)", async () => {
+    const o = await setup("Versions Co");
+    const j = await journey(o, {
+      trigger: { type: "form_submitted", form_id: o.formId },
+      start: "wait",
+      nodes: [
+        { id: "wait", type: "wait", duration: { amount: 2, unit: "days" }, next: "tag" },
+        { id: "tag", type: "add_tag", tag_id: o.tag, next: null },
+      ],
+    });
+    const early = await o.submit(`early.${Date.now()}@example.org`);
+    await route();
+    const [r1] = await runsOf(o, j.id);
+    expect(await engine().step(o.orgId, r1.id)).toMatch(/^waiting/);
+
+    // v2 removes the wait.
+    expectStatus(
+      await o.client.patch(`/journeys/${j.id}`, {
+        draft: {
+          ...emptyDefinition(),
+          trigger: { type: "form_submitted", form_id: o.formId },
+          start: "tag",
+          nodes: [{ id: "tag", type: "add_tag", tag_id: o.tag, next: null }],
+        },
+      }),
+      200,
+    );
+    expectStatus(await o.client.post(`/journeys/${j.id}/publish`), 200);
+    const late = await o.submit(`late.${Date.now()}@example.org`);
+    await route();
+    const runs = await runsOf(o, j.id);
+    const r2 = runs.find((r) => r.contact_id === late)!;
+    expect(r2.version).toBe(2);
+    expect(await engine().step(o.orgId, r2.id)).toBe("completed");
+    expect(runs.find((r) => r.contact_id === early)).toMatchObject({ version: 1, status: "waiting" });
+    const versions = data<any[]>(await o.client.get(`/journeys/${j.id}/versions`));
+    expect(versions.map((v) => [v.number, v.active_runs])).toEqual([
+      [2, 0],
+      [1, 1],
+    ]);
+    advance(2 * DAY + HOUR);
+    expect(await engine().step(o.orgId, r1.id)).toBe("completed");
+    expect((await trace(o, r1.id)).steps.map((s: any) => s.node_id)).toEqual(["wait", "wait", "tag"]);
+  });
+
+  it("waits for an event until it happens or the timeout, and skips emails a contact may not get", async () => {
+    const o = await setup("Waits Co");
+    const t = await o.template("Hello");
+    const vip = data(await o.client.post("/tags", { name: "vip" })).id;
+    const j = await journey(o, {
+      trigger: { type: "tag_added", tag_id: o.tag },
+      entry: { mode: "every_time", period_days: null },
+      start: "await",
+      nodes: [
+        {
+          id: "await",
+          type: "wait_for_event",
+          event: { type: "tag_added", tag_id: vip },
+          timeout: { amount: 1, unit: "days" },
+          next: "hello",
+          timeout_next: "gone",
+        },
+        email("hello", t, o.senderId, null),
+        { id: "gone", type: "exit" },
+      ],
+    });
+    // Contacts created through the API have no consent: the email is skipped with the reason.
+    const c1 = data(await o.client.post("/contacts", { email: `w1.${Date.now()}@example.org` })).id;
+    const c2 = data(await o.client.post("/contacts", { email: `w2.${Date.now()}@example.org` })).id;
+    for (const c of [c1, c2]) expectStatus(await o.client.post(`/contacts/${c}/tags`, { add: [o.tag] }), 200);
+    expect((await route()).entered).toBe(2);
+    const runs = await runsOf(o, j.id);
+    for (const r of runs) expect(await engine().step(o.orgId, r.id)).toMatch(/^waiting until/);
+    const r1 = runs.find((r) => r.contact_id === c1)!;
+    const r2 = runs.find((r) => r.contact_id === c2)!;
+    expect((await trace(o, r1.id)).wait).toMatchObject({ node_id: "await", event_type: "contact.tag_added" });
+
+    expectStatus(await o.client.post(`/contacts/${c1}/tags`, { add: [vip] }), 200);
+    expect((await route()).resumed).toBe(1);
+    expect(await engine().step(o.orgId, r1.id)).toBe("completed");
+    const t1 = await trace(o, r1.id);
+    expect(t1.steps.map((s: any) => [s.node_id, s.outcome, s.reason])).toEqual([
+      ["await", "waiting", "Waiting for tag added"],
+      ["await", "done", "The event happened"],
+      ["hello", "skipped", expect.any(String)],
+    ]);
+    expect(t1.wait).toBeNull();
+
+    advance(DAY + HOUR);
+    expect(await engine().step(o.orgId, r2.id)).toBe("exited");
+    expect((await trace(o, r2.id)).steps.map((s: any) => s.reason)).toEqual([
+      "Waiting for tag added",
+      "Timed out: the event did not happen",
+      "Reached an exit step",
+    ]);
+  });
+
+  it("holds runs while the journey is paused, retries failing steps and then stops the run as failed", async () => {
+    const o = await setup("Failures Co");
+    const t = await o.template("Hello");
+    const j = await journey(o, {
+      trigger: { type: "form_submitted", form_id: o.formId },
+      start: "hello",
+      nodes: [email("hello", t, o.senderId, null)],
+    });
+    await o.submit(`f.${Date.now()}@example.org`);
+    await route();
+    const [run] = await runsOf(o, j.id);
+
+    expectStatus(await o.client.post(`/journeys/${j.id}/pause`), 200);
+    expect(await engine().step(o.orgId, run.id)).toBe("held (journey paused)");
+    expect((await o.submit(`g.${Date.now()}@example.org`)) && (await route()).entered).toBe(0);
+    expectStatus(await o.client.post(`/journeys/${j.id}/resume`), 200);
+    const job = await env.owner.query("SELECT 1 FROM graphile_worker.jobs WHERE key = $1", [
+      `journey-run:${run.id}`,
+    ]);
+    expect(job.rowCount).toBe(1);
+
+    const broken = new JourneyEngine(env.db, env.clock, {
+      ...env.services.journeyPorts,
+      queue: () => Promise.reject(new Error("provider down")),
+    });
+    await expect(broken.step(o.orgId, run.id)).rejects.toThrow("provider down");
+    expect((await trace(o, run.id)).steps).toEqual([]);
+    expect(await broken.step(o.orgId, run.id, { lastAttempt: true })).toBe("failed (provider down)");
+    const tr = await trace(o, run.id);
+    expect(tr.status).toBe("failed");
+    expect(tr.steps).toMatchObject([
+      { node_id: "hello", outcome: "failed", reason: "The step failed after 5 attempts: provider down" },
+    ]);
+    const failed = await env.owner.query(
+      "SELECT payload FROM outbox_events WHERE event_type = 'journey.step_failed' AND subject_id = $1",
+      [run.id],
+    );
+    expect(failed.rows[0].payload).toMatchObject({ node_id: "hello", run_id: run.id });
+
+    expectStatus(await o.client.post(`/journeys/${j.id}/archive`), 409);
+    expectStatus(await o.client.post(`/journeys/${j.id}/pause`), 200);
+    expect(data(await o.client.post(`/journeys/${j.id}/archive`)).status).toBe("archived");
+  });
+
+  it("cancels a run on request", async () => {
+    const o = await setup("Cancel Co");
+    const j = await journey(o, {
+      trigger: { type: "form_submitted", form_id: o.formId },
+      start: "wait",
+      nodes: [{ id: "wait", type: "wait", duration: { amount: 1, unit: "days" }, next: null }],
+    });
+    await o.submit(`c.${Date.now()}@example.org`);
+    await route();
+    const [run] = await runsOf(o, j.id);
+    await engine().step(o.orgId, run.id);
+    expect(data(await o.client.post(`/journey-runs/${run.id}/cancel`))).toMatchObject({
+      status: "cancelled",
+      end_reason: "Cancelled by a person",
+    });
+    expectStatus(await o.client.post(`/journey-runs/${run.id}/cancel`), 409);
+    expect(await engine().step(o.orgId, run.id)).toBe("skipped (cancelled)");
+  });
+});

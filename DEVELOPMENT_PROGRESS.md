@@ -3,7 +3,7 @@
 Statuses: **Not Started** · **Planned** · **In Progress** · **Implemented** · **Testing** · **Verified** · **Blocked**
 "Verified" means the listed tests were executed in CI and passed. "Implemented" without tests is never shown as Verified.
 
-Last updated: 20 Dec 2026 (Phase 3 slice 3d part 5: link reachability)
+Last updated: 20 Dec 2026 (Phase 4 slice 4a: journey engine and API)
 
 ## How to update this tracker
 - One row per feature (requirement ids from `docs/product/PRODUCT_REQUIREMENTS.md`).
@@ -116,15 +116,15 @@ Part 3 (1M-contact load test) imported 1,000,000 contacts and refreshed four seg
 | Outbound webhooks (endpoints, signature, fan-out from the outbox, retries for 72 h, auto switch-off, delivery log, replay, tests, secret rotation, protection against internal addresses) and Settings › Webhooks | INT-03 | Verified (PR #17, CI passed: webhooks 9 / 9, isolation, worker config, E2E). Limitations: no staff alert when an endpoint is switched off yet (notifications) |
 | Home v1: needs-attention rules (sending pause and health, domains, campaigns failed, paused, waiting for review, changes asked, untested before sending, failed imports, failing webhooks), KPI strip for 7, 30 or 90 days with the period before, upcoming and in-review campaigns | HOME-01 … HOME-03 | Verified (PR #18, CI passed: home 5 / 5, tenant and brand isolation, E2E). Limitations: conversions and leads shown as not available until goals and the Sales connection; journeys and social posts arrive with their phases; items are computed on request, not stored |
 
-## Phase 4: Journeys — Planned
-| Feature | Req | Status |
-|---|---|---|
-| Builder and validation | JRN-01 | Planned |
-| Triggers, actions, flow nodes | JRN-02 … JRN-04 | Planned |
-| Entry/exit/goal settings | JRN-05 | Planned |
-| Versions | JRN-06 | Planned |
-| Execution engine, retries, trace | JRN-07 | Planned |
-| Monitoring, test mode | JRN-08, JRN-09 | Planned |
+## Phase 4: Journeys — In Progress
+| Feature | Req | Status | Modules | Tests (written / executed / passed) | Docs | Known limitations |
+|---|---|---|---|---|---|---|
+| Journey definition (triggers, entry rules, goal, exit condition, 11 step types, nested conditions) and validator (structure and references) | JRN-02 … JRN-05 | Testing (PR #22: journeys suite 10 / 10 locally) | journeys | journeys suite, isolation | API, ARCHITECTURE §32 | Date-based and custom-event triggers, notifications, webhooks and random split come in 4d or later |
+| Drafts, immutable published versions with email content copied in, pause, resume, archive | JRN-06 | Testing (PR #22) | journeys | journeys suite (version-change scenario), isolation | API, DATABASE_SCHEMA 0017 | Moving runs to a new version is 4c |
+| Engine: event router, entry rules, step jobs, waits, event waits with timeouts, goals, consent and limit checks on emails, retries, failed runs, per-contact trace, cancel | JRN-07 | Testing (PR #22) | journeys, worker | journeys suite (J4 at the API level, waits, failures, pause) | ARCHITECTURE §32, EVENT_CATALOG | Retry of a failed run, monitoring counts and alerts are 4c |
+| Canvas builder | JRN-01 | Planned (4b) | | | | |
+| Monitoring, test mode | JRN-08, JRN-09 | Planned (4c) | | | | |
+| Playbooks, journey report, J4 end to end in the browser | J4 | Planned (4d) | | | | |
 
 ## Phases 5–8 — Not Started
 Landing pages (LP-01), web tracking, Content Studio (CNT-01 P1), Social (SOC-01), AI (AI-01), A/B (CMP-09), attribution (ANL-05), Sales integration (INT-04), hardening. Rows are added when each phase is planned.

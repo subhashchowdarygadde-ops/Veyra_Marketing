@@ -95,6 +95,8 @@ import {
   type WebhookSender,
 } from "./modules/integrations/index.js";
 import { HomeService, homeRoutes } from "./modules/home/index.js";
+import { JourneyEngine, JourneyService, journeyRoutes } from "./modules/journeys/index.js";
+import { createJourneyPorts } from "./journey-ports.js";
 
 export interface AppDeps {
   config: AppConfig;
@@ -295,6 +297,19 @@ export async function buildApp({
     webhookSender ?? createWebhookSender({ allowPrivate: config.WEBHOOKS_ALLOW_PRIVATE }),
     { allowHttp: config.WEBHOOKS_ALLOW_PRIVATE },
   );
+  const journeyPorts = createJourneyPorts({
+    rendering,
+    consent,
+    preferences,
+    policies,
+    senders,
+    messaging,
+    contacts,
+    urls: { web: config.WEB_PUBLIC_URL, api: config.API_PUBLIC_URL, tracking: trackingUrl },
+  });
+  const journeys = new JourneyService(db, clock, journeyPorts);
+  // The worker runs journeys; tests drive the same engine directly.
+  const journeyEngine = new JourneyEngine(db, clock, journeyPorts);
   const home = new HomeService(db, clock, {
     sending: (tx, orgId) => policies.statusInTx(tx, orgId),
     marketable: (tx, orgId) => consent.countMarketable(tx, orgId),
@@ -449,6 +464,7 @@ export async function buildApp({
       contentRoutes(v1, { templates });
       messagingRoutes(v1, { domains, senders, messaging, policies, delivery, engagement });
       campaignRoutes(v1, { campaigns });
+      journeyRoutes(v1, { journeys });
       integrationRoutes(v1, { webhooks });
       homeRoutes(v1, { home });
     },
@@ -496,6 +512,9 @@ export async function buildApp({
       campaignPorts,
       webhooks,
       home,
+      journeys,
+      journeyPorts,
+      journeyEngine,
     },
   };
 }

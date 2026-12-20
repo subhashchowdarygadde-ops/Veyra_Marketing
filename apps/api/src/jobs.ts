@@ -60,6 +60,8 @@ import { PreferenceService, SuppressionService } from "./modules/consent/index.j
 import { EmailRendering } from "./modules/content/index.js";
 import { CAMPAIGN_DISPATCH_TASK, DispatchService } from "./modules/campaigns/index.js";
 import { createCampaignPorts } from "./campaign-ports.js";
+import { JOURNEY_ROUTE_TASK, JOURNEY_STEP_TASK, JourneyEngine } from "./modules/journeys/index.js";
+import { createJourneyPorts } from "./journey-ports.js";
 
 export { createDb } from "./shared/db.js";
 export { sendingSettingsFrom } from "./modules/messaging/index.js";
@@ -80,6 +82,8 @@ export {
   WEBHOOK_FANOUT_TASK,
   WEBHOOK_DELIVER_TASK,
   WEBHOOKS_MAINTENANCE_TASK,
+  JOURNEY_ROUTE_TASK,
+  JOURNEY_STEP_TASK,
 };
 
 /** Hourly: DNS re-checks of sending domains. */
@@ -208,6 +212,21 @@ export function createJobHandlers({
     }),
   );
 
+  const journeys = new JourneyEngine(
+    db,
+    clock,
+    createJourneyPorts({
+      rendering: new EmailRendering((id) => files.publicImageUrl(id)),
+      consent,
+      preferences: new PreferenceService(db, clock, consent, secret, urls.web),
+      policies,
+      senders: new SenderService(db),
+      messaging,
+      contacts,
+      urls: { ...urls, tracking: urls.tracking || urls.api },
+    }),
+  );
+
   const rollups = new RollupService(db, clock);
   const webhooks = new WebhookService(
     db,
@@ -296,6 +315,18 @@ export function createJobHandlers({
       const p = ids(payload, "campaign_id");
       if (!p) return false;
       return dispatcher.dispatch(p.org, p.id, opts.lastAttempt);
+    },
+    /** Every minute: domain events start journey runs and resolve event waits. */
+    [JOURNEY_ROUTE_TASK]: async (): Promise<{ events: number; entered: number; resumed: number }> =>
+      journeys.route(),
+    /** Moves one journey run forward until it waits or ends; throws to retry. */
+    [JOURNEY_STEP_TASK]: async (
+      payload: unknown,
+      opts: { lastAttempt: boolean },
+    ): Promise<string | false> => {
+      const p = ids(payload, "run_id");
+      if (!p) return false;
+      return journeys.step(p.org, p.id, { lastAttempt: opts.lastAttempt });
     },
     [MESSAGING_MAINTENANCE_TASK]: async (): Promise<{ captured: number; payloads: number }> =>
       messaging.maintain(),

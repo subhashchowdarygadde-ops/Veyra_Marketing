@@ -46,9 +46,11 @@ Outbound webhooks (built in Phase 3 slice 3d part 2) deliver every event below i
 | `message.opened` | message | First open of an email with open tracking (built, 3c part 2). Privacy proxies open emails without a person: a hint, not proof | `message_id`, `contact_id`, `source_type`, `source_id` | 3 |
 | `message.clicked` | message | First click on each tracked link of an email (built, 3c part 2); clicks that look like link scanners are left out | `message_id`, `contact_id`, `source_type`, `source_id`, `link_id`, `url` | 3 |
 | `message.delivered` / `message.bounced` / `message.complained` / `message.unsubscribed` | message | Normalised provider/tracking events | `message_id`, `contact_id`, `channel`, `campaign_id?`, `journey_id?`, plus `bounce_type` / `url_id` where relevant | 3 |
-| `journey.published` | journey | New version published | `journey_id`, `version` | 4 |
-| `journey.entered` / `journey.exited` / `journey.goal_reached` | journey_run | | `journey_id`, `version`, `run_id`, `contact_id`, `reason?` | 4 |
-| `journey.step_failed` | journey_run | Step exhausted retries | `journey_id`, `run_id`, `node_id`, `error_code` | 4 |
+| `contact.tag_added` | contact | A tag was added to a contact (by hand, import, form or journey; built, 4a) | `contact_id`, `tag_id` | 4 |
+| `journey.published` | journey | New version published (built, 4a) | `journey_id`, `version` | 4 |
+| `journey.entered` / `journey.goal_reached` | journey_run | A contact entered the journey / met its goal and left (built, 4a) | `journey_id`, `version`, `run_id`, `contact_id` | 4 |
+| `journey.exited` | journey_run | A contact left: reached the end, an exit step or condition, or was cancelled (built, 4a) | `journey_id`, `version`, `run_id`, `contact_id`, `outcome` (completed, exited, cancelled), `reason` | 4 |
+| `journey.step_failed` | journey_run | A step failed for good and the run stopped as failed (built, 4a) | `journey_id`, `run_id`, `contact_id`, `node_id`, `error` | 4 |
 | `lead.qualified` | contact | Contact met qualification rule or was handed off | `contact_id`, `qualification` (rule, score, manual, form), `score?`, `first_touch` and `last_touch` (`campaign_id`, `channel`, `utm`) | 7 (contract now) |
 | `conversion.recorded` | contact | A conversion was recorded (form goal, event, or from Sales) | `contact_id`, `conversion_id`, `type`, `value?`, `currency?`, `source` | 7 |
 | `page.published` | landing_page | | `page_id`, `version`, `url` | 5 |
