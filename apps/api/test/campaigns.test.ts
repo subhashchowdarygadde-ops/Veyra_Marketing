@@ -2,6 +2,7 @@ import { starterDocument } from "@veyra-marketing/content-model";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { wallTime, zonedInstant } from "../src/modules/campaigns/domain/local-time.js";
 import { DispatchService, addUtm, canTransition } from "../src/modules/campaigns/index.js";
+import { RollupService } from "../src/modules/messaging/index.js";
 import { addMember, createTestEnv, data, expectStatus, ownerWithOrg, type TestEnv } from "./helpers.js";
 
 /**
@@ -611,6 +612,139 @@ describe("duplicate, archive and permissions", () => {
     const editor = await addMember(env, o.client, "content_editor");
     expectStatus(await editor.client.post(`/campaigns/${hidden.id}/launch`, {}), 403);
     expectStatus(await editor.client.post("/campaigns", { name: "X", brand_id: o.defaultBrandId }), 403);
+  });
+});
+
+describe("campaign report (3d)", () => {
+  it("ANL-02: counts delivery, bounces, complaints, opens, clicks and unsubscribes, by day, domain and link", async () => {
+    const o = await sendingOrg("Report Co");
+    const { listId } = await seedList(o, 10);
+    const c = await readyCampaign(o, listId, { track_opens: true });
+    await o.client.post(`/campaigns/${c.id}/launch`, {});
+    await runDispatch(o.orgId, c.id);
+
+    const msgs = (
+      await env.owner.query<{ id: string; contact_id: string; html: string }>(
+        `SELECT m.id, m.contact_id, p.html FROM messages m JOIN message_payloads p ON p.message_id = m.id
+         WHERE m.source_id = $1 ORDER BY m.to_address`,
+        [c.id],
+      )
+    ).rows;
+    expect(msgs).toHaveLength(10);
+    // Everything goes to the test inbox (capture mode), then the provider reports what happened.
+    for (const m of msgs) expect(await env.services.messaging.deliver(o.orgId, m.id, false)).toBe("accepted");
+    const captured = (
+      await env.owner.query<{ id: string; message_id: string }>(
+        "SELECT id, message_id FROM captured_emails WHERE message_id = ANY($1::uuid[])",
+        [msgs.map((m) => m.id)],
+      )
+    ).rows;
+    const cap = (i: number) => captured.find((x) => x.message_id === msgs[i]!.id)!.id;
+    const simulate = async (i: number, type: string) =>
+      expectStatus(await o.client.post(`/captured-emails/${cap(i)}/simulate`, { type }), 200);
+    for (let i = 0; i < 8; i++) await simulate(i, "delivered");
+    await simulate(7, "complained");
+    await simulate(8, "bounced_hard");
+
+    const person = { "user-agent": "Mozilla/5.0 (Windows NT 10.0) Chrome/131.0 Safari/537.36" };
+    const open = (i: number) =>
+      env.app.inject({
+        method: "GET",
+        url: new URL(/<img src="([^"]+\/public\/o\/[^"]+)"/.exec(msgs[i]!.html)![1]!).pathname,
+        headers: person,
+      });
+    const click = (i: number) =>
+      env.app.inject({
+        method: "GET",
+        url: new URL(/href="([^"]+\/public\/r\/[^"]+)"/.exec(msgs[i]!.html)![1]!).pathname,
+        headers: person,
+      });
+    // People click a while after delivery (clicks within 10 seconds look like link scanners).
+    env.clock.advance(60_000);
+    for (let i = 0; i < 4; i++) expect((await open(i)).statusCode).toBe(200);
+    expect((await click(0)).statusCode).toBe(302);
+    expect((await click(0)).statusCode).toBe(302);
+    expect((await click(1)).statusCode).toBe(302);
+    // One recipient unsubscribes with one click.
+    const unsub = /^<(.+)>$/.exec(
+      (await env.owner.query("SELECT headers FROM captured_emails WHERE id = $1", [cap(2)])).rows[0].headers[
+        "List-Unsubscribe"
+      ],
+    )![1]!;
+    expectStatus(
+      await env.app.inject({
+        method: "POST",
+        url: new URL(unsub).pathname + new URL(unsub).search,
+        headers: { "content-type": "application/x-www-form-urlencoded" },
+        payload: "List-Unsubscribe=One-Click",
+      }),
+      200,
+    );
+
+    // Changes ask for a rollup a minute later (one pending job per campaign).
+    const jobs = await env.owner.query("SELECT run_at FROM graphile_worker.jobs WHERE key = $1", [
+      `rollup:${c.id}`,
+    ]);
+    expect(jobs.rows).toHaveLength(1);
+    expect(await new RollupService(env.db, env.clock).rollup(o.orgId, "campaign", c.id)).toBe(
+      "10 messages, 8 delivered, 2 clicked",
+    );
+
+    const r = data(await o.client.get(`/campaigns/${c.id}/report`));
+    expect(r.counts).toEqual({
+      recipients: 10,
+      excluded: 0,
+      queued: 10,
+      sent: 10,
+      delivered: 8,
+      deferred: 0,
+      bounced_hard: 1,
+      bounced_soft: 0,
+      complained: 1,
+      rejected: 0,
+      failed: 0,
+      unsubscribed: 1,
+      opened: 4,
+      clicked: 2,
+      clicks: 3,
+    });
+    expect(r.rates).toMatchObject({
+      delivery_rate: 0.8,
+      bounce_rate: 0.1,
+      complaint_rate: 0.125,
+      unsubscribe_rate: 0.125,
+      open_rate: 0.5,
+      click_rate: 0.25,
+      click_to_open_rate: 0.5,
+    });
+    expect(r.by_link).toEqual([
+      expect.objectContaining({ url: "https://shop.example.com/offer?x=1", clicked: 2, clicks: 3 }),
+    ]);
+    expect(r.by_domain).toEqual([
+      { domain: "example.org", accepted: 10, delivered: 8, bounced: 1, complained: 1, opened: 4, clicked: 2 },
+    ]);
+    expect(r.by_day).toHaveLength(1);
+    expect(r.by_day[0]).toMatchObject({ delivered: 8, bounced: 1, opened: 4, clicked: 2 });
+    expect(r.metrics.open_rate.formula).toBe("Opened ÷ delivered");
+    expect(r.metrics.opened.caveat).toMatch(/estimate/);
+
+    // CSV export, with spreadsheet formulas neutralised.
+    const csv = await o.client.get(`/campaigns/${c.id}/report.csv`);
+    expectStatus(csv, 200);
+    expect(csv.headers["content-type"]).toMatch(/^text\/csv/);
+    expect(csv.headers["content-disposition"]).toMatch(
+      /attachment; filename="campaign-report-campaign-0-[0-9]+\.csv"/,
+    );
+    expect(csv.body).toContain("Delivered,8,");
+    expect(csv.body).toContain("https://shop.example.com/offer?x=1,2,3");
+
+    // Without open tracking, opens are not reported (rather than shown as zero).
+    const plain = await readyCampaign(o, listId);
+    const pr = data(await o.client.get(`/campaigns/${plain.id}/report`));
+    expect(pr.counts.opened).toBeNull();
+    expect(pr.rates.open_rate).toBeNull();
+    expect(pr.counts.sent).toBe(0);
+    expect(pr.rates.delivery_rate).toBeNull();
   });
 });
 

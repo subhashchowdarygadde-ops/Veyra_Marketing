@@ -771,6 +771,36 @@ export interface LinkClicksTable {
   last_at: Generated<Date>;
 }
 
+export interface SourceMetricRow {
+  day?: string;
+  domain?: string;
+  link_id?: string;
+  url?: string;
+  [metric: string]: number | string | undefined;
+}
+
+export interface SourceMetricsTable {
+  organization_id: string;
+  source_type: "campaign" | "journey";
+  source_id: string;
+  messages: number;
+  accepted: number;
+  delivered: number;
+  deferred: number;
+  bounced_soft: number;
+  bounced_hard: number;
+  complained: number;
+  rejected: number;
+  failed: number;
+  opened: number;
+  clicked: number;
+  clicks: number;
+  by_day: ColumnType<SourceMetricRow[], string, string>;
+  by_domain: ColumnType<SourceMetricRow[], string, string>;
+  by_link: ColumnType<SourceMetricRow[], string, string>;
+  computed_at: ColumnType<Date, Date | string, Date | string>;
+}
+
 export interface MessagePayloadsTable {
   message_id: string;
   organization_id: string;
@@ -986,6 +1016,7 @@ export interface Database {
   messages: MessagesTable;
   tracked_links: TrackedLinksTable;
   link_clicks: LinkClicksTable;
+  source_metrics: SourceMetricsTable;
   message_payloads: MessagePayloadsTable;
   message_events: MessageEventsTable;
   captured_emails: CapturedEmailsTable;

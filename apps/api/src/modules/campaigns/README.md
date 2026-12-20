@@ -4,7 +4,7 @@
 
 | Layer | Files |
 |---|---|
-| Domain | `domain/campaign.ts` (state machine, exclusion reasons, UTM tagging), `domain/local-time.ts` (clock times across time zones) |
+| Domain | `domain/campaign.ts` (state machine, exclusion reasons, UTM tagging), `domain/local-time.ts` (clock times across time zones), `domain/report.ts` (metric catalogue, rates, CSV cells) |
 | Application | `application/campaign-service.ts` (checklist, readiness, approvals, launch, controls, settings), `application/dispatch-service.ts` (snapshot and batches, worker), `application/audience.ts` (who receives it, with reasons), `application/ports.ts` |
 | Presentation | `presentation/routes.ts` (`/campaigns…`, `/campaign-settings`); the public unsubscribe routes are in `forms` next to the preference centre |
 | Jobs | `campaigns:dispatch` (one step per run, queues the next); handler in `apps/api/src/jobs.ts`, run by `apps/worker` |

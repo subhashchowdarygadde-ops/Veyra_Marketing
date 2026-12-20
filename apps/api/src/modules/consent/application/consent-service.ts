@@ -658,6 +658,23 @@ export class ConsentService {
   }
 
   /**
+   * Contacts who unsubscribed through the links of one email source, such as `campaign:{id}`
+   * (campaign report): opt-outs of email recorded from the unsubscribe page or one-click.
+   */
+  async unsubscribeCount(tx: Tx, orgId: string, sourceRef: string): Promise<number> {
+    const r = await tx
+      .selectFrom("consent_records")
+      .select((eb) => eb.fn.count<string>("contact_id").distinct().as("n"))
+      .where("organization_id", "=", orgId)
+      .where("source_ref", "=", sourceRef)
+      .where("source", "=", "unsubscribe_link")
+      .where("status", "=", "opted_out")
+      .where("channel", "=", "email")
+      .executeTakeFirstOrThrow();
+    return Number(r.n);
+  }
+
+  /**
    * Whether each contact may receive email marketing now, and if not, why (campaign audiences,
    * CMP-03): no_email, suppressed_<suppression reason>, unsubscribed (opted out of email) or
    * no_consent (never opted in). Null means eligible.

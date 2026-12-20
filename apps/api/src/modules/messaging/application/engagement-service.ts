@@ -5,6 +5,7 @@ import { systemContext } from "../../../shared/context.js";
 import { withTenant, type Db, type Tx } from "../../../shared/db.js";
 import { newId } from "../../../shared/ids.js";
 import { enqueueEvent } from "../../../shared/outbox.js";
+import { scheduleRollup } from "./rollup-service.js";
 import {
   NO_LINK,
   addPixel,
@@ -92,6 +93,7 @@ export class EngagementService {
         data: { link_id: link.id, url: link.url, automated },
       });
       if (automated) return link.url;
+      await scheduleRollup(tx, message.id);
       await sql`
         INSERT INTO link_clicks (organization_id, message_id, link_id, first_at, last_at)
         VALUES (${claims.orgId}, ${message.id}, ${link.id}, ${now}, ${now})
@@ -134,6 +136,7 @@ export class EngagementService {
         data: {},
       });
       if (!recorded) return true;
+      await scheduleRollup(tx, message.id);
       await tx
         .updateTable("messages")
         .set({ first_opened_at: this.clock.now() })

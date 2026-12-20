@@ -3,16 +3,23 @@ import {
   MESSAGE_SEND_TASK,
   MESSAGING_MAINTENANCE_TASK,
   SENDING_DOMAINS_CHECK_TASK,
+  SOURCE_ROLLUP_TASK,
   WEBHOOK_PROCESS_TASK,
   type JobHandlers,
 } from "@veyra-marketing/api/jobs";
 
-export { MESSAGE_SEND_TASK, MESSAGING_MAINTENANCE_TASK, SENDING_DOMAINS_CHECK_TASK, WEBHOOK_PROCESS_TASK };
+export {
+  MESSAGE_SEND_TASK,
+  MESSAGING_MAINTENANCE_TASK,
+  SENDING_DOMAINS_CHECK_TASK,
+  SOURCE_ROLLUP_TASK,
+  WEBHOOK_PROCESS_TASK,
+};
 
 /**
  * Messaging jobs: sending one queued message through the configured provider (capture or SES, with
  * the sending mode's limits), applying stored provider webhooks (delivery events), the hourly DNS re-check of sending domains, and the hourly clean-up of
- * the test inbox. The work is done by the API's messaging module (createJobHandlers).
+ * the test inbox, and report rollups a minute after a campaign's messages change. The work is done by the API's messaging module (createJobHandlers).
  */
 export function messagingTasks(handlers: JobHandlers): TaskList {
   return {
@@ -27,6 +34,12 @@ export function messagingTasks(handlers: JobHandlers): TaskList {
       if (result === false)
         helpers.logger.error(`Dropped ${WEBHOOK_PROCESS_TASK} job with a malformed payload`);
       else helpers.logger.debug(`Webhook ${(payload as { webhook_id: string }).webhook_id}: ${result}`);
+    },
+    [SOURCE_ROLLUP_TASK]: async (payload, helpers) => {
+      const result = await handlers[SOURCE_ROLLUP_TASK](payload);
+      if (result === false)
+        helpers.logger.error(`Dropped ${SOURCE_ROLLUP_TASK} job with a malformed payload`);
+      else helpers.logger.debug(`Rollup ${(payload as { source_id: string }).source_id}: ${result}`);
     },
     [SENDING_DOMAINS_CHECK_TASK]: async (_payload, helpers) => {
       const n = await handlers[SENDING_DOMAINS_CHECK_TASK]();

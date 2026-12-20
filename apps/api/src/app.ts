@@ -76,6 +76,7 @@ import {
   SenderService,
   createEmailProvider,
   EngagementService,
+  RollupService,
   messagingRoutes,
   nodeDns,
   sendingSettingsFrom,
@@ -261,6 +262,7 @@ export async function buildApp({
     policies,
     senders,
     messaging,
+    rollups: new RollupService(db, clock),
     urls: { web: config.WEB_PUBLIC_URL, api: config.API_PUBLIC_URL, tracking: trackingUrl },
   });
   const campaigns = new CampaignService(db, clock, campaignPorts);

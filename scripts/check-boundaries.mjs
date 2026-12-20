@@ -54,6 +54,7 @@ const OWNERSHIP = {
     "captured_emails",
     "tracked_links",
     "link_clicks",
+    "source_metrics",
     "sending_policies",
     "send_reputation_daily",
     "inbound_webhooks",

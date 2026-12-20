@@ -18,6 +18,12 @@ export type { EmailProvider, OutgoingEmail, SendResult } from "./application/pro
 export { PolicyService, type PolicyInput } from "./application/policy-service.js";
 export { EngagementService, type TrackingOptions } from "./application/engagement-service.js";
 export {
+  RollupService,
+  SOURCE_ROLLUP_TASK,
+  type SourceMetrics,
+  type SourceType,
+} from "./application/rollup-service.js";
+export {
   DeliveryService,
   WEBHOOK_PROCESS_TASK,
   type DeliverySettings,

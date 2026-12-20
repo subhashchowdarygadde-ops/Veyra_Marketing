@@ -2,7 +2,7 @@ import type { EmailDocument } from "@veyra-marketing/content-model";
 import type { TenantContext } from "../../../shared/context.js";
 import type { Tx } from "../../../shared/db.js";
 import type { PreparedEmail } from "../../content/index.js";
-import type { QueuedEmail } from "../../messaging/index.js";
+import type { QueuedEmail, SourceMetrics } from "../../messaging/index.js";
 
 /** A sender address that may send for the campaign's brand now (domain verified, not archived). */
 export interface UsableSender {
@@ -50,6 +50,10 @@ export interface CampaignPorts {
   hourlyAllowance(tx: Tx, orgId: string): Promise<number | null>;
   /** messaging: the sender, if it may send for the brand; throws a validation error otherwise. */
   usableSender(tx: Tx, ctx: TenantContext, senderId: string, brandId: string): Promise<UsableSender>;
+  /** messaging: the report rollup of the campaign's messages (recomputed when out of date). */
+  metrics(tx: Tx, orgId: string, campaignId: string): Promise<SourceMetrics>;
+  /** consent: contacts who unsubscribed through the campaign's links. */
+  unsubscribes(tx: Tx, orgId: string, campaignId: string): Promise<number>;
   /** messaging: queues one rendered email in the transaction. */
   queue(tx: Tx, orgId: string, email: QueuedEmail): Promise<{ id: string; created: boolean }>;
   /** messaging: test emails of rendered content. */

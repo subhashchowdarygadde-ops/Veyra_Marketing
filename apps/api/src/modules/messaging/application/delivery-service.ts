@@ -10,6 +10,7 @@ import { nextStatus, parseSesEvent, type DeliveryEvent, type DeliveryEventType }
 import type { SendingMode } from "../domain/domains.js";
 import { isSnsUrl, parseSnsMessage, type SnsVerifier } from "../infrastructure/sns.js";
 import type { PolicyService } from "./policy-service.js";
+import { scheduleRollup } from "./rollup-service.js";
 
 export const WEBHOOK_PROCESS_TASK = "messaging:process_webhook";
 
@@ -159,6 +160,7 @@ export class DeliveryService {
         .returning("id")
         .executeTakeFirst();
       if (!inserted) return `${e.type}: duplicate`;
+      await scheduleRollup(tx, m.id);
       const status: MessageStatus = nextStatus(m.status, e.type);
       if (status !== m.status)
         await tx

@@ -857,7 +857,14 @@ function ProgressPanel({
 
   return (
     <section className="section" aria-label="Sending">
-      <h2>{c.status === "scheduled" ? "Scheduled" : "Sending"}</h2>
+      <div className="row" style={{ justifyContent: "space-between" }}>
+        <h2>{c.status === "scheduled" ? "Scheduled" : "Sending"}</h2>
+        {c.recipient_count !== null && (
+          <Link className="btn" href={`/campaigns/${c.id}/report`}>
+            View report
+          </Link>
+        )}
+      </div>
       {c.status === "scheduled" && c.scheduled_at && (
         <p>
           Goes out at <DateTime value={c.scheduled_at} timeZone={tz} /> ({tz})

@@ -802,3 +802,39 @@ export interface CampaignRecipient {
   first_name: string | null;
   last_name: string | null;
 }
+
+export interface MetricDefinition {
+  label: string;
+  formula: string;
+  caveat?: string;
+}
+export interface CampaignReport {
+  campaign: {
+    id: string;
+    name: string;
+    status: CampaignStatus;
+    subject: string;
+    launched_at: string | null;
+    sending_started_at: string | null;
+    finished_at: string | null;
+    track_opens: boolean;
+    track_clicks: boolean;
+  };
+  counts: Record<string, number | null>;
+  rates: Record<string, number | null>;
+  exclusions: Record<string, number>;
+  exclusion_labels: Record<string, string>;
+  by_day: { day: string; delivered: number; opened: number; clicked: number; bounced: number }[];
+  by_domain: {
+    domain: string;
+    accepted: number;
+    delivered: number;
+    bounced: number;
+    complained: number;
+    opened: number;
+    clicked: number;
+  }[];
+  by_link: { link_id: string; url: string; clicked: number; clicks: number }[];
+  computed_at: string;
+  metrics: Record<string, MetricDefinition>;
+}

@@ -9,6 +9,7 @@ import { enqueueJob } from "../../../shared/jobs.js";
 import { decodeCursor, encodeCursor } from "../../../shared/pagination.js";
 import { isAllowListed, type SendingMode } from "../domain/domains.js";
 import type { PolicyService } from "./policy-service.js";
+import { scheduleRollup } from "./rollup-service.js";
 import type { EngagementService, TrackingOptions } from "./engagement-service.js";
 import type { EmailProvider } from "./providers.js";
 import type { SenderService } from "./sender-service.js";
@@ -516,6 +517,7 @@ export class MessagingService {
       .where("id", "=", id)
       .execute();
     await this.event(tx, orgId, id, status, reason ? { reason } : {});
+    await scheduleRollup(tx, id);
     // The content is not kept once the message has left (or will never leave).
     await tx.deleteFrom("message_payloads").where("message_id", "=", id).execute();
     return reason ? `${status} (${reason})` : status;
