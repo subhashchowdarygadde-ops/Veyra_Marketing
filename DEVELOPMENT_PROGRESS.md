@@ -119,9 +119,9 @@ Part 3 (1M-contact load test) imported 1,000,000 contacts and refreshed four seg
 ## Phase 4: Journeys — In Progress
 | Feature | Req | Status | Modules | Tests (written / executed / passed) | Docs | Known limitations |
 |---|---|---|---|---|---|---|
-| Journey definition (triggers, entry rules, goal, exit condition, 11 step types, nested conditions) and validator (structure and references) | JRN-02 … JRN-05 | Testing (PR #22: journeys suite 10 / 10 locally) | journeys | journeys suite, isolation | API, ARCHITECTURE §32 | Date-based and custom-event triggers, notifications, webhooks and random split come in 4d or later |
-| Drafts, immutable published versions with email content copied in, pause, resume, archive | JRN-06 | Testing (PR #22) | journeys | journeys suite (version-change scenario), isolation | API, DATABASE_SCHEMA 0017 | Moving runs to a new version is 4c |
-| Engine: event router, entry rules, step jobs, waits, event waits with timeouts, goals, consent and limit checks on emails, retries, failed runs, per-contact trace, cancel | JRN-07 | Testing (PR #22) | journeys, worker | journeys suite (J4 at the API level, waits, failures, pause) | ARCHITECTURE §32, EVENT_CATALOG | Retry of a failed run, monitoring counts and alerts are 4c |
+| Journey definition (triggers, entry rules, goal, exit condition, 11 step types, nested conditions) and validator (structure and references) | JRN-02 … JRN-05 | Verified (PR #22, CI passed: journeys 10 / 10, isolation) | journeys | journeys suite, isolation | API, ARCHITECTURE §32 | Date-based and custom-event triggers, notifications, webhooks and random split come in 4d or later |
+| Drafts, immutable published versions with email content copied in, pause, resume, archive | JRN-06 | Verified (PR #22, CI passed) | journeys | journeys suite (version-change scenario), isolation | API, DATABASE_SCHEMA 0017 | Moving runs to a new version is 4c |
+| Engine: event router, entry rules, step jobs, waits, event waits with timeouts, goals, consent and limit checks on emails, retries, failed runs, per-contact trace, cancel | JRN-07 | Verified (PR #22, CI passed) | journeys, worker | journeys suite (J4 at the API level, waits, failures, pause) | ARCHITECTURE §32, EVENT_CATALOG | Retry of a failed run, monitoring counts and alerts are 4c |
 | Canvas builder | JRN-01 | Planned (4b) | | | | |
 | Monitoring, test mode | JRN-08, JRN-09 | Planned (4c) | | | | |
 | Playbooks, journey report, J4 end to end in the browser | J4 | Planned (4d) | | | | |
