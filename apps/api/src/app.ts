@@ -67,6 +67,10 @@ import { FormService, PublicFormService, formsRoutes } from "./modules/forms/ind
 import {
   EmailRendering,
   AssetService,
+  AssistService,
+  ClaudeWriter,
+  assistRoutes,
+  type WritingModel,
   PageDomainService,
   PageService,
   assetRoutes,
@@ -92,6 +96,8 @@ import {
   EngagementService,
   RollupService,
   messagingRoutes,
+  TextService,
+  textRoutes,
   nodeDns,
   sendingSettingsFrom,
   type DnsLookup,
@@ -121,6 +127,8 @@ export interface AppDeps {
   /** Tests replace the outbound webhook client. */
   webhookSender?: WebhookSender;
   linkChecker?: LinkChecker;
+  /** Tests replace the writing assist's language model. */
+  writingModel?: WritingModel | null;
 }
 
 declare module "fastify" {
@@ -153,6 +161,7 @@ export async function buildApp({
   snsVerifier,
   webhookSender,
   linkChecker,
+  writingModel,
 }: AppDeps) {
   const app = Fastify({
     logger:
@@ -318,6 +327,15 @@ export async function buildApp({
     clock,
     campaignPorts,
     linkChecker ?? createLinkChecker({ allowPrivate: config.WEBHOOKS_ALLOW_PRIVATE }),
+  );
+  const texts = new TextService(db, clock);
+  const assist = new AssistService(
+    db,
+    writingModel !== undefined
+      ? writingModel
+      : config.AI_PROVIDER === "anthropic"
+        ? new ClaudeWriter({ apiKey: config.ANTHROPIC_API_KEY!, model: config.AI_MODEL })
+        : null,
   );
   const assets = new AssetService(db, {
     head: async (orgId, fileId) => {
@@ -518,6 +536,8 @@ export async function buildApp({
       campaignRoutes(v1, { campaigns });
       journeyRoutes(v1, { journeys });
       socialRoutes(v1, { posts: socialPosts });
+      textRoutes(v1, texts);
+      assistRoutes(v1, assist);
       integrationRoutes(v1, { webhooks });
       homeRoutes(v1, { home });
     },

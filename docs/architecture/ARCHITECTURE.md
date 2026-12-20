@@ -399,6 +399,20 @@ What the platform foundation actually does, where it refines the design above:
 - **Team notification step (JRN-03).** "Notify the team" emails up to 10 organization members about the contact: a subject and a plain-text message with fixed placeholders (`{{ contact.email }}`, first and last name, company, job title, `{{ journey.name }}`; anything else is left as written and nothing is evaluated), followed by a link to the contact. It is a system email (`journey_notification`, sent by the worker like invitations), not marketing, and goes only to members who are active, can see the journey's brand and whose role has `contacts.read`; this is checked when the step runs and when the journey is validated (organization module, `MemberService.recipientsInTx`, through `JourneyPorts.recipients`). If nobody qualifies the step is skipped with the reason.
 - **Screens.** The Trigger and rules tab has the event name and the date settings (which date, each year or once, days before or after, time); the step panel has the people to notify, subject and message, and a wait for a tracked event.
 
+## 41. Phase 6 implementation notes (AI writing assist)
+
+- **Port and adapter.** `content/application/assist-service.ts` depends on a `WritingModel` port; `infrastructure/claude-writer.ts` implements it with the official Anthropic SDK (`messages.parse` with a Zod output format, low effort, a fixed cached system prompt). Tests use a stand-in model; no test calls a provider.
+- **Off by default.** `AI_PROVIDER=off` builds no model: `/assist/status` says unavailable and the web shows no AI controls. Switching it on is a configuration change that needs approval of the provider and its per-use cost.
+- **Data minimisation.** Only the author's draft, the brand name, the task and the tone are sent, marked as text to rewrite; never contacts, segments or other organizations' data. The audit log records task, provider and outcome, never the text.
+- **Guarding the output.** Suggestions are plain text, at most three, within each task's length, and may only use personalization variables already in the draft (no new variables, no Liquid tags), so a suggestion cannot reach data the author did not choose. Nothing is applied without a click.
+
+## 40. Phase 6 implementation notes (SMS and WhatsApp part 1)
+
+- **In messaging.** Text templates and their test inbox live in the messaging module, which owns channels. Personalization is the email engine's Liquid allow-list (plain output, no escaping), so a text can read only the same variables, never code.
+- **Counting like the network.** `domain/texts.ts` counts GSM-7 septets (extension characters as two) and falls back to UCS-2 in UTF-16 units (an emoji is two), with 160 / 153 and 70 / 67 per part. The count is of the text rendered with sample values, so the editor asks the API.
+- **Rules.** An SMS must say how to opt out (the word STOP), stay within 10 parts; WhatsApp bodies within 1,024 characters. A template with issues can be saved but not test-sent.
+- **No provider.** Test sends are stored in `captured_texts` and shown in the test inbox; nothing is handed to a carrier or to WhatsApp. Connecting a provider (and WhatsApp's template approval) is an approval decision; until then nothing is shown as delivered.
+
 ## 39. Phase 6 implementation notes (Social part 1: posts, review and calendar)
 
 - **New `social` module** owning `social_posts`; it reads `brands` and `files` (uploaded asset images of the post's brand or shared) and nothing else.

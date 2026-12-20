@@ -96,6 +96,15 @@ beforeAll(async () => {
       body: "B post",
     }),
   ).id;
+  ids.textTemplate = data(
+    await b.client.post("/text-templates", {
+      brand_id: b.defaultBrandId,
+      channel: "sms",
+      name: "B text",
+      body: "Hi. Reply STOP to opt out",
+    }),
+  ).id;
+  await b.client.post(`/text-templates/${ids.textTemplate}/test-send`, { to_phone: "+4915112345678" });
   ids.pageDomain = data(await b.client.post("/page-domains", { hostname: "pages.b-org.example" })).id;
   ids.site = data(
     await b.client.post("/tracking-sites", { name: "B site", allowed_origins: ["https://b.example.com"] }),
@@ -238,6 +247,7 @@ describe("every route", () => {
       "/api/v1/tracking-sites/": ids.site!,
       "/api/v1/page-domains/": ids.pageDomain!,
       "/api/v1/social-posts/": ids.socialPost!,
+      "/api/v1/text-templates/": ids.textTemplate!,
       "/api/v1/asset-folders/": ids.assetFolder!,
       "/api/v1/assets/": ids.file!,
       "/api/v1/sending-domains/": ids.sendingDomain!,
@@ -263,6 +273,8 @@ describe("every route", () => {
       "PATCH /api/v1/asset-folders/:id": { name: "x" },
       "PATCH /api/v1/assets/:id": { name: "x" },
       "PATCH /api/v1/social-posts/:id": { body: "x" },
+      "PATCH /api/v1/text-templates/:id": { name: "x" },
+      "POST /api/v1/text-templates/:id/test-send": { to_phone: "+4915112345678" },
       "POST /api/v1/social-posts/:id/request-changes": { note: "x" },
       "PATCH /api/v1/sender-identities/:id": { from_name: "x" },
       "POST /api/v1/captured-emails/:id/simulate": { type: "delivered" },
@@ -332,6 +344,8 @@ describe("every route", () => {
       "/asset-folders",
       "/assets",
       "/social-posts",
+      "/text-templates",
+      "/captured-texts",
       "/saved-sections",
       "/sending-domains",
       "/sender-identities",

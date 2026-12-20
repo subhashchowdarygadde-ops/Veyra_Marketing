@@ -81,6 +81,17 @@ const EnvSchema = z.object({
   DNS_TEST_DOMAINS: bool.default(false),
   /** Development and tests: webhooks may go to http:// and private addresses (never in production). */
   WEBHOOKS_ALLOW_PRIVATE: bool.default(false),
+  /**
+   * Writing assist (AI-01): off (default; no AI features are shown) or anthropic (Claude, needs
+   * ANTHROPIC_API_KEY). Switching it on sends authors' draft text to the provider and costs money per
+   * use: it needs the product owner's approval of the provider and its cost.
+   */
+  AI_PROVIDER: z.enum(["off", "anthropic"]).default("off"),
+  ANTHROPIC_API_KEY: z.string().optional(),
+  AI_MODEL: z
+    .string()
+    .regex(/^claude-[a-z0-9-]+$/)
+    .default("claude-opus-5-5"),
   LOG_LEVEL: z.enum(["fatal", "error", "warn", "info", "debug", "trace", "silent"]).default("info"),
 });
 
@@ -96,6 +107,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   const c = parsed.data;
   if (Buffer.from(c.MFA_ENCRYPTION_KEY, "base64").length !== 32)
     throw new Error("MFA_ENCRYPTION_KEY must be 32 bytes, base64-encoded");
+  if (c.AI_PROVIDER === "anthropic" && !c.ANTHROPIC_API_KEY)
+    throw new Error("ANTHROPIC_API_KEY is required when AI_PROVIDER=anthropic");
   if (c.STORAGE_DRIVER === "s3" && !c.S3_BUCKET)
     throw new Error("S3_BUCKET is required when STORAGE_DRIVER=s3");
   if (c.NODE_ENV === "production") {

@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { SendingModeNotice } from "@/components/sending-mode";
 import { DateTime, EmptyState, ErrorAlert, Notice, PageHeader } from "@/components/ui";
-import { get, post, type CapturedEmail, type CapturedEmailSummary } from "@/lib/api";
+import { get, post, type CapturedEmail, type CapturedEmailSummary, type CapturedText } from "@/lib/api";
 import { useSession } from "@/lib/session";
 import { useAction, useLoad } from "@/lib/use-async";
 
@@ -21,6 +21,7 @@ const SIMULATE = [
  */
 export default function TestInboxPage() {
   const list = useLoad(() => get<CapturedEmailSummary[]>("/captured-emails?limit=100"));
+  const texts = useLoad(() => get<CapturedText[]>("/captured-texts?limit=100"));
   const [openId, setOpenId] = useState<string | null>(null);
   const email = useLoad(
     async () => (openId ? get<CapturedEmail>(`/captured-emails/${openId}`) : null),
@@ -152,6 +153,29 @@ export default function TestInboxPage() {
           )}
         </div>
       </div>
+      <section className="section" aria-label="Test texts">
+        <h2>SMS and WhatsApp tests</h2>
+        <p className="small muted">
+          No SMS or WhatsApp provider is connected, so test texts are kept here and never reach a phone.
+        </p>
+        <ErrorAlert error={texts.error} />
+        {texts.data?.length === 0 ? (
+          <p className="small">Send a test from an SMS or WhatsApp template to see it here.</p>
+        ) : (
+          <ul className="inbox-list" aria-label="Captured texts">
+            {texts.data?.map((t) => (
+              <li key={t.id} className="inbox-item">
+                <span className="small">
+                  {t.channel === "sms" ? "SMS" : "WhatsApp"} to {t.to_phone}
+                  {t.parts ? ` · ${t.parts} ${t.parts === 1 ? "part" : "parts"}` : ""} ·{" "}
+                  <DateTime value={t.captured_at} />
+                </span>
+                <span className="text-bubble">{t.body}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
     </>
   );
 }

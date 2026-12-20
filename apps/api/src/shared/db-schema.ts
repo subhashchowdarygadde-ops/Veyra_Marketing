@@ -1017,6 +1017,37 @@ export interface CapturedEmailsTable {
   captured_at: Generated<Date>;
 }
 
+export interface TextTemplatesTable {
+  id: string;
+  organization_id: string;
+  brand_id: string;
+  channel: "sms" | "whatsapp";
+  name: string;
+  body: Generated<string>;
+  whatsapp_category: "marketing" | "utility" | null;
+  language: Generated<string>;
+  issue_count: Generated<number>;
+  archived_at: NullableTimestamp;
+  version: Generated<number>;
+  created_by: string | null;
+  updated_by: string | null;
+  created_at: Generated<Date>;
+  updated_at: Generated<Date>;
+}
+
+export interface CapturedTextsTable {
+  id: string;
+  organization_id: string;
+  template_id: string | null;
+  channel: "sms" | "whatsapp";
+  to_phone: string;
+  body: string;
+  encoding: "gsm7" | "ucs2" | null;
+  parts: number | null;
+  created_by: string | null;
+  captured_at: Generated<Date>;
+}
+
 type TimeOfDay = ColumnType<string | null, string | null | undefined, string | null>;
 
 export interface SendingPoliciesTable {
@@ -1302,6 +1333,8 @@ export interface Database {
   message_payloads: MessagePayloadsTable;
   message_events: MessageEventsTable;
   captured_emails: CapturedEmailsTable;
+  text_templates: TextTemplatesTable;
+  captured_texts: CapturedTextsTable;
   sending_policies: SendingPoliciesTable;
   send_reputation_daily: SendReputationDailyTable;
   inbound_webhooks: InboundWebhooksTable;

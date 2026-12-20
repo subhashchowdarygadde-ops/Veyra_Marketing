@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { WritingAssist } from "@/components/writing-assist";
 import { Badge, DateTime, ErrorAlert, Field, Notice, PageHeader } from "@/components/ui";
 import {
   ApiError,
@@ -499,6 +500,14 @@ function PostEditor({
           onChange={(e) => setForm({ ...form, body: e.target.value })}
         />
       </Field>
+      {editable && (
+        <WritingAssist
+          brandId={p.brand_id}
+          text={form.body}
+          tasks={["social", "rewrite", "shorten"]}
+          onUse={(body) => setForm({ ...form, body })}
+        />
+      )}
       <div className="row small" aria-label="Characters per network" data-testid="post-counts">
         {form.networks.map((n) => {
           const r = rules.find((x) => x.key === n)!;

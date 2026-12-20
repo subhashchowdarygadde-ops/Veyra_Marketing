@@ -58,6 +58,9 @@ export {
   type SendingMode,
 } from "./domain/domains.js";
 export { messagingRoutes, type MessagingServices } from "./presentation/routes.js";
+export { TextService, type TextTemplateInput } from "./application/text-service.js";
+export { textRoutes } from "./presentation/text-routes.js";
+export { checkText, isE164, smsLength, type SmsLength, type TextChannel } from "./domain/texts.js";
 
 import type { SendingMode } from "./domain/domains.js";
 import type { EmailProvider } from "./application/providers.js";
