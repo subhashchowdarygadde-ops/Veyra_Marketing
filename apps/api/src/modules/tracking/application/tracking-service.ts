@@ -5,6 +5,7 @@ import { requirePermission, type TenantContext } from "../../../shared/context.j
 import { withTenant, withoutTenant, type Db, type Tx } from "../../../shared/db.js";
 import { AppError, notFound, validation, type ErrorDetail } from "../../../shared/errors.js";
 import { newId } from "../../../shared/ids.js";
+import { enqueueEvents } from "../../../shared/outbox.js";
 import { decodeCursor, encodeCursor } from "../../../shared/pagination.js";
 import { LIMITS, checkEventName, checkOccurredAt, checkProperties, timelineEntry } from "../domain/events.js";
 
@@ -115,16 +116,26 @@ export class TrackingService {
         "api",
       );
       let recorded = 0;
+      const tracked: {
+        subjectId: string;
+        data: { contact_id: string; event: string; contact_event_id: string };
+      }[] = [];
       for (const r of rows) {
-        const res = await sql`
+        const res = await sql<{ id: string }>`
           INSERT INTO contact_events (id, organization_id, contact_id, anonymous_id, type, source, properties, dedupe_key, occurred_at)
           VALUES (${r.id}, ${r.organization_id}, ${r.contact_id}, ${r.anonymous_id}, ${r.type}, ${r.source},
             ${r.properties}::jsonb, ${r.dedupe_key}, ${r.occurred_at})
-          ON CONFLICT (organization_id, dedupe_key, occurred_at) WHERE dedupe_key IS NOT NULL DO NOTHING`.execute(
-          tx,
-        );
-        recorded += Number(res.numAffectedRows ?? 0);
+          ON CONFLICT (organization_id, dedupe_key, occurred_at) WHERE dedupe_key IS NOT NULL DO NOTHING
+          RETURNING id`.execute(tx);
+        recorded += res.rows.length;
+        // Journeys start and resume on events of known contacts (custom-event triggers and waits).
+        if (res.rows.length && r.contact_id)
+          tracked.push({
+            subjectId: r.contact_id,
+            data: { contact_id: r.contact_id, event: r.type, contact_event_id: r.id },
+          });
       }
+      if (tracked.length) await enqueueEvents(tx, ctx, "contact.event_tracked", "contact", tracked);
       const activity = new Map<string, Date>();
       for (const r of rows)
         if (r.contact_id && (!activity.has(r.contact_id) || activity.get(r.contact_id)! < r.occurred_at))

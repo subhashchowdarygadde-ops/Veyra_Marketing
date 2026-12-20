@@ -176,6 +176,18 @@ export async function simulate(
         step(n, "done", `Would set ${n.field} to ${n.value ? `"${n.value}"` : "nothing"}`);
         next = n.next;
         break;
+      case "notify": {
+        const to = await ports.recipients(tx, j.brand_id, n.member_ids);
+        step(
+          n,
+          to.length ? "done" : "skipped",
+          to.length
+            ? `Would notify ${to.map((r) => r.name || r.email).join(", ")}: "${n.subject}"`
+            : "Nobody to notify: the people named no longer have access",
+        );
+        next = n.next;
+        break;
+      }
       case "wait":
         step(n, "done", `Would wait ${durationText(n.duration)} (not in a test)`);
         next = n.next;

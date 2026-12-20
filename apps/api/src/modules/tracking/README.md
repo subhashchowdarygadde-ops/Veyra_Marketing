@@ -16,6 +16,7 @@
 
 **Rules.**
 - Events need a contact (id, email, phone or external id of an existing contact) or an anonymous id. A batch of up to 100 is recorded whole or not at all. Names `^[a-z][a-z0-9_.]{0,63}$`; system prefixes are reserved. At most 50 properties and 8 KB, dated within the last 30 days. `event_id` plus `occurred_at` makes a retry count once.
+- Each recorded event of a known contact is also published as `contact.event_tracked` (name only, not the properties), which starts and resumes journeys (4d). Events of anonymous visitors that are attributed later by `/identify` are not published again.
 - `/identify` creates or updates the contact like `/contacts/upsert` and attributes the visitor's anonymous events to it.
 - Domain events about one contact (see `TIMELINE_EVENTS`) are copied onto the timeline within a minute, once each.
 - Erasing a contact deletes its activity and anonymous profiles (cascade). A merge moves them to the survivor; undoing the merge leaves them there.

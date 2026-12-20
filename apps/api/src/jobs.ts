@@ -60,8 +60,14 @@ import { PreferenceService, SuppressionService } from "./modules/consent/index.j
 import { EmailRendering } from "./modules/content/index.js";
 import { CAMPAIGN_DISPATCH_TASK, DispatchService } from "./modules/campaigns/index.js";
 import { createCampaignPorts } from "./campaign-ports.js";
-import { JOURNEY_ROUTE_TASK, JOURNEY_STEP_TASK, JourneyEngine } from "./modules/journeys/index.js";
+import {
+  JOURNEY_DATES_TASK,
+  JOURNEY_ROUTE_TASK,
+  JOURNEY_STEP_TASK,
+  JourneyEngine,
+} from "./modules/journeys/index.js";
 import { createJourneyPorts } from "./journey-ports.js";
+import { BrandService, MemberService } from "./modules/organization/index.js";
 
 export { createDb } from "./shared/db.js";
 export { sendingSettingsFrom } from "./modules/messaging/index.js";
@@ -82,6 +88,7 @@ export {
   WEBHOOK_FANOUT_TASK,
   WEBHOOK_DELIVER_TASK,
   WEBHOOKS_MAINTENANCE_TASK,
+  JOURNEY_DATES_TASK,
   JOURNEY_ROUTE_TASK,
   JOURNEY_STEP_TASK,
 };
@@ -223,6 +230,7 @@ export function createJobHandlers({
       senders: new SenderService(db),
       messaging,
       contacts,
+      members: new MemberService(db, new BrandService(db, entitlements)),
       urls: { ...urls, tracking: urls.tracking || urls.api },
     }),
   );
@@ -319,6 +327,8 @@ export function createJobHandlers({
     /** Every minute: domain events start journey runs and resolve event waits. */
     [JOURNEY_ROUTE_TASK]: async (): Promise<{ events: number; entered: number; resumed: number }> =>
       journeys.route(),
+    /** Every five minutes: contacts whose date starts a journey enter it. */
+    [JOURNEY_DATES_TASK]: async (): Promise<{ journeys: number; entered: number }> => journeys.dates(),
     /** Moves one journey run forward until it waits or ends; throws to retry. */
     [JOURNEY_STEP_TASK]: async (
       payload: unknown,

@@ -68,8 +68,19 @@ export interface JourneyPorts {
       content: { subject: string; html: string; text: string };
     },
   ): Promise<{ mode: string; messages: { id: string; to_address: string; status: "queued" }[] }>;
+  /** The web app's address, for links to a contact in notifications. */
+  webUrl: string;
   /** Our own addresses, whose links are never tracked. */
   ownUrls: string[];
+  /**
+   * organization: the members among `memberIds` who may be notified about a contact of the brand
+   * (active, with access to the brand and permission to read contacts), with their addresses.
+   */
+  recipients(
+    tx: Tx,
+    brandId: string,
+    memberIds: string[],
+  ): Promise<{ member_id: string; email: string; name: string }[]>;
   /** audience: tag and list changes and contact updates, in the step's transaction. */
   addTags(tx: Tx, ctx: TenantContext, contactId: string, tagIds: string[]): Promise<number>;
   removeTags(tx: Tx, ctx: TenantContext, contactId: string, tagIds: string[]): Promise<number>;

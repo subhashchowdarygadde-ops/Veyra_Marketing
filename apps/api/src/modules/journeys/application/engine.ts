@@ -5,12 +5,14 @@ import { systemContext, type TenantContext } from "../../../shared/context.js";
 import { withTenant, withoutTenant, type Db, type Tx } from "../../../shared/db.js";
 import { AppError } from "../../../shared/errors.js";
 import { newId } from "../../../shared/ids.js";
+import { enqueueSystemEmail } from "../../../shared/jobs.js";
 import { enqueueEvent } from "../../../shared/outbox.js";
 import {
   Definition,
   TRIGGERS_BY_EVENT,
   UPDATABLE_FIELDS,
   WAIT_EVENTS,
+  dueDateRuns,
   durationMs,
   nextTimeOfDay,
   triggerMatches,
@@ -18,6 +20,7 @@ import {
   type Node,
 } from "../domain/definition.js";
 import { evaluate, needs, type ContactFacts } from "../domain/evaluate.js";
+import { notificationEmail } from "../domain/notify.js";
 import type { JourneyPorts } from "./ports.js";
 import { STEP_ATTEMPTS, endRun, logStep, scheduleStep } from "./runs.js";
 
@@ -76,6 +79,103 @@ export class JourneyEngine {
   ) {}
 
   // ------------------------------------------------------------------ router
+
+  /**
+   * Date triggers (JRN-02): for each active journey started by a contact's date, enters the contacts
+   * whose date (moved by the offset) is today or yesterday in the organization's time zone, once the
+   * chosen time has come. Each contact enters at most once per day and journey (the trigger id is
+   * derived from both), and the entry rule is applied in the query, so a large day is worked
+   * through in batches over successive runs.
+   */
+  async dates(batch = 2000): Promise<{ journeys: number; entered: number }> {
+    const due = await withoutTenant(
+      this.db,
+      async (tx) =>
+        (
+          await sql<{
+            id: string;
+            organization_id: string;
+          }>`SELECT * FROM app_journeys_with_trigger('date', 1000)`.execute(tx)
+        ).rows,
+    );
+    let entered = 0;
+    for (const { id, organization_id: orgId } of due)
+      entered += await withTenant(this.db, orgId, async (tx) => {
+        const j = await tx
+          .selectFrom("journeys")
+          .innerJoin("journey_versions", "journey_versions.id", "journeys.published_version_id")
+          .innerJoin("organizations", "organizations.id", "journeys.organization_id")
+          .select([
+            "journeys.id",
+            "journeys.status",
+            "journey_versions.id as version_id",
+            "journey_versions.number",
+            "journey_versions.definition",
+            "journey_versions.published_at",
+            "organizations.time_zone",
+          ])
+          .where("journeys.id", "=", id)
+          .executeTakeFirst();
+        if (!j || j.status !== "active") return 0;
+        const definition = Definition.parse(j.definition);
+        const t = definition.trigger;
+        if (t?.type !== "date") return 0;
+        const zone = j.time_zone || "UTC";
+        let kind: "created_at" | "date" | "datetime" = "created_at";
+        let key = "";
+        if (t.field.startsWith("custom:")) {
+          key = t.field.slice(7);
+          const f = await tx
+            .selectFrom("custom_field_definitions")
+            .select("data_type")
+            .where("key", "=", key)
+            .where("archived_at", "is", null)
+            .executeTakeFirst();
+          if (f?.data_type !== "date" && f?.data_type !== "datetime") return 0;
+          kind = f.data_type;
+        }
+        const value =
+          kind === "created_at"
+            ? sql`(c.created_at AT TIME ZONE ${zone})::date`
+            : kind === "date"
+              ? sql`(CASE WHEN c.attributes->>${key} ~ '^\\d{4}-\\d{2}-\\d{2}$' THEN (c.attributes->>${key})::date END)`
+              : sql`(CASE WHEN c.attributes->>${key} ~ '^\\d{4}-\\d{2}-\\d{2}T' THEN ((c.attributes->>${key})::timestamptz AT TIME ZONE ${zone})::date END)`;
+        const { mode, period_days } = definition.entry;
+        const ctx = systemContext(orgId, newId());
+        let n = 0;
+        for (const run of dueDateRuns(t, this.clock.now(), j.published_at, zone)) {
+          const target = sql`${run.target}::date`;
+          const matches =
+            t.match === "on_date"
+              ? sql`${value} = ${target}`
+              : // Each year on the same month and day; 29 February falls on the 28th in other years.
+                sql`(${value} <= ${target} AND (to_char(${value}, 'MM-DD') = to_char(${target}, 'MM-DD')
+                  OR (to_char(${value}, 'MM-DD') = '02-29' AND to_char(${target}, 'MM-DD') = '02-28'
+                      AND to_char(${target} + 1, 'MM-DD') = '03-01')))`;
+          const trigger = sql`md5(${j.id}::text || c.id::text || ${run.day})::uuid`;
+          const entry =
+            mode === "once"
+              ? sql`AND NOT EXISTS (SELECT 1 FROM journey_runs r WHERE r.journey_id = ${j.id} AND r.contact_id = c.id)`
+              : mode === "once_per_period"
+                ? sql`AND NOT EXISTS (SELECT 1 FROM journey_runs r WHERE r.journey_id = ${j.id} AND r.contact_id = c.id
+                    AND r.entered_at > ${new Date(this.clock.now().getTime() - (period_days ?? 1) * 86_400_000)})`
+                : sql``;
+          const rows = (
+            await sql<{ id: string; trigger_id: string }>`
+              SELECT c.id, ${trigger} AS trigger_id FROM contacts c
+              WHERE ${matches}
+                AND NOT EXISTS (SELECT 1 FROM journey_runs r WHERE r.journey_id = ${j.id} AND r.trigger_event_id = ${trigger})
+                AND NOT EXISTS (SELECT 1 FROM journey_runs r WHERE r.journey_id = ${j.id} AND r.contact_id = c.id
+                  AND r.status IN ('active', 'waiting'))
+                ${entry}
+              ORDER BY c.id LIMIT ${batch}`.execute(tx)
+          ).rows;
+          for (const c of rows) if (await this.enter(tx, ctx, { ...j, definition }, c.id, c.trigger_id)) n++;
+        }
+        return n;
+      });
+    return { journeys: due.length, entered };
+  }
 
   async route(limit = 2000): Promise<{ events: number; entered: number; resumed: number }> {
     const since = new Date(this.clock.now().getTime() - ROUTE_LOOKBACK_MS);
@@ -242,6 +342,7 @@ export class JourneyEngine {
           );
       } else if (ev.type === "form_submitted") match = e.payload.form_id === ev.form_id;
       else if (ev.type === "tag_added") match = e.payload.tag_id === ev.tag_id;
+      else if (ev.type === "custom_event") match = e.payload.event === ev.event;
       if (!match) continue;
       const run = { id: w.id, step_seq: w.step_seq };
       await tx.deleteFrom("journey_waits").where("run_id", "=", w.id).execute();
@@ -552,6 +653,8 @@ export class JourneyEngine {
           `${node.field} updated`,
           "",
         );
+      case "notify":
+        return this.notify(tx, run, node);
       case "wait":
         return {
           kind: "wait",
@@ -575,7 +678,10 @@ export class JourneyEngine {
         return {
           kind: "wait",
           until: new Date(now.getTime() + durationMs(node.timeout)),
-          reason: `Waiting for ${node.event.type.replace("_", " ")}`,
+          reason:
+            node.event.type === "custom_event"
+              ? `Waiting for the event ${node.event.event}`
+              : `Waiting for ${node.event.type.replace("_", " ")}`,
           event: { type: WAIT_EVENTS[node.event.type] },
         };
       case "condition": {
@@ -591,6 +697,43 @@ export class JourneyEngine {
       case "exit":
         return { kind: "exit" };
     }
+  }
+
+  /** Emails the team members the step names about the contact (system email, not marketing). */
+  private async notify(tx: Tx, run: RunRow, node: Extract<Node, { type: "notify" }>): Promise<Result> {
+    const to = await this.ports.recipients(tx, run.brand_id, node.member_ids);
+    if (!to.length)
+      return {
+        kind: "next",
+        next: node.next,
+        outcome: "skipped",
+        reason: "Nobody to notify: the people named no longer have access",
+      };
+    const c = await tx
+      .selectFrom("contacts")
+      .select(["primary_email", "first_name", "last_name", "company_name", "job_title"])
+      .where("id", "=", run.contact_id)
+      .executeTakeFirstOrThrow();
+    const email = notificationEmail(
+      node,
+      {
+        "contact.email": c.primary_email,
+        "contact.first_name": c.first_name,
+        "contact.last_name": c.last_name,
+        "contact.company_name": c.company_name,
+        "contact.job_title": c.job_title,
+        "journey.name": run.journey_name,
+      },
+      `${this.ports.webUrl.replace(/\/$/, "")}/audience/contacts/${run.contact_id}`,
+    );
+    for (const r of to)
+      await enqueueSystemEmail(tx, { to: r.email, ...email, template: "journey_notification" });
+    return {
+      kind: "next",
+      next: node.next,
+      outcome: "done",
+      reason: `Notified ${to.length} ${to.length === 1 ? "person" : "people"}`,
+    };
   }
 
   /** One email through the same checks as a campaign: sending paused, limits, cap, consent. */

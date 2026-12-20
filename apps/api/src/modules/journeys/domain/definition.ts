@@ -49,6 +49,17 @@ export const MAX_WAIT_MS = 365 * 86_400_000;
 
 // ------------------------------------------------------------------ triggers
 
+/** Event names as the tracking API accepts them. */
+const eventName = z
+  .string()
+  .regex(/^[a-z][a-z0-9_.]{0,63}$/, "Use the event's name as sent to the tracking API");
+const timeOfDay = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Use a time like 09:00");
+/** The contact's creation date, or a custom field of type date or datetime ("custom:<key>"). */
+export const DateField = z.union([
+  z.literal("created_at"),
+  z.string().regex(/^custom:[a-z][a-z0-9_]{0,49}$/),
+]);
+
 export const Trigger = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("contact_created") }),
   z.strictObject({ type: z.literal("form_submitted"), form_id: uuid }),
@@ -58,11 +69,23 @@ export const Trigger = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("segment_exited"), segment_id: uuid }),
   z.strictObject({ type: z.literal("email_clicked"), campaign_id: uuid.nullable() }),
   z.strictObject({ type: z.literal("lifecycle_stage_changed"), to: z.enum(LIFECYCLE_STAGES).nullable() }),
+  // An event sent to the tracking API for a known contact, by its name.
+  z.strictObject({ type: z.literal("custom_event"), event: eventName }),
+  // A date of the contact: when it comes round each year (anniversary) or once (on the date), with
+  // an offset in days, at a time of day in the organization's time zone.
+  z.strictObject({
+    type: z.literal("date"),
+    field: DateField,
+    match: z.enum(["anniversary", "on_date"]),
+    offset_days: z.number().int().min(-365).max(365).default(0),
+    time: timeOfDay,
+  }),
 ]);
 export type Trigger = z.infer<typeof Trigger>;
+export type DateTrigger = Extract<Trigger, { type: "date" }>;
 
-/** The domain event each trigger listens to. */
-export const TRIGGER_EVENTS: Record<Trigger["type"], string> = {
+/** The domain event each trigger listens to; date triggers are checked on a schedule instead. */
+export const TRIGGER_EVENTS: Record<Exclude<Trigger["type"], "date">, string> = {
   contact_created: "contact.created",
   form_submitted: "form.submitted",
   list_joined: "list.member_added",
@@ -71,6 +94,7 @@ export const TRIGGER_EVENTS: Record<Trigger["type"], string> = {
   segment_exited: "segment.exited",
   email_clicked: "message.clicked",
   lifecycle_stage_changed: "contact.lifecycle_stage_changed",
+  custom_event: "contact.event_tracked",
 };
 
 /** Trigger types per domain event, for the router. */
@@ -81,7 +105,7 @@ export const TRIGGERS_BY_EVENT = Object.entries(TRIGGER_EVENTS).reduce<Record<st
 
 /** Whether an event (its payload) starts a journey with this trigger. */
 export function triggerMatches(t: Trigger, eventType: string, data: Record<string, unknown>): boolean {
-  if (TRIGGER_EVENTS[t.type] !== eventType) return false;
+  if (t.type === "date" || TRIGGER_EVENTS[t.type] !== eventType) return false;
   switch (t.type) {
     case "contact_created":
       return true;
@@ -98,6 +122,8 @@ export function triggerMatches(t: Trigger, eventType: string, data: Record<strin
       return data.source_type === "campaign" && (t.campaign_id === null || data.source_id === t.campaign_id);
     case "lifecycle_stage_changed":
       return t.to === null || data.to === t.to;
+    case "custom_event":
+      return data.event === t.event;
   }
 }
 
@@ -155,6 +181,7 @@ export const WaitForEvent = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("email_opened"), node_id: id.nullable() }),
   z.strictObject({ type: z.literal("form_submitted"), form_id: uuid }),
   z.strictObject({ type: z.literal("tag_added"), tag_id: uuid }),
+  z.strictObject({ type: z.literal("custom_event"), event: eventName }),
 ]);
 export type WaitForEvent = z.infer<typeof WaitForEvent>;
 
@@ -163,6 +190,7 @@ export const WAIT_EVENTS: Record<WaitForEvent["type"], string> = {
   email_opened: "message.opened",
   form_submitted: "form.submitted",
   tag_added: "contact.tag_added",
+  custom_event: "contact.event_tracked",
 };
 
 const WEEKDAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"] as const;
@@ -186,6 +214,14 @@ export const Node = z.discriminatedUnion("type", [
     type: z.literal("update_field"),
     field: z.enum(UPDATABLE_FIELDS),
     value: z.string().max(500).nullable(),
+    next,
+  }),
+  z.strictObject({
+    ...base,
+    type: z.literal("notify"),
+    member_ids: z.array(uuid).min(1).max(10),
+    subject: z.string().min(1).max(150),
+    message: z.string().max(2000).default(""),
     next,
   }),
   z.strictObject({ ...base, type: z.literal("wait"), duration: Duration, next }),
@@ -407,6 +443,8 @@ export function references(d: Definition) {
     templates: new Set<string>(),
     senders: new Set<string>(),
     campaigns: new Set<string>(),
+    members: new Set<string>(),
+    date_fields: new Set<string>(),
   };
   const cond = (c: Condition | null) => {
     if (!c) return;
@@ -422,6 +460,7 @@ export function references(d: Definition) {
   if (t?.type === "tag_added") refs.tags.add(t.tag_id);
   if (t?.type === "segment_entered" || t?.type === "segment_exited") refs.segments.add(t.segment_id);
   if (t?.type === "email_clicked" && t.campaign_id) refs.campaigns.add(t.campaign_id);
+  if (t?.type === "date" && t.field.startsWith("custom:")) refs.date_fields.add(t.field.slice(7));
   cond(d.goal);
   cond(d.exit_when);
   for (const n of d.nodes) {
@@ -430,6 +469,7 @@ export function references(d: Definition) {
       refs.senders.add(n.sender_identity_id);
     }
     if (n.type === "add_tag" || n.type === "remove_tag") refs.tags.add(n.tag_id);
+    if (n.type === "notify") n.member_ids.forEach((m) => refs.members.add(m));
     if (n.type === "add_to_list" || n.type === "remove_from_list") refs.lists.add(n.list_id);
     if (n.type === "condition") cond(n.condition);
     if (n.type === "split") n.branches.forEach((b) => cond(b.condition));
@@ -470,7 +510,7 @@ export function nextTimeOfDay(from: Date, time: string, days: readonly string[],
 }
 
 /** The instant a wall-clock time has in a time zone (DST-aware, two passes). */
-function zoned(y: number, m: number, d: number, hh: number, mm: number, timeZone: string): Date {
+export function zoned(y: number, m: number, d: number, hh: number, mm: number, timeZone: string): Date {
   const guess = Date.UTC(y, m - 1, d, hh, mm);
   const offset = (t: number) => {
     const p = Object.fromEntries(
@@ -490,4 +530,45 @@ function zoned(y: number, m: number, d: number, hh: number, mm: number, timeZone
   };
   const first = guess - offset(guess);
   return new Date(guess - offset(first));
+}
+
+// ------------------------------------------------------------------ date triggers
+
+/** The local date (YYYY-MM-DD) of an instant in a time zone. */
+export function localDate(at: Date, timeZone: string): string {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(at);
+}
+
+/** A date (YYYY-MM-DD) moved by whole days. */
+export function addDays(date: string, days: number): string {
+  const [y, m, d] = date.split("-").map(Number) as [number, number, number];
+  return new Date(Date.UTC(y, m - 1, d + days)).toISOString().slice(0, 10);
+}
+
+/**
+ * The days (local dates in the time zone) whose firing moment, `time` on that day, has come and is
+ * not before `since` (the version's publication): today and yesterday, so a missed run catches up.
+ * For each, the date the contact's field must have (the day minus the offset).
+ */
+export function dueDateRuns(
+  t: Pick<DateTrigger, "time" | "offset_days">,
+  now: Date,
+  since: Date,
+  timeZone: string,
+): { day: string; target: string }[] {
+  const today = localDate(now, timeZone);
+  const [hh, mm] = t.time.split(":").map(Number) as [number, number];
+  const out: { day: string; target: string }[] = [];
+  for (const day of [addDays(today, -1), today]) {
+    const [y, m, d] = day.split("-").map(Number) as [number, number, number];
+    const at = zoned(y, m, d, hh, mm, timeZone);
+    if (at.getTime() <= now.getTime() && at.getTime() >= since.getTime())
+      out.push({ day, target: addDays(day, -t.offset_days) });
+  }
+  return out;
 }

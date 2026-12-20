@@ -120,6 +120,18 @@ export const EVENT_CATALOGUE = {
     description: "A tag was added to a contact (by hand, import, form or journey).",
     data: z.strictObject({ contact_id: uuid, tag_id: uuid }),
   },
+  "contact.event_tracked": {
+    version: 1,
+    subject: "contact",
+    module: "tracking",
+    description:
+      "An event sent to the tracking API was recorded for a known contact (not for anonymous visitors, and not again for a duplicate). Carries the event's name, not its properties.",
+    data: z.strictObject({
+      contact_id: uuid,
+      event: z.string().regex(/^[a-z][a-z0-9_.]{0,63}$/),
+      contact_event_id: uuid,
+    }),
+  },
   "list.member_added": {
     version: 1,
     subject: "list",

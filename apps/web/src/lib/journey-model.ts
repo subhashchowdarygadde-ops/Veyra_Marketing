@@ -10,6 +10,7 @@ export const STEP_TYPES: { type: JourneyNodeType; label: string; group: "Actions
   { type: "remove_from_list", label: "Remove from list", group: "Actions" },
   { type: "set_lifecycle_stage", label: "Set lifecycle stage", group: "Actions" },
   { type: "update_field", label: "Update field", group: "Actions" },
+  { type: "notify", label: "Notify the team", group: "Actions" },
   { type: "wait", label: "Wait", group: "Timing" },
   { type: "wait_until", label: "Wait until a time", group: "Timing" },
   { type: "wait_for_event", label: "Wait for an event", group: "Timing" },
@@ -28,7 +29,26 @@ export const TRIGGER_TYPES = [
   { type: "contact_created", label: "A contact is created" },
   { type: "email_clicked", label: "A campaign email is clicked" },
   { type: "lifecycle_stage_changed", label: "The lifecycle stage changes" },
+  { type: "custom_event", label: "An event is tracked" },
+  { type: "date", label: "A date comes round" },
 ] as const;
+
+/** Placeholders a notification's subject and message may use (journeys/domain/notify.ts). */
+export const NOTIFY_PLACEHOLDERS = [
+  "contact.email",
+  "contact.first_name",
+  "contact.last_name",
+  "contact.company_name",
+  "contact.job_title",
+  "journey.name",
+];
+
+/** "7 days before", "on the day", "2 days after". */
+export function offsetText(days: number): string {
+  if (days === 0) return "on the day";
+  const n = Math.abs(days);
+  return `${n} day${n === 1 ? "" : "s"} ${days < 0 ? "before" : "after"}`;
+}
 
 export const UPDATABLE_FIELDS = [
   { value: "first_name", label: "First name" },
@@ -108,6 +128,10 @@ export interface Choices {
   segments: { id: string; name: string }[];
   forms: { id: string; name: string }[];
   campaigns: { id: string; name: string }[];
+  /** Active team members who can be notified. */
+  members: { id: string; name: string }[];
+  /** "created_at" and the date and datetime custom fields, as date triggers name them. */
+  dateFields: { id: string; name: string }[];
 }
 
 /** Why a step type cannot be added now, or null. */
@@ -117,6 +141,7 @@ export function missingFor(type: JourneyNodeType, c: Choices): string | null {
   if ((type === "add_tag" || type === "remove_tag") && !c.tags.length) return "Create a tag first";
   if ((type === "add_to_list" || type === "remove_from_list") && !c.lists.length)
     return "Create a list first";
+  if (type === "notify" && !c.members.length) return "No active team member to notify";
   return null;
 }
 
@@ -148,6 +173,15 @@ export function defaultStep(
       return { id, type, stage: "customer", next };
     case "update_field":
       return { id, type, field: "job_title", value: "", next };
+    case "notify":
+      return {
+        id,
+        type,
+        member_ids: [c.members[0]!.id],
+        subject: "Follow up with {{ contact.email }}",
+        message: "",
+        next,
+      };
     case "wait":
       return { id, type, duration: { amount: 1, unit: "days" }, next };
     case "wait_until":

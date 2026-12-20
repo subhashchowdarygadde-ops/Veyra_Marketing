@@ -47,6 +47,7 @@ Outbound webhooks (built in Phase 3 slice 3d part 2) deliver every event below i
 | `message.clicked` | message | First click on each tracked link of an email (built, 3c part 2); clicks that look like link scanners are left out | `message_id`, `contact_id`, `source_type`, `source_id`, `link_id`, `url` | 3 |
 | `message.delivered` / `message.bounced` / `message.complained` / `message.unsubscribed` | message | Normalised provider/tracking events | `message_id`, `contact_id`, `channel`, `campaign_id?`, `journey_id?`, plus `bounce_type` / `url_id` where relevant | 3 |
 | `contact.tag_added` | contact | A tag was added to a contact (by hand, import, form or journey; built, 4a) | `contact_id`, `tag_id` | 4 |
+| `contact.event_tracked` | contact | An event sent to the tracking API was recorded for a known contact; not for anonymous visitors or duplicates, and without its properties (built, 4d) | `contact_id`, `event`, `contact_event_id` | 4 |
 | `journey.published` | journey | New version published (built, 4a) | `journey_id`, `version` | 4 |
 | `journey.entered` / `journey.goal_reached` | journey_run | A contact entered the journey / met its goal and left (built, 4a) | `journey_id`, `version`, `run_id`, `contact_id` | 4 |
 | `journey.exited` | journey_run | A contact left: reached the end, an exit step or condition, or was cancelled (built, 4a) | `journey_id`, `version`, `run_id`, `contact_id`, `outcome` (completed, exited, cancelled), `reason` | 4 |

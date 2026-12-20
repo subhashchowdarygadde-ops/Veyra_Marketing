@@ -26,6 +26,7 @@ const ALL = [
   "0016_link_checks",
   "0017_journeys",
   "0018_journey_retries",
+  "0019_journey_dates",
 ];
 
 async function query<T extends pg.QueryResultRow>(sql: string): Promise<T[]> {

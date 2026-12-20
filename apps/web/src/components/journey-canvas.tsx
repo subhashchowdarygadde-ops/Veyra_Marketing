@@ -25,12 +25,14 @@ export function summary(n: JourneyNode, names: (kind: string, id: string) => str
       return n.stage;
     case "update_field":
       return `${n.field} → ${n.value || "empty"}`;
+    case "notify":
+      return `Email ${n.member_ids.map((m) => names("member", m)).join(", ")}`;
     case "wait":
       return durationText(n.duration);
     case "wait_until":
       return `${n.time}${n.days.length ? ` on ${n.days.join(", ")}` : ""}`;
     case "wait_for_event":
-      return `${n.event.type.replace("_", " ")}, at most ${durationText(n.timeout)}`;
+      return `${n.event.type === "custom_event" ? n.event.event : n.event.type.replace("_", " ")}, at most ${durationText(n.timeout)}`;
     case "condition":
       return describeCondition(n.condition, names);
     case "split":

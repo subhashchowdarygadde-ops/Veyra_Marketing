@@ -205,6 +205,10 @@ Function `app_find_message_by_provider_id(provider, id)` (SECURITY DEFINER) find
 | `campaigns.track_clicks` (default true), `track_opens` (default false), `send_time` (organization, contact_local) | campaigns | |
 | `campaign_recipients.send_at` | campaigns | When the email is due (contact-local sending); partial index (campaign_id, send_at) on pending rows |
 
+### Journey date triggers — `database/migrations/0019_journey_dates.up.sql` (Phase 4, slice 4d)
+
+No new table: `app_journeys_with_trigger(trigger, limit)` (SECURITY DEFINER, ids only) lists active journeys with a given trigger type across tenants for the `journeys:dates` job.
+
 ### Journey retries — `database/migrations/0018_journey_retries.up.sql` (Phase 4, slice 4c)
 
 `journey_run_steps.outcome` also allows `retried`: the line written when a person restarts a failed run at the step that failed.

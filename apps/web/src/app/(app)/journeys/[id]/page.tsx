@@ -15,6 +15,8 @@ import {
   post,
   type CampaignSummary,
   type Contact,
+  type CustomField,
+  type Member,
   type ContactList,
   type EmailTemplateSummary,
   type Form,
@@ -32,7 +34,15 @@ import {
   type SenderIdentity,
   type Tag,
 } from "@/lib/api";
-import { TRIGGER_TYPES, changes, insertStep, removeStep, stepLabel, type Choices } from "@/lib/journey-model";
+import {
+  TRIGGER_TYPES,
+  changes,
+  insertStep,
+  offsetText,
+  removeStep,
+  stepLabel,
+  type Choices,
+} from "@/lib/journey-model";
 import { useSession } from "@/lib/session";
 import { useAction, useLoad } from "@/lib/use-async";
 
@@ -85,6 +95,8 @@ export default function JourneyPage() {
       segment: new Map(choices.segments.map((x) => [x.id, x.name])),
       form: new Map(choices.forms.map((x) => [x.id, x.name])),
       campaign: new Map(choices.campaigns.map((x) => [x.id, x.name])),
+      member: new Map(choices.members.map((x) => [x.id, x.name])),
+      date: new Map(choices.dateFields.map((x) => [x.id, x.name])),
     };
     return (kind: string, value: string) => maps[kind]?.get(value) ?? "(missing)";
   }, [choices]);
@@ -439,6 +451,10 @@ function triggerDetail(t: JourneyTrigger, names: (kind: string, id: string) => s
       return t.campaign_id ? `: ${names("campaign", t.campaign_id)}` : "";
     case "lifecycle_stage_changed":
       return t.to ? ` to ${t.to}` : "";
+    case "custom_event":
+      return `: ${t.event}`;
+    case "date":
+      return `: ${names("date", t.field)}${t.match === "anniversary" ? " (each year)" : ""}, ${offsetText(t.offset_days)}, at ${t.time}`;
     default:
       return "";
   }
@@ -448,7 +464,7 @@ function triggerDetail(t: JourneyTrigger, names: (kind: string, id: string) => s
 function useChoices(brandId: string | null): Choices {
   const data = useLoad(async () => {
     if (!brandId) return null;
-    const [templates, senders, tags, lists, segments, forms, campaigns] = await Promise.all([
+    const [templates, senders, tags, lists, segments, forms, campaigns, members, fields] = await Promise.all([
       get<EmailTemplateSummary[]>(`/email-templates?brand_id=${brandId}`),
       get<SenderIdentity[]>("/sender-identities"),
       get<Tag[]>("/tags"),
@@ -456,6 +472,8 @@ function useChoices(brandId: string | null): Choices {
       get<Segment[]>("/segments"),
       get<Form[]>("/forms"),
       get<CampaignSummary[]>(`/campaigns?brand_id=${brandId}`),
+      get<Member[]>("/members"),
+      get<CustomField[]>("/custom-fields"),
     ]);
     const ours = (b: string | null) => b === null || b === brandId;
     return {
@@ -472,10 +490,32 @@ function useChoices(brandId: string | null): Choices {
         .filter((f) => f.status !== "archived" && f.brand_id === brandId)
         .map((f) => ({ id: f.id, name: f.name })),
       campaigns: campaigns.map((c) => ({ id: c.id, name: c.name })),
+      // Who may be told about a contact of this brand; the server checks their permissions too.
+      members: members
+        .filter(
+          (m) => m.status === "active" && (m.brand_access === "all" || (m.brand_ids ?? []).includes(brandId)),
+        )
+        .map((m) => ({ id: m.id, name: m.name || m.email })),
+      dateFields: [
+        { id: "created_at", name: "Date the contact was created" },
+        ...fields
+          .filter((f) => !f.archived_at && (f.data_type === "date" || f.data_type === "datetime"))
+          .map((f) => ({ id: `custom:${f.key}`, name: f.label })),
+      ],
     };
   }, [brandId]);
   return (
-    data.data ?? { templates: [], senders: [], tags: [], lists: [], segments: [], forms: [], campaigns: [] }
+    data.data ?? {
+      templates: [],
+      senders: [],
+      tags: [],
+      lists: [],
+      segments: [],
+      forms: [],
+      campaigns: [],
+      members: [],
+      dateFields: [],
+    }
   );
 }
 
@@ -514,7 +554,11 @@ function SettingsTab({
                   ? { type, campaign_id: null }
                   : type === "lifecycle_stage_changed"
                     ? { type, to: null }
-                    : null;
+                    : type === "custom_event"
+                      ? { type, event: "" }
+                      : type === "date"
+                        ? { type, field: "created_at", match: "anniversary", offset_days: 0, time: "09:00" }
+                        : null;
     onChange({ ...draft, trigger: next });
   };
   const available = (type: string) =>
@@ -617,6 +661,80 @@ function SettingsTab({
             </option>
           ))}
         </select>
+      )}
+      {t?.type === "custom_event" && (
+        <div className="field">
+          <label htmlFor="journey-event">Event name</label>
+          <input
+            id="journey-event"
+            value={t.event}
+            maxLength={64}
+            placeholder="trial.started"
+            onChange={(e) => onChange({ ...draft, trigger: { ...t, event: e.target.value.trim() } })}
+          />
+          <span className="small muted">
+            As your website or app sends it to the tracking API for a known contact.
+          </span>
+        </div>
+      )}
+      {t?.type === "date" && (
+        <>
+          <Pick
+            label="Which date"
+            value={t.field}
+            items={choices.dateFields}
+            onChange={(v) => onChange({ ...draft, trigger: { ...t, field: v } })}
+          />
+          <div className="field">
+            <label htmlFor="journey-date-match">When</label>
+            <select
+              id="journey-date-match"
+              value={t.match}
+              onChange={(e) =>
+                onChange({
+                  ...draft,
+                  trigger: { ...t, match: e.target.value as "anniversary" | "on_date" },
+                })
+              }
+            >
+              <option value="anniversary">Every year on that day (birthdays, anniversaries)</option>
+              <option value="on_date">Once, on that date (renewals, events)</option>
+            </select>
+          </div>
+          <div className="row">
+            <label className="field">
+              Days before (−) or after (+)
+              <input
+                type="number"
+                min={-365}
+                max={365}
+                value={t.offset_days}
+                onChange={(e) =>
+                  onChange({
+                    ...draft,
+                    trigger: {
+                      ...t,
+                      offset_days: Math.max(-365, Math.min(365, Number(e.target.value) || 0)),
+                    },
+                  })
+                }
+              />
+            </label>
+            <label className="field">
+              At (organization time)
+              <input
+                type="time"
+                value={t.time}
+                onChange={(e) => onChange({ ...draft, trigger: { ...t, time: e.target.value || "09:00" } })}
+              />
+            </label>
+          </div>
+          <span className="small muted">
+            Contacts enter {offsetText(t.offset_days)}
+            {t.offset_days === 0 ? "" : " the date"} at {t.time}. The first run is the next time that comes
+            round after publishing.
+          </span>
+        </>
       )}
       <div className="field">
         <label htmlFor="journey-entry">A contact can enter</label>

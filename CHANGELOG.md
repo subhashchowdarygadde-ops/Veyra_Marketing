@@ -4,6 +4,11 @@ All notable changes to VEYRA Marketing. Format: [Keep a Changelog](https://keepa
 
 ## [Unreleased]
 
+### Added (Phase 4, slice 4d part 1: date and custom-event triggers, team notifications)
+- Journeys can start on an event sent to the tracking API, or on a contact's date (each year or once, days before or after, at a time of day); a wait can wait for a tracked event.
+- A "Notify the team" step emails chosen team members about the contact.
+- New domain event `contact.event_tracked`; migration `0019_journey_dates`; worker job `journeys:dates` every 5 minutes.
+
 ### Added (Phase 4, slice 4c: monitoring, retries, versions and test mode)
 - Migration `0018_journey_retries`: the step log records retries.
 - API: `GET /journeys/{id}/stats`, `POST /journey-runs/{id}/retry`, `POST /journeys/{id}/migrate`, `POST /journeys/{id}/test-run`.
