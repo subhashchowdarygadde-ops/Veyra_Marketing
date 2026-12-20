@@ -4,6 +4,11 @@ All notable changes to VEYRA Marketing. Format: [Keep a Changelog](https://keepa
 
 ## [Unreleased]
 
+### Added (Phase 4, slice 4d part 2: playbooks, journey report, J4)
+- Five journey playbooks (welcome series, lead nurture, e-book follow-up, re-engagement, webinar): a new journey can start from one, which creates its emails as templates with starter text and a draft to review, test and publish.
+- Journey report: entries and goals by day, how runs ended, how far contacts got, and each email's delivery and engagement, for the last 7, 30 or 90 days.
+- The brief's e-book journey (J4) runs end to end in the browser test suite.
+
 ### Added (Phase 4, slice 4d part 1: date and custom-event triggers, team notifications)
 - Journeys can start on an event sent to the tracking API, or on a contact's date (each year or once, days before or after, at a time of day); a wait can wait for a tracked event.
 - A "Notify the team" step emails chosen team members about the contact.

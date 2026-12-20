@@ -16,6 +16,7 @@ import { newId } from "../../../shared/ids.js";
 import { enqueueEvent } from "../../../shared/outbox.js";
 import { Definition, emptyDefinition, references, validate, type Issue } from "../domain/definition.js";
 import { cancelRun, logStep, scheduleStep } from "./runs.js";
+import { PLAYBOOKS, playbook } from "../domain/playbooks.js";
 import { simulate } from "./test-run.js";
 import type { JourneyPorts } from "./ports.js";
 
@@ -107,10 +108,70 @@ export class JourneyService {
     });
   }
 
-  async create(ctx: TenantContext, input: { name: string; brand_id: string; description?: string | null }) {
+  /** The playbooks a journey can start from, with what each needs to be chosen. */
+  playbooks(ctx: TenantContext) {
+    requirePermission(ctx, "journeys.read");
+    return PLAYBOOKS.map(({ key, name, description, needs, emails }) => ({
+      key,
+      name,
+      description,
+      needs,
+      emails: emails.map((e) => e.name),
+    }));
+  }
+
+  async create(
+    ctx: TenantContext,
+    input: {
+      name: string;
+      brand_id: string;
+      description?: string | null;
+      playbook?: {
+        key: string;
+        sender_identity_id: string;
+        form_id?: string;
+        segment_id?: string;
+        tag_id?: string;
+      };
+    },
+  ) {
     requirePermission(ctx, "journeys.write");
     assertBrandAccess(ctx, input.brand_id, "Brand");
     const id = newId();
+    let draft = emptyDefinition();
+    if (input.playbook) {
+      const pb = playbook(input.playbook.key);
+      if (!pb)
+        throw validation("Unknown playbook", [
+          { field: "playbook.key", code: "unknown", message: "Choose one of the playbooks" },
+        ]);
+      const field = { form: "form_id", segment: "segment_id", tag: "tag_id" } as const;
+      const missing = pb.needs.filter((n) => !input.playbook![field[n]]);
+      if (missing.length)
+        throw validation(
+          "Choose what the playbook needs",
+          missing.map((n) => ({ field: `playbook.${field[n]}`, code: "required", message: `Choose a ${n}` })),
+        );
+      // The emails become templates of the brand first; the journey then refers to them.
+      requirePermission(ctx, "content.write");
+      const emails: Record<string, string> = {};
+      for (const e of pb.emails)
+        emails[e.key] = await this.ports.createTemplate(ctx, {
+          brand_id: input.brand_id,
+          name: `${name(input.name)}: ${e.name}`.slice(0, 120),
+          subject: e.subject,
+          preheader: e.preheader,
+          copy: { heading: e.heading, html: e.html },
+        });
+      draft = pb.build({
+        emails,
+        sender: input.playbook.sender_identity_id,
+        form: input.playbook.form_id,
+        segment: input.playbook.segment_id,
+        tag: input.playbook.tag_id,
+        member: ctx.memberId,
+      });
+    }
     await withTenant(this.db, ctx.orgId, async (tx) => {
       const brand = await tx
         .selectFrom("brands")
@@ -137,7 +198,7 @@ export class JourneyService {
           brand_id: input.brand_id,
           name: name(input.name),
           description: input.description?.trim() || null,
-          draft: JSON.stringify(emptyDefinition()),
+          draft: JSON.stringify(Definition.parse(draft)),
           created_by: ctx.userId,
         })
         .execute();
@@ -146,7 +207,7 @@ export class JourneyService {
         subjectType: "journey",
         subjectId: id,
         brandId: input.brand_id,
-        changes: { name: input.name },
+        changes: { name: input.name, playbook: input.playbook?.key ?? null },
       });
     });
     return this.get(ctx, id);
@@ -479,6 +540,145 @@ export class JourneyService {
    * skipped it (with an email: not allowed to receive it) or failed on it. `version` narrows to the
    * contacts on one version.
    */
+  /**
+   * The journey report (ANL, J4): for the contacts who entered in the last `days` days, entries and
+   * goals by day, how their runs ended, how many reached each step of the published version and
+   * with what outcome, and each email step's delivery and engagement (the campaign report's
+   * counting rules: sent = accepted by the provider; delivered includes complaints; opens and clicks
+   * count each message once).
+   */
+  async report(ctx: TenantContext, id: string, q: { days: number }) {
+    requirePermission(ctx, "journeys.read");
+    return withTenant(this.db, ctx.orgId, async (tx) => {
+      const j = await this.find(tx, ctx, id);
+      const now = this.clock.now();
+      const from = new Date(now.getTime() - q.days * 86_400_000);
+      const zone =
+        (
+          await tx
+            .selectFrom("organizations")
+            .select("time_zone")
+            .where("id", "=", ctx.orgId)
+            .executeTakeFirst()
+        )?.time_zone || "UTC";
+      const cohort = sql`r.journey_id = ${id} AND r.entered_at >= ${from}`;
+      const byDay = (
+        await sql<{ day: string; entered: string; goal_reached: string }>`
+          SELECT to_char((r.entered_at AT TIME ZONE ${zone})::date, 'YYYY-MM-DD') AS day,
+            count(*) AS entered, count(*) FILTER (WHERE r.status = 'goal_reached') AS goal_reached
+          FROM journey_runs r WHERE ${cohort} GROUP BY 1 ORDER BY 1`.execute(tx)
+      ).rows.map((r) => ({ day: r.day, entered: Number(r.entered), goal_reached: Number(r.goal_reached) }));
+      const statuses = (
+        await sql<{ status: string; n: string }>`
+          SELECT r.status, count(*) AS n FROM journey_runs r WHERE ${cohort} GROUP BY 1`.execute(tx)
+      ).rows;
+      const outcome: Record<string, number> = {
+        entered: 0,
+        in_progress: 0,
+        completed: 0,
+        goal_reached: 0,
+        exited: 0,
+        failed: 0,
+        cancelled: 0,
+      };
+      for (const r of statuses) {
+        const n = Number(r.n);
+        outcome.entered! += n;
+        const key = r.status === "active" || r.status === "waiting" ? "in_progress" : r.status;
+        outcome[key] = (outcome[key] ?? 0) + n;
+      }
+      const steps = (
+        await sql<{ node_id: string; reached: string; done: string; skipped: string; failed: string }>`
+          SELECT s.node_id, count(DISTINCT s.run_id) AS reached,
+            count(DISTINCT s.run_id) FILTER (WHERE s.outcome = 'done') AS done,
+            count(DISTINCT s.run_id) FILTER (WHERE s.outcome = 'skipped') AS skipped,
+            count(DISTINCT s.run_id) FILTER (WHERE s.outcome = 'failed') AS failed
+          FROM journey_run_steps s JOIN journey_runs r ON r.id = s.run_id
+          WHERE ${cohort} AND s.outcome <> 'retried' GROUP BY 1`.execute(tx)
+      ).rows;
+      const emails = (
+        await sql<{
+          node_id: string;
+          sent: string;
+          delivered: string;
+          bounced: string;
+          complained: string;
+          opened: string;
+          clicked: string;
+        }>`
+          SELECT s.node_id,
+            count(*) FILTER (WHERE m.status NOT IN ('queued', 'rejected', 'failed')) AS sent,
+            count(*) FILTER (WHERE m.status IN ('delivered', 'complained')) AS delivered,
+            count(*) FILTER (WHERE m.status IN ('bounced_hard', 'bounced_soft')) AS bounced,
+            count(*) FILTER (WHERE m.status = 'complained') AS complained,
+            count(*) FILTER (WHERE m.first_opened_at IS NOT NULL) AS opened,
+            count(*) FILTER (WHERE m.first_clicked_at IS NOT NULL) AS clicked
+          FROM journey_run_steps s
+          JOIN journey_runs r ON r.id = s.run_id
+          JOIN messages m ON m.id = s.message_id
+          WHERE ${cohort} GROUP BY 1`.execute(tx)
+      ).rows;
+      const published = j.published_version_id
+        ? Definition.parse(
+            (
+              await tx
+                .selectFrom("journey_versions")
+                .select("definition")
+                .where("id", "=", j.published_version_id)
+                .executeTakeFirstOrThrow()
+            ).definition,
+          )
+        : null;
+      const stepOf = new Map(steps.map((s) => [s.node_id, s]));
+      const emailOf = new Map(emails.map((e) => [e.node_id, e]));
+      const ratio = (a: number, b: number) => (b > 0 ? a / b : null);
+      return {
+        period: { days: q.days, from: from.toISOString(), to: now.toISOString(), time_zone: zone },
+        outcome,
+        conversion_rate: ratio(outcome.goal_reached!, outcome.entered!),
+        by_day: byDay,
+        // Steps of the published version in definition order; steps only older versions had are
+        // left out.
+        steps: (published?.nodes ?? []).map((n) => {
+          const s = stepOf.get(n.id);
+          return {
+            node_id: n.id,
+            type: n.type,
+            label: n.label ?? null,
+            reached: Number(s?.reached ?? 0),
+            done: Number(s?.done ?? 0),
+            skipped: Number(s?.skipped ?? 0),
+            failed: Number(s?.failed ?? 0),
+          };
+        }),
+        emails: (published?.nodes ?? [])
+          .filter((n) => n.type === "send_email")
+          .map((n) => {
+            const e = emailOf.get(n.id);
+            const c = {
+              sent: Number(e?.sent ?? 0),
+              delivered: Number(e?.delivered ?? 0),
+              bounced: Number(e?.bounced ?? 0),
+              complained: Number(e?.complained ?? 0),
+              opened: Number(e?.opened ?? 0),
+              clicked: Number(e?.clicked ?? 0),
+            };
+            const content = (n as { content?: { subject?: string } }).content;
+            return {
+              node_id: n.id,
+              label: n.label ?? null,
+              subject: content?.subject ?? null,
+              track_opens: n.type === "send_email" && n.track_opens,
+              ...c,
+              delivery_rate: ratio(c.delivered, c.sent),
+              open_rate: n.type === "send_email" && n.track_opens ? ratio(c.opened, c.delivered) : null,
+              click_rate: ratio(c.clicked, c.delivered),
+            };
+          }),
+      };
+    });
+  }
+
   async stats(ctx: TenantContext, id: string, q: { version?: number } = {}) {
     requirePermission(ctx, "journeys.read");
     return withTenant(this.db, ctx.orgId, async (tx) => {

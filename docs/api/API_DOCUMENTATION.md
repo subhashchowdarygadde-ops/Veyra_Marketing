@@ -283,7 +283,9 @@ The definition's shape is in `apps/api/src/modules/journeys/domain/definition.ts
 
 Triggers also include `{ type: "custom_event", event }` and `{ type: "date", field: "created_at" | "custom:<key>", match: "anniversary" | "on_date", offset_days, time }`; steps include `{ type: "notify", member_ids, subject, message }`; a wait for an event may be `{ type: "custom_event", event }` (4d).
 
-Planned: `/journeys/{id}/report` and `/playbooks` (4d part 2).
+| GET | `/journey-playbooks` | journeys.read | The five playbooks: `key, name, description, needs` (form, tag, segment) and the names of their emails |
+| POST | `/journeys` with `playbook` | journeys.write and content.write | `playbook: { key, sender_identity_id, form_id?, tag_id?, segment_id? }`: creates the playbook's emails as templates of the brand and the journey with a draft that uses them. What the playbook needs and is missing → `422` |
+| GET | `/journeys/{id}/report` | journeys.read | `?days=7\|30\|90` (default 30): for contacts who entered in the period, `outcome`, `conversion_rate`, `by_day`, `steps` (reached, done, skipped, failed per step of the published version) and `emails` (sent, delivered, bounced, complained, opened, clicked and rates per email step) |
 
 ### Webhooks (Phase 3 slice 3d part 2, built)
 

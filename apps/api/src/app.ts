@@ -306,6 +306,7 @@ export async function buildApp({
     messaging,
     contacts,
     members,
+    templates,
     urls: { web: config.WEB_PUBLIC_URL, api: config.API_PUBLIC_URL, tracking: trackingUrl },
   });
   const journeys = new JourneyService(db, clock, journeyPorts);

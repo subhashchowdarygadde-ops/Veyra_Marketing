@@ -897,3 +897,97 @@ describe("custom-event and date triggers, and notifications (4d)", () => {
     expect(sent.text).toContain(`/audience/contacts/${due}`);
   });
 });
+
+describe("playbooks and the journey report (4d)", () => {
+  it("creates a valid draft from each of the five playbooks, with its emails as new templates", async () => {
+    const o = await setup("Playbook Co");
+    const list = data(await o.client.post("/lists", { name: "Everyone", brand_id: null })).id;
+    const segment = data(
+      await o.client.post("/segments", {
+        name: "Inactive",
+        brand_id: null,
+        rules: {
+          type: "group",
+          match: "all",
+          conditions: [{ type: "list", operator: "in_any", list_ids: [list] }],
+        },
+      }),
+    ).id;
+    const books = data<any[]>(await o.client.get("/journey-playbooks"));
+    expect(books.map((b) => b.key)).toEqual(["welcome", "lead_nurture", "ebook", "reengagement", "webinar"]);
+
+    // What a playbook needs must be chosen.
+    const missing = await o.client.post("/journeys", {
+      name: "No form",
+      brand_id: o.defaultBrandId,
+      playbook: { key: "ebook", sender_identity_id: o.senderId },
+    });
+    expectStatus(missing, 422);
+
+    const before = data<any[]>(await o.client.get(`/email-templates?brand_id=${o.defaultBrandId}`)).length;
+    let emails = 0;
+    for (const b of books) {
+      const j = data<any>(
+        await o.client.post("/journeys", {
+          name: b.name,
+          brand_id: o.defaultBrandId,
+          playbook: {
+            key: b.key,
+            sender_identity_id: o.senderId,
+            ...(b.needs.includes("form") && { form_id: o.formId }),
+            ...(b.needs.includes("tag") && { tag_id: o.tag }),
+            ...(b.needs.includes("segment") && { segment_id: segment }),
+          },
+        }),
+      );
+      emails += b.emails.length;
+      const issues = data<any>(await o.client.post(`/journeys/${j.id}/validate`)).issues;
+      expect({ playbook: b.key, issues }).toEqual({ playbook: b.key, issues: [] });
+      expect(j.draft.nodes.length).toBeGreaterThan(2);
+    }
+    const after = data<any[]>(await o.client.get(`/email-templates?brand_id=${o.defaultBrandId}`));
+    expect(after.length - before).toBe(emails);
+    expect(after.map((t) => t.name)).toContain("E-book follow-up: Your e-book");
+    // The lead nurture and webinar playbooks notify the person who created them.
+    const webinar = data<any[]>(await o.client.get("/journeys")).find((x) => x.name === "Webinar");
+    const full = data<any>(await o.client.get(`/journeys/${webinar.id}`));
+    const tell = full.draft.nodes.find((n: any) => n.type === "notify");
+    const me = data<any[]>(await o.client.get("/members"))[0].id;
+    expect(tell.member_ids).toEqual([me]);
+  });
+
+  it("reports entries, goals, how far contacts got and each email's numbers (J4 from the playbook)", async () => {
+    const o = await setup("Report Co");
+    const j = data<any>(
+      await o.client.post("/journeys", {
+        name: "E-book",
+        brand_id: o.defaultBrandId,
+        playbook: { key: "ebook", sender_identity_id: o.senderId, form_id: o.formId, tag_id: o.tag },
+      }),
+    );
+    expectStatus(await o.client.post(`/journeys/${j.id}/publish`), 200);
+    const a = await o.submit(`ra.${Date.now()}@example.org`);
+    await o.submit(`rb.${Date.now()}@example.org`);
+    expect((await route()).entered).toBe(2);
+    for (const r of await runsOf(o, j.id)) await engine().step(o.orgId, r.id, { lastAttempt: false });
+    // One of them becomes a customer: the goal ends that run at its next step.
+    expectStatus(await o.client.patch(`/contacts/${a}`, { lifecycle_stage: "customer" }), 200);
+    advance(2 * DAY + HOUR);
+    for (const r of await runsOf(o, j.id)) await engine().step(o.orgId, r.id, { lastAttempt: false });
+
+    const report = await realTime(async () =>
+      data<any>(await o.client.get(`/journeys/${j.id}/report?days=7`)),
+    );
+    expect(report.outcome).toMatchObject({ entered: 2, goal_reached: 1, in_progress: 1 });
+    expect(report.conversion_rate).toBe(0.5);
+    expect(report.by_day.reduce((n: number, d: any) => n + d.entered, 0)).toBe(2);
+    const step = (id: string) => report.steps.find((s: any) => s.node_id === id);
+    expect(step("tag")).toMatchObject({ reached: 2, done: 2 });
+    expect(step("deliver")).toMatchObject({ reached: 2, done: 2 });
+    expect(step("nudge")).toMatchObject({ reached: 1 });
+    expect(step("more")).toMatchObject({ reached: 0 });
+    const deliver = report.emails.find((e: any) => e.node_id === "deliver");
+    expect(deliver).toMatchObject({ subject: "Your e-book is here", track_opens: false, open_rate: null });
+    await realTime(async () => expectStatus(await o.client.get(`/journeys/${j.id}/report?days=5`), 422));
+  });
+});

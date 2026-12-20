@@ -1098,3 +1098,43 @@ export interface JourneyTestResult {
   emails: { node_id: string; subject: string }[];
   sent_to: string | null;
 }
+export interface JourneyPlaybook {
+  key: string;
+  name: string;
+  description: string;
+  needs: ("form" | "segment" | "tag")[];
+  emails: string[];
+}
+export interface JourneyReport {
+  period: { days: number; from: string; to: string; time_zone: string };
+  outcome: Record<
+    "entered" | "in_progress" | "completed" | "goal_reached" | "exited" | "failed" | "cancelled",
+    number
+  >;
+  conversion_rate: number | null;
+  by_day: { day: string; entered: number; goal_reached: number }[];
+  steps: {
+    node_id: string;
+    type: string;
+    label: string | null;
+    reached: number;
+    done: number;
+    skipped: number;
+    failed: number;
+  }[];
+  emails: {
+    node_id: string;
+    label: string | null;
+    subject: string | null;
+    track_opens: boolean;
+    sent: number;
+    delivered: number;
+    bounced: number;
+    complained: number;
+    opened: number;
+    clicked: number;
+    delivery_rate: number | null;
+    open_rate: number | null;
+    click_rate: number | null;
+  }[];
+}
