@@ -4,6 +4,13 @@ All notable changes to VEYRA Marketing. Format: [Keep a Changelog](https://keepa
 
 ## [Unreleased]
 
+### Changed (hardening slice, part 1)
+- Web app: Content-Security-Policy and, in production, HSTS.
+- Local setup: one command for the packages the apps need (`pnpm build:deps`) and one to start web, API and worker (`pnpm dev`); ports set in `.env` (`WEB_PORT`, `POSTGRES_PORT`, Mailpit ports) so VEYRA Marketing can run next to other apps; README quick start rewritten.
+
+### Fixed
+- `.env.example` could not be loaded by the shell (`EMAIL_FROM` unquoted), and an empty `SES_EVENTS_TOPIC_ARN=` stopped the API from starting: empty values in the environment now mean "not set".
+
 ### Added (Phase 4, slice 4d part 2: playbooks, journey report, J4)
 - Five journey playbooks (welcome series, lead nurture, e-book follow-up, re-engagement, webinar): a new journey can start from one, which creates its emails as templates with starter text and a draft to review, test and publish.
 - Journey report: entries and goals by day, how runs ended, how far contacts got, and each email's delivery and engagement, for the last 7, 30 or 90 days.

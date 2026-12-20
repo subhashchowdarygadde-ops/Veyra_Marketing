@@ -10,13 +10,14 @@ Node 22, pnpm 10 (`corepack enable`), Docker (for PostgreSQL 16 and Mailpit), an
 
 ```bash
 pnpm install
-docker compose -f infrastructure/local/docker-compose.yml up -d   # PostgreSQL 16 + Mailpit
-cp .env.example .env                                              # then: set -a; source .env; set +a
-pnpm --filter @veyra-marketing/contracts build && pnpm --filter @veyra-marketing/api build   # the worker loads the API's job handlers
-pnpm db:migrate                                                   # as veyra_marketing_owner
+cp .env.example .env && set -a && . ./.env && set +a              # ports and URLs: see the top of .env.example
+docker compose -f infrastructure/local/docker-compose.yml up -d --wait   # PostgreSQL 16 + Mailpit
+pnpm build:deps     # content-model, contracts and the API (the worker loads the API's job handlers)
+pnpm db:migrate     # as veyra_marketing_owner
+pnpm dev            # all three below at once, or one per terminal:
 pnpm dev:api        # http://localhost:4000  (health: /health/ready)
 pnpm dev:worker     # imports, exports; sends system emails to Mailpit: http://localhost:8025
-pnpm dev:web        # http://localhost:3000
+pnpm dev:web        # http://localhost:3000 (WEB_PORT)
 ```
 
 Sign up at http://localhost:3000/signup, open the confirmation email in Mailpit, then create your organization (its default brand is created with it).

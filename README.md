@@ -8,15 +8,26 @@ Technical identifier: `veyra-marketing`. It is independently deployable and inte
 
 ## Status
 
-**Phase 1 (platform foundation): implemented and tested locally.** Accounts, organizations with a default brand, multiple brands with isolation, members, roles, API keys, audit log, plan limits, files, background jobs and the web app shell. Marketing modules (audience, campaigns, journeys, …) follow in Phases 2–7. Start with [docs/BLUEPRINT.md](docs/BLUEPRINT.md) and the [developer guide](docs/development/DEVELOPER_GUIDE.md); progress is tracked in [DEVELOPMENT_PROGRESS.md](DEVELOPMENT_PROGRESS.md).
+**Phases 1 to 4 are implemented and tested:** accounts, organizations and brands, audience and forms, email campaigns with delivery and reporting, and journeys (builder, triggers, playbooks, monitoring and report). Next is the hardening slice before the MVP launch, then Phases 5 to 8. Start with [docs/BLUEPRINT.md](docs/BLUEPRINT.md) and the [developer guide](docs/development/DEVELOPER_GUIDE.md); progress is tracked in [DEVELOPMENT_PROGRESS.md](DEVELOPMENT_PROGRESS.md).
+
+### Run it on your computer
+
+Needs Node 22, Docker (running) and git. Nothing is really emailed: campaign and journey emails go to the app's Test inbox, account emails to the local mailbox at http://localhost:8025.
 
 ```bash
-pnpm install
-docker compose -f infrastructure/local/docker-compose.yml up -d
-cp .env.example .env && set -a && . ./.env && set +a
-pnpm --filter @veyra-marketing/contracts build && pnpm db:migrate
-pnpm dev:api & pnpm dev:worker & pnpm dev:web   # http://localhost:3000
+git clone https://github.com/subhashchowdarygadde-ops/Veyra_Marketing.git
+cd Veyra_Marketing                      # every command below runs in this folder
+corepack enable && pnpm install
+cp .env.example .env
+set -a && . ./.env && set +a            # again in every new terminal window
+docker compose -f infrastructure/local/docker-compose.yml up -d --wait
+pnpm build:deps && pnpm db:migrate
+pnpm dev                                # web, API and worker; open http://localhost:3000
 ```
+
+Sign up at http://localhost:3000/signup and confirm your email from the local mailbox. Sending domains ending in `.test` count as verified, so campaigns and journeys can be tried at once.
+
+**Another app already uses port 3000, 4000, 5432 or 8025** (for example VEYRA Sales): before the `set -a` line, edit `.env` and change `WEB_PORT`, `API_PORT`, `POSTGRES_PORT` or the Mailpit ports, together with the URLs that use them (`WEB_PUBLIC_URL`, `API_PUBLIC_URL`, `API_INTERNAL_URL`, `DATABASE_URL`, `DATABASE_OWNER_URL`, `SMTP_URL`), as the comments in `.env.example` say.
 
 ## Documentation map
 
