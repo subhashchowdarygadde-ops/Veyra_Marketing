@@ -133,9 +133,9 @@ Part 3 (1M-contact load test) imported 1,000,000 contacts and refreshed four seg
 | Feature | Req | Status | Modules | Tests (written / executed / passed) | Docs | Known limitations |
 |---|---|---|---|---|---|---|
 | Web security headers (CSP, HSTS in production), local ports and setup fixes | — | Verified (PR #27, CI passed: full E2E with the CSP) | apps/web, config | E2E suite | SECURITY, README, DEVELOPER_GUIDE | `script-src` keeps `'unsafe-inline'` (Next.js inline bootstrap) |
-| Sign-in and tenant isolation review: wrong-code limit on two-step sign-in, new session token after the second factor, other reset links cancelled on reset, check on every SECURITY DEFINER function | — | Testing | identity, database | identity 4 new, isolation 1 new; identity and isolation suites 26 / 26 / 26 locally | SECURITY_REVIEW_2026-12, DATABASE_SCHEMA 0020 | External penetration test still required (R-01) |
-| Platform health metrics (`ops:health`) and alarm definitions (not deployed) | — | Testing | worker, database | worker 2 new (15 / 15 / 15 locally); `cfn-lint` clean | ALARMS, RUNBOOKS | Alarms untested until staging exists (R-06) |
-| Backup and restore drill script, first drills | — | Testing | scripts | drill passed on the e2e and load-test databases (13.2 M rows, restore 76 s) | BACKUP_RESTORE | RDS drill waits for staging (R-08) |
+| Sign-in and tenant isolation review: wrong-code limit on two-step sign-in, new session token after the second factor, other reset links cancelled on reset, check on every SECURITY DEFINER function | — | Verified (PR #28, CI passed) | identity, database | identity 4 new, isolation 1 new; identity and isolation suites 26 / 26 / 26 locally | SECURITY_REVIEW_2026-12, DATABASE_SCHEMA 0020 | External penetration test still required (R-01) |
+| Platform health metrics (`ops:health`) and alarm definitions (not deployed) | — | Verified (PR #28, CI passed; alarms themselves untested until staging) | worker, database | worker 2 new (15 / 15 / 15 locally); `cfn-lint` clean | ALARMS, RUNBOOKS | Alarms untested until staging exists (R-06) |
+| Backup and restore drill script, first drills | — | Verified (PR #28; drills run locally, see BACKUP_RESTORE) | scripts | drill passed on the e2e and load-test databases (13.2 M rows, restore 76 s) | BACKUP_RESTORE | RDS drill waits for staging (R-08) |
 | Runbooks and production readiness review | — | Done (documents) | docs | — | RUNBOOKS, PRODUCTION_READINESS | Readiness verdict: not ready; blocked items need approval, budget or legal input |
 
 ## Phases 5–8 — Not Started
