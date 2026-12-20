@@ -72,6 +72,8 @@ export async function endRun(
     .updateTable("journey_runs")
     .set({
       status,
+      // A failed run keeps the step it stopped on, so a retry starts there.
+      ...(failedNode !== undefined ? { current_node: failedNode } : {}),
       end_reason: reason?.slice(0, 500) ?? null,
       ended_at: at,
       wake_at: null,

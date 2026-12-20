@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { JourneyCanvas } from "@/components/journey-canvas";
 import { ConditionEditor, Pick } from "@/components/journey-condition";
 import { AddStep, StepPanel } from "@/components/journey-step";
@@ -14,6 +14,7 @@ import {
   patch,
   post,
   type CampaignSummary,
+  type Contact,
   type ContactList,
   type EmailTemplateSummary,
   type Form,
@@ -22,6 +23,8 @@ import {
   type JourneyIssue,
   type JourneyRun,
   type JourneyRunStatus,
+  type JourneyStats,
+  type JourneyTestResult,
   type JourneyTrace,
   type JourneyTrigger,
   type JourneyVersion,
@@ -29,11 +32,12 @@ import {
   type SenderIdentity,
   type Tag,
 } from "@/lib/api";
-import { TRIGGER_TYPES, insertStep, removeStep, stepLabel, type Choices } from "@/lib/journey-model";
+import { TRIGGER_TYPES, changes, insertStep, removeStep, stepLabel, type Choices } from "@/lib/journey-model";
 import { useSession } from "@/lib/session";
 import { useAction, useLoad } from "@/lib/use-async";
 
-type Tab = "builder" | "settings" | "contacts" | "versions";
+type Tab = "builder" | "settings" | "test" | "contacts" | "versions";
+const TABS: Tab[] = ["builder", "settings", "test", "contacts", "versions"];
 
 export default function JourneyPage() {
   const { id } = useParams<{ id: string }>();
@@ -47,7 +51,22 @@ export default function JourneyPage() {
   const [tab, setTab] = useState<Tab>("builder");
   const [issues, setIssues] = useState<JourneyIssue[]>([]);
   const [notice, setNotice] = useState<string | null>(null);
+  const [runFilter, setRunFilter] = useState<JourneyRunStatus | "">("");
+  const [confirming, setConfirming] = useState<string[] | null>(null);
   const action = useAction();
+  const stats = useLoad(
+    async () => (j?.published_version ? get<JourneyStats>(`/journeys/${id}/stats`) : null),
+    [id, j?.published_version?.id, j?.active_runs],
+  );
+
+  // Links from Home open a tab with a filter: ?tab=contacts&status=failed.
+  useEffect(() => {
+    const q = new URLSearchParams(window.location.search);
+    const t = q.get("tab") as Tab | null;
+    if (t && TABS.includes(t)) setTab(t);
+    const st = q.get("status");
+    if (st) setRunFilter(st as JourneyRunStatus);
+  }, []);
 
   useEffect(() => {
     if (!j) return;
@@ -103,11 +122,23 @@ export default function JourneyPage() {
     return { saved, issues: checked?.issues ?? saved.issues };
   }
 
-  async function run(path: string, done: string) {
-    if (path === "publish" && dirty) {
+  /** Saves the draft if needed, then shows what publishing changes before it happens. */
+  async function review() {
+    let current = issues;
+    if (dirty) {
       const r = await save();
       if (!r) return;
+      current = r.issues;
     }
+    if (current.length) return;
+    const versions = j!.published_version
+      ? await action.run(() => get<JourneyVersion[]>(`/journeys/${id}/versions`))
+      : [];
+    if (versions === undefined) return;
+    setConfirming(changes(versions[0]?.definition ?? null, draft!));
+  }
+
+  async function run(path: string, done: string) {
     const res = await action.run(() => post<Journey>(`/journeys/${id}/${path}`));
     if (res) {
       setNotice(done);
@@ -143,10 +174,10 @@ export default function JourneyPage() {
             {canPublish && j.status !== "archived" && (
               <button
                 className="btn btn-primary"
-                disabled={action.pending}
-                onClick={() => void run("publish", "Published: new contacts start on this version")}
+                disabled={action.pending || confirming !== null}
+                onClick={() => void review()}
               >
-                Publish
+                Publish…
               </button>
             )}
             {canPublish && j.status === "active" && (
@@ -177,6 +208,59 @@ export default function JourneyPage() {
       />
       <ErrorAlert error={action.error} />
       {notice && <Notice>{notice}</Notice>}
+      {confirming && (
+        <div className="section" role="dialog" aria-label="Publish this journey">
+          <h2>Publish version {(j.published_version?.number ?? 0) + 1}?</h2>
+          <ul data-testid="publish-changes">
+            {confirming.map((c, k) => (
+              <li key={k}>{c}</li>
+            ))}
+          </ul>
+          {j.active_runs > 0 && (
+            <p className="small">
+              {j.active_runs} contact{j.active_runs === 1 ? " is" : "s are"} in the journey now and stay on
+              the version they entered. You can move them afterwards under Versions.
+            </p>
+          )}
+          <div className="row">
+            <button
+              className="btn btn-primary"
+              disabled={action.pending}
+              onClick={() =>
+                void run("publish", "Published: new contacts start on this version").then(() =>
+                  setConfirming(null),
+                )
+              }
+            >
+              Publish
+            </button>
+            <button className="btn btn-ghost" onClick={() => setConfirming(null)}>
+              Cancel
+            </button>
+          </div>
+        </div>
+      )}
+      {stats.data && (
+        <div className="kpis" data-testid="journey-totals">
+          {(
+            [
+              ["entered", "Entered"],
+              ["now", "In it now"],
+              ["completed", "Completed"],
+              ["goal_reached", "Goal reached"],
+              ["exited", "Exited"],
+              ["failed", "Failed"],
+            ] as const
+          ).map(([k, label]) => (
+            <div key={k} className="kpi">
+              <span className="small muted">{label}</span>
+              <strong>
+                {k === "now" ? stats.data!.totals.active + stats.data!.totals.waiting : stats.data!.totals[k]}
+              </strong>
+            </div>
+          ))}
+        </div>
+      )}
       {j.published_version && dirty === false && j.status !== "archived" && (
         <p className="small muted">
           Contacts already in the journey stay on the version they entered. Changes reach new contacts when
@@ -217,6 +301,7 @@ export default function JourneyPage() {
           [
             ["builder", "Steps"],
             ["settings", "Trigger and rules"],
+            ["test", "Test"],
             ["contacts", `Contacts (${j.active_runs} in it now)`],
             ["versions", "Versions"],
           ] as [Tab, string][]
@@ -242,6 +327,7 @@ export default function JourneyPage() {
                 onSelect={setSelected}
                 issues={issues}
                 names={names}
+                stats={stats.data?.nodes}
               />
             )}
             {canWrite && (
@@ -317,8 +403,23 @@ export default function JourneyPage() {
           onChange={change}
         />
       )}
-      {tab === "contacts" && <RunsTab journeyId={id} canCancel={canPublish} />}
-      {tab === "versions" && <VersionsTab journeyId={id} />}
+      {tab === "test" && <TestTab journeyId={id} dirty={dirty} canWrite={canWrite} />}
+      {tab === "contacts" && (
+        <RunsTab
+          journeyId={id}
+          canCancel={canPublish}
+          status={runFilter}
+          onStatus={setRunFilter}
+          onChanged={() => void journey.reload()}
+        />
+      )}
+      {tab === "versions" && (
+        <VersionsTab
+          journeyId={id}
+          canMove={canPublish && j.status !== "archived"}
+          onMoved={() => void journey.reload()}
+        />
+      )}
     </>
   );
 }
@@ -589,9 +690,20 @@ function SettingsTab({
   );
 }
 
-function RunsTab({ journeyId, canCancel }: { journeyId: string; canCancel: boolean }) {
+function RunsTab({
+  journeyId,
+  canCancel,
+  status,
+  onStatus,
+  onChanged,
+}: {
+  journeyId: string;
+  canCancel: boolean;
+  status: JourneyRunStatus | "";
+  onStatus: (s: JourneyRunStatus | "") => void;
+  onChanged: () => void;
+}) {
   const { organization } = useSession();
-  const [status, setStatus] = useState<JourneyRunStatus | "">("");
   const runs = useLoad(
     () => get<JourneyRun[]>(`/journeys/${journeyId}/runs${status ? `?status=${status}` : ""}`),
     [journeyId, status],
@@ -605,7 +717,7 @@ function RunsTab({ journeyId, canCancel }: { journeyId: string; canCancel: boole
         <select
           aria-label="Run status"
           value={status}
-          onChange={(e) => setStatus(e.target.value as JourneyRunStatus | "")}
+          onChange={(e) => onStatus(e.target.value as JourneyRunStatus | "")}
         >
           <option value="">Everyone</option>
           <option value="waiting">Waiting</option>
@@ -642,7 +754,10 @@ function RunsTab({ journeyId, canCancel }: { journeyId: string; canCancel: boole
                 onToggle={() => setOpen(open === r.id ? null : r.id)}
                 timeZone={organization?.time_zone}
                 canCancel={canCancel}
-                onChanged={() => void runs.reload()}
+                onChanged={() => {
+                  void runs.reload();
+                  onChanged();
+                }}
               />
             ))}
           </tbody>
@@ -672,6 +787,7 @@ function RunRow({
     [open, run.id],
   );
   const cancel = useAction();
+  const retry = useAction();
   const live = run.status === "active" || run.status === "waiting";
   return (
     <>
@@ -704,7 +820,7 @@ function RunRow({
       {open && (
         <tr>
           <td colSpan={6}>
-            <ErrorAlert error={trace.error ?? cancel.error} />
+            <ErrorAlert error={trace.error ?? cancel.error ?? retry.error} />
             {trace.data && (
               <ol className="timeline" aria-label="Steps taken">
                 {trace.data.steps.map((s) => (
@@ -732,6 +848,18 @@ function RunRow({
                 Take out of the journey
               </button>
             )}
+            {canCancel && run.status === "failed" && (
+              <button
+                type="button"
+                className="btn btn-sm"
+                disabled={retry.pending}
+                onClick={() =>
+                  void retry.run(() => post(`/journey-runs/${run.id}/retry`)).then((r) => r && onChanged())
+                }
+              >
+                Retry the failed step
+              </button>
+            )}
           </td>
         </tr>
       )}
@@ -739,12 +867,54 @@ function RunRow({
   );
 }
 
-function VersionsTab({ journeyId }: { journeyId: string }) {
+function VersionsTab({
+  journeyId,
+  canMove,
+  onMoved,
+}: {
+  journeyId: string;
+  canMove: boolean;
+  onMoved: () => void;
+}) {
   const { organization } = useSession();
   const versions = useLoad(() => get<JourneyVersion[]>(`/journeys/${journeyId}/versions`), [journeyId]);
+  const move = useAction();
+  const [notice, setNotice] = useState<string | null>(null);
+  const latest = versions.data?.reduce((a, v) => Math.max(a, v.number), 0) ?? 0;
+  const older = versions.data?.filter((v) => v.number !== latest).reduce((a, v) => a + v.active_runs, 0) ?? 0;
+
+  async function migrate() {
+    if (
+      !window.confirm(
+        `Move the ${older} contact(s) on older versions to v${latest}? Each moves only if the step it is at exists in v${latest} with the same type; the others finish on their version.`,
+      )
+    )
+      return;
+    const r = await move.run(() =>
+      post<{ moved: number; kept: number; version: number }>(`/journeys/${journeyId}/migrate`),
+    );
+    if (r) {
+      setNotice(
+        `${r.moved} contact(s) moved to v${r.version}.` +
+          (r.kept ? ` ${r.kept} stayed on their version because their step is not in v${r.version}.` : ""),
+      );
+      await versions.reload();
+      onMoved();
+    }
+  }
+
   return (
     <div className="section">
-      <ErrorAlert error={versions.error} />
+      <ErrorAlert error={versions.error ?? move.error} />
+      {notice && <Notice>{notice}</Notice>}
+      {canMove && older > 0 && (
+        <p className="row">
+          <span>{older} contact(s) are still on older versions.</span>
+          <button type="button" className="btn btn-sm" disabled={move.pending} onClick={() => void migrate()}>
+            Move contacts to v{latest}
+          </button>
+        </p>
+      )}
       {versions.data?.length === 0 ? (
         <EmptyState title="Not published yet">
           Publishing saves the steps as a version that can no longer change.
@@ -774,6 +944,124 @@ function VersionsTab({ journeyId }: { journeyId: string }) {
             ))}
           </tbody>
         </table>
+      )}
+    </div>
+  );
+}
+
+function TestTab({ journeyId, dirty, canWrite }: { journeyId: string; dirty: boolean; canWrite: boolean }) {
+  const action = useAction();
+  const [q, setQ] = useState("");
+  const [found, setFound] = useState<Contact[] | null>(null);
+  const [contact, setContact] = useState<Contact | null>(null);
+  const [events, setEvents] = useState<"happen" | "time_out">("time_out");
+  const [send, setSend] = useState(false);
+  const [result, setResult] = useState<JourneyTestResult | null>(null);
+
+  if (!canWrite)
+    return (
+      <div className="section">
+        <p className="muted">Testing needs permission to change journeys.</p>
+      </div>
+    );
+
+  async function search(e: FormEvent) {
+    e.preventDefault();
+    const r = await action.run(() => get<Contact[]>(`/contacts?limit=10&q=${encodeURIComponent(q)}`));
+    if (r) setFound(r);
+  }
+
+  async function run() {
+    if (!contact) return;
+    const r = await action.run(() =>
+      post<JourneyTestResult>(`/journeys/${journeyId}/test-run`, {
+        contact_id: contact.id,
+        events,
+        send_emails: send,
+      }),
+    );
+    if (r) setResult(r);
+  }
+
+  return (
+    <div className="section journey-test">
+      <p className="muted">
+        A test follows the saved draft for one contact and shows each step it would take. Nothing changes: no
+        contact is updated, no wait is kept and nobody else is emailed.
+      </p>
+      {dirty && <Notice>You have unsaved changes. The test uses the draft as it was last saved.</Notice>}
+      <ErrorAlert error={action.error} />
+      <form className="row" onSubmit={(e) => void search(e)}>
+        <input
+          aria-label="Find a contact"
+          placeholder="Email or name"
+          value={q}
+          onChange={(e) => setQ(e.target.value)}
+        />
+        <button type="submit" className="btn btn-sm" disabled={action.pending || !q.trim()}>
+          Find
+        </button>
+      </form>
+      {found && found.length === 0 && <p className="muted">No contact matches.</p>}
+      {found && found.length > 0 && (
+        <ul className="list" aria-label="Contacts found">
+          {found.map((c) => (
+            <li key={c.id}>
+              <label>
+                <input
+                  type="radio"
+                  name="test-contact"
+                  checked={contact?.id === c.id}
+                  onChange={() => setContact(c)}
+                />{" "}
+                {c.email ?? c.name ?? c.id}
+              </label>
+            </li>
+          ))}
+        </ul>
+      )}
+      <label className="field">
+        When a step waits for something to happen
+        <select value={events} onChange={(e) => setEvents(e.target.value as "happen" | "time_out")}>
+          <option value="time_out">Act as if it never happens</option>
+          <option value="happen">Act as if it happens</option>
+        </select>
+      </label>
+      <label className="row small">
+        <input type="checkbox" checked={send} onChange={(e) => setSend(e.target.checked)} /> Send the emails
+        to me, rendered for this contact
+      </label>
+      <p>
+        <button
+          type="button"
+          className="btn btn-primary"
+          disabled={!contact || action.pending}
+          onClick={() => void run()}
+        >
+          Run test
+        </button>
+      </p>
+      {result && (
+        <div aria-label="Test result">
+          <p>
+            <strong>Result:</strong> {result.outcome}
+            {result.sent_to && <span className="muted"> · emails sent to {result.sent_to}</span>}
+          </p>
+          <ol className="timeline" aria-label="Test steps">
+            {result.steps.map((s, i) => (
+              <li key={i}>
+                <strong>{s.node_id}</strong> <span className="small muted">({stepLabel(s.node_type)})</span>:{" "}
+                {s.outcome}
+                {s.reason ? ` · ${s.reason}` : ""}
+              </li>
+            ))}
+          </ol>
+          {result.emails.length > 0 && (
+            <p className="small">
+              Emails it would send: {result.emails.map((e) => `"${e.subject}"`).join(", ")}
+            </p>
+          )}
+        </div>
       )}
     </div>
   );

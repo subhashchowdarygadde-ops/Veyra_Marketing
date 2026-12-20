@@ -10,19 +10,13 @@ import {
   type TenantContext,
 } from "../../../shared/context.js";
 import type { JourneyRunStatus, JourneyStatus } from "../../../shared/db-schema.js";
-import { withTenant, type Db, type Tx } from "../../../shared/db.js";
+import { isUniqueViolation, withTenant, type Db, type Tx } from "../../../shared/db.js";
 import { AppError, conflict, notFound, validation } from "../../../shared/errors.js";
 import { newId } from "../../../shared/ids.js";
 import { enqueueEvent } from "../../../shared/outbox.js";
-import {
-  Definition,
-  TRIGGER_EVENTS,
-  emptyDefinition,
-  references,
-  validate,
-  type Issue,
-} from "../domain/definition.js";
-import { cancelRun, scheduleStep } from "./runs.js";
+import { Definition, emptyDefinition, references, validate, type Issue } from "../domain/definition.js";
+import { cancelRun, logStep, scheduleStep } from "./runs.js";
+import { simulate } from "./test-run.js";
 import type { JourneyPorts } from "./ports.js";
 
 const MAX_JOURNEYS = 1_000;
@@ -478,6 +472,243 @@ export class JourneyService {
     return this.trace(ctx, runId);
   }
 
+  // ------------------------------------------------------------------ monitoring (JRN-08)
+
+  /**
+   * Counts for the journey and for each step: how many contacts are at it now, went through it,
+   * skipped it (with an email: not allowed to receive it) or failed on it. `version` narrows to the
+   * contacts on one version.
+   */
+  async stats(ctx: TenantContext, id: string, q: { version?: number } = {}) {
+    requirePermission(ctx, "journeys.read");
+    return withTenant(this.db, ctx.orgId, async (tx) => {
+      await this.find(tx, ctx, id);
+      let versionId: string | null = null;
+      if (q.version !== undefined) {
+        const v = await tx
+          .selectFrom("journey_versions")
+          .select("id")
+          .where("journey_id", "=", id)
+          .where("number", "=", q.version)
+          .executeTakeFirst();
+        if (!v) throw notFound("Version");
+        versionId = v.id;
+      }
+      let runs = tx
+        .selectFrom("journey_runs")
+        .select(["status", sql<string>`count(*)`.as("n")])
+        .where("journey_id", "=", id)
+        .groupBy("status");
+      if (versionId) runs = runs.where("version_id", "=", versionId);
+      let here = tx
+        .selectFrom("journey_runs")
+        .select(["current_node", sql<string>`count(*)`.as("n")])
+        .where("journey_id", "=", id)
+        .where("status", "in", ["active", "waiting"])
+        .groupBy("current_node");
+      if (versionId) here = here.where("version_id", "=", versionId);
+      let steps = tx
+        .selectFrom("journey_run_steps")
+        .innerJoin("journey_runs", "journey_runs.id", "journey_run_steps.run_id")
+        .select(["journey_run_steps.node_id", "journey_run_steps.outcome", sql<string>`count(*)`.as("n")])
+        .where("journey_runs.journey_id", "=", id)
+        .groupBy(["journey_run_steps.node_id", "journey_run_steps.outcome"]);
+      if (versionId) steps = steps.where("journey_runs.version_id", "=", versionId);
+      const totals = {
+        entered: 0,
+        active: 0,
+        waiting: 0,
+        completed: 0,
+        goal_reached: 0,
+        exited: 0,
+        failed: 0,
+        cancelled: 0,
+      };
+      for (const r of await runs.execute()) {
+        totals[r.status as keyof typeof totals] = Number(r.n);
+        totals.entered += Number(r.n);
+      }
+      const nodes: Record<string, { now: number; passed: number; skipped: number; failed: number }> = {};
+      const at = (n: string) => (nodes[n] ??= { now: 0, passed: 0, skipped: 0, failed: 0 });
+      for (const r of await here.execute()) if (r.current_node) at(r.current_node).now = Number(r.n);
+      for (const r of await steps.execute()) {
+        if (r.outcome === "done") at(r.node_id).passed += Number(r.n);
+        if (r.outcome === "skipped") at(r.node_id).skipped += Number(r.n);
+        if (r.outcome === "failed") at(r.node_id).failed += Number(r.n);
+      }
+      const ended = totals.completed + totals.goal_reached + totals.exited + totals.failed + totals.cancelled;
+      return { totals, failure_rate: ended ? totals.failed / ended : 0, nodes };
+    });
+  }
+
+  /** A failed run continues from the step it stopped on (JRN-07), once the cause is fixed. */
+  async retry(ctx: TenantContext, runId: string) {
+    requirePermission(ctx, "journeys.publish");
+    await withTenant(this.db, ctx.orgId, async (tx) => {
+      const run = await this.findRun(tx, ctx, runId);
+      if (run.status !== "failed") throw transition("Only a failed contact can be retried");
+      const j = await this.find(tx, ctx, run.journey_id);
+      if (j.status === "archived") throw transition("The journey is archived");
+      const seq = await tx
+        .selectFrom("journey_runs")
+        .select("step_seq")
+        .where("id", "=", runId)
+        .forUpdate()
+        .executeTakeFirstOrThrow();
+      try {
+        await tx
+          .updateTable("journey_runs")
+          .set({ status: "active", ended_at: null, end_reason: null, wake_at: null })
+          .where("id", "=", runId)
+          .execute();
+      } catch (err) {
+        if (isUniqueViolation(err))
+          throw conflict("This contact is in the journey again already; their new run continues");
+        throw err;
+      }
+      await logStep(
+        tx,
+        ctx.orgId,
+        { id: runId, step_seq: seq.step_seq },
+        {
+          node_id: run.current_node ?? "start",
+          node_type: "retry",
+          outcome: "retried",
+          reason: "Retried by a person",
+        },
+      );
+      await tx
+        .updateTable("journey_runs")
+        .set({ step_seq: seq.step_seq + 1 })
+        .where("id", "=", runId)
+        .execute();
+      await scheduleStep(tx, ctx.orgId, runId);
+      await audit(tx, ctx, {
+        action: "journey_run.retried",
+        subjectType: "journey_run",
+        subjectId: runId,
+        brandId: run.brand_id,
+        changes: { journey_id: run.journey_id, node_id: run.current_node },
+      });
+    });
+    return this.trace(ctx, runId);
+  }
+
+  /**
+   * Moves contacts still on older versions to the published one (JRN-06), each only if the step they
+   * are at exists in the new version with the same type; the others stay on their version.
+   */
+  async migrate(ctx: TenantContext, id: string) {
+    requirePermission(ctx, "journeys.publish");
+    return withTenant(this.db, ctx.orgId, async (tx) => {
+      const j = await this.find(tx, ctx, id, true);
+      if (!j.published_version_id) throw transition("Publish the journey first");
+      const target = await tx
+        .selectFrom("journey_versions")
+        .select(["id", "number", "definition"])
+        .where("id", "=", j.published_version_id)
+        .executeTakeFirstOrThrow();
+      const types = new Map(Definition.parse(target.definition).nodes.map((n) => [n.id, n.type]));
+      const live = await tx
+        .selectFrom("journey_runs")
+        .innerJoin("journey_versions", "journey_versions.id", "journey_runs.version_id")
+        .select(["journey_runs.id", "journey_runs.current_node", "journey_versions.definition"])
+        .where("journey_runs.journey_id", "=", id)
+        .where("journey_runs.status", "in", ["active", "waiting"])
+        .where("journey_runs.version_id", "!=", target.id)
+        .forUpdate("journey_runs")
+        .execute();
+      const move: string[] = [];
+      for (const r of live) {
+        const type = Definition.parse(r.definition).nodes.find((n) => n.id === r.current_node)?.type;
+        if (r.current_node && type && types.get(r.current_node) === type) move.push(r.id);
+      }
+      for (let i = 0; i < move.length; i += 1000)
+        await tx
+          .updateTable("journey_runs")
+          .set({ version_id: target.id })
+          .where("id", "in", move.slice(i, i + 1000))
+          .execute();
+      const result = { moved: move.length, kept: live.length - move.length, version: target.number };
+      await audit(tx, ctx, {
+        action: "journey.runs_migrated",
+        subjectType: "journey",
+        subjectId: id,
+        brandId: j.brand_id,
+        changes: result,
+      });
+      return result;
+    });
+  }
+
+  /**
+   * Runs the draft for one contact without changing anything (JRN-09); with send_emails, each email
+   * goes, rendered for that contact, to the tester's own address only.
+   */
+  async testRun(
+    ctx: TenantContext,
+    id: string,
+    input: { contact_id: string; events?: "happen" | "time_out"; send_emails?: boolean },
+  ) {
+    requirePermission(ctx, "journeys.write");
+    const result = await withTenant(this.db, ctx.orgId, async (tx) => {
+      const j = await this.find(tx, ctx, id);
+      const d = Definition.parse(j.draft);
+      const structural = validate(d);
+      if (structural.length)
+        throw validation(
+          "Fix the journey's issues before testing it",
+          structural.map((i) => ({
+            field: i.node_id ? `nodes.${i.node_id}` : i.path,
+            code: "invalid",
+            message: i.message,
+          })),
+        );
+      const contact = await tx
+        .selectFrom("contacts")
+        .select("id")
+        .where("id", "=", input.contact_id)
+        .executeTakeFirst();
+      if (!contact) throw notFound("Contact");
+      const to = ctx.userId
+        ? await tx.selectFrom("users").select("email").where("id", "=", ctx.userId).executeTakeFirst()
+        : undefined;
+      const sim = await simulate(tx, ctx, this.ports, j, d, input.contact_id, input.events ?? "time_out");
+      return { j, sim, to: to?.email ?? null };
+    });
+    const { j, sim, to } = result;
+    let sent: string[] = [];
+    if (input.send_emails && sim.emails.length) {
+      if (!to) throw validation("Test emails go to your own address: use a person's sign-in, not an API key");
+      for (const e of sim.emails) {
+        const r = await this.ports.sendTest(ctx, {
+          brand_id: j.brand_id,
+          source_id: j.id,
+          sender_identity_id: e.sender_identity_id,
+          to: [to],
+          content: { subject: e.subject, html: e.html, text: e.text },
+        });
+        sent = [...sent, ...r.messages.map((m) => m.id)];
+      }
+    }
+    await withTenant(this.db, ctx.orgId, (tx) =>
+      audit(tx, ctx, {
+        action: "journey.tested",
+        subjectType: "journey",
+        subjectId: id,
+        brandId: j.brand_id,
+        changes: { contact_id: input.contact_id, outcome: sim.outcome, emails_sent: sent.length },
+      }),
+    );
+    return {
+      outcome: sim.outcome,
+      steps: sim.steps,
+      emails: sim.emails.map((e) => ({ node_id: e.node_id, subject: e.subject })),
+      sent_to: sent.length ? to : null,
+      message_ids: sent,
+    };
+  }
+
   // ------------------------------------------------------------------ internals
 
   private async issues(tx: Tx, ctx: TenantContext, brandId: string, d: Definition): Promise<Issue[]> {
@@ -649,12 +880,6 @@ export class JourneyService {
     return r;
   }
 }
-
-/** Trigger types per domain event, for the router. */
-export const TRIGGERS_BY_EVENT = Object.entries(TRIGGER_EVENTS).reduce<Record<string, string[]>>(
-  (acc, [trigger, event]) => ({ ...acc, [event]: [...(acc[event] ?? []), trigger] }),
-  {},
-);
 
 function name(value: string) {
   const n = value.trim();

@@ -205,6 +205,10 @@ Function `app_find_message_by_provider_id(provider, id)` (SECURITY DEFINER) find
 | `campaigns.track_clicks` (default true), `track_opens` (default false), `send_time` (organization, contact_local) | campaigns | |
 | `campaign_recipients.send_at` | campaigns | When the email is due (contact-local sending); partial index (campaign_id, send_at) on pending rows |
 
+### Journey retries — `database/migrations/0018_journey_retries.up.sql` (Phase 4, slice 4c)
+
+`journey_run_steps.outcome` also allows `retried`: the line written when a person restarts a failed run at the step that failed.
+
 ### Journeys as built — `database/migrations/0017_journeys.up.sql` (Phase 4, slice 4a)
 
 | Table | Owner module | Notes |

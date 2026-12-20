@@ -276,7 +276,12 @@ The definition's shape is in `apps/api/src/modules/journeys/domain/definition.ts
 | GET | `/journey-runs/{id}` | journeys.read | Trace: the run with every step (`seq, node_id, node_type, outcome, reason, next_node, message_id, attempt, occurred_at`) and the event it waits for, if any |
 | POST | `/journey-runs/{id}/cancel` | journeys.publish | Ends a run in progress as cancelled; a run that already ended → `409` |
 
-Planned: `/journeys/{id}/test-run`, `/journeys/{id}/report`, `/journey-runs/{id}/retry` (4c and 4d), `/playbooks` (4d).
+| POST | `/journey-runs/{id}/retry` | journeys.publish | Restarts a failed run at the step that failed; not failed, or the contact is in the journey again → `409` |
+| GET | `/journeys/{id}/stats` | journeys.read | `?version=` (default: published): `{ totals: { entered, active, waiting, completed, goal_reached, exited, failed, cancelled }, failure_rate, nodes: { <id>: { now, passed, skipped, failed } } }` |
+| POST | `/journeys/{id}/migrate` | journeys.publish | Moves runs in progress on older versions to the published one where their step exists with the same type: `{ moved, kept, version }`. Not published → `409` |
+| POST | `/journeys/{id}/test-run` | journeys.write | `{ contact_id, events?: "happen" \| "time_out", send_emails? }`: follows the saved draft for the contact without changing anything: `{ outcome, steps, emails, sent_to, message_ids }`. Emails go only to the caller's own address. A draft with structural issues → `422` |
+
+Planned: `/journeys/{id}/report` and `/playbooks` (4d).
 
 ### Webhooks (Phase 3 slice 3d part 2, built)
 

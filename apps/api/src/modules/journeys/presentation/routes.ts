@@ -98,4 +98,36 @@ export function journeyRoutes(app: FastifyInstance, s: JourneyServices) {
   r.post("/journey-runs/:id/cancel", { schema: { params: IdParam } }, async (req) =>
     ok(req, await s.journeys.cancel(await req.tenant(), req.params.id)),
   );
+  r.post("/journey-runs/:id/retry", { schema: { params: IdParam } }, async (req) =>
+    ok(req, await s.journeys.retry(await req.tenant(), req.params.id)),
+  );
+  r.get(
+    "/journeys/:id/stats",
+    {
+      schema: {
+        params: IdParam,
+        querystring: z.object({ version: z.coerce.number().int().positive().optional() }),
+      },
+    },
+    async (req) => ok(req, await s.journeys.stats(await req.tenant(), req.params.id, req.query)),
+  );
+  r.post("/journeys/:id/migrate", { schema: { params: IdParam } }, async (req) =>
+    ok(req, await s.journeys.migrate(await req.tenant(), req.params.id)),
+  );
+  r.post(
+    "/journeys/:id/test-run",
+    {
+      schema: {
+        params: IdParam,
+        body: z
+          .object({
+            contact_id: z.uuid(),
+            events: z.enum(["happen", "time_out"]).optional(),
+            send_emails: z.boolean().optional(),
+          })
+          .strict(),
+      },
+    },
+    async (req) => ok(req, await s.journeys.testRun(await req.tenant(), req.params.id, req.body)),
+  );
 }

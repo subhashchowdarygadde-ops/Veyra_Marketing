@@ -563,3 +563,172 @@ describe("the engine", () => {
     expect(await engine().step(o.orgId, run.id)).toBe("skipped (cancelled)");
   });
 });
+
+describe("monitoring, retries, migration and test runs (4c)", () => {
+  it("counts contacts per step, alerts Home about failures, and retries a failed contact", async () => {
+    const o = await setup("Monitor Co");
+    const t = await o.template("Hello");
+    const j = await journey(o, {
+      trigger: { type: "form_submitted", form_id: o.formId },
+      start: "tag",
+      nodes: [
+        { id: "tag", type: "add_tag", tag_id: o.tag, next: "hello" },
+        email("hello", t, o.senderId, "wait"),
+        { id: "wait", type: "wait", duration: { amount: 1, unit: "days" }, next: null },
+      ],
+    });
+    await o.submit(`m1.${Date.now()}@example.org`);
+    await o.submit(`m2.${Date.now()}@example.org`);
+    await route();
+    const [r1, r2] = await runsOf(o, j.id);
+    expect(await engine().step(o.orgId, r1!.id)).toMatch(/^waiting/);
+    const broken = new JourneyEngine(env.db, env.clock, {
+      ...env.services.journeyPorts,
+      queue: () => Promise.reject(new Error("provider down")),
+    });
+    expect(await broken.step(o.orgId, r2!.id, { lastAttempt: true })).toBe("failed (provider down)");
+    // The failed run stopped where it was saved: at the first step, since the job rolled back.
+    expect((await trace(o, r2!.id)).current_node).toBe("tag");
+
+    const stats = data<any>(await o.client.get(`/journeys/${j.id}/stats`));
+    expect(stats.totals).toMatchObject({ entered: 2, waiting: 1, failed: 1 });
+    expect(stats.failure_rate).toBe(1);
+    expect(stats.nodes.tag).toMatchObject({ passed: 1, failed: 1 });
+    expect(stats.nodes.hello).toMatchObject({ passed: 1 });
+    expect(stats.nodes.wait).toMatchObject({ now: 1 });
+
+    const home = data<any[]>(await o.client.get("/home/attention"));
+    expect(home.find((i) => i.rule === "journey_failing")).toMatchObject({
+      title: expect.stringContaining("1 contact stopped on a failed step"),
+      action: { href: `/journeys/${j.id}?tab=contacts&status=failed` },
+    });
+
+    expectStatus(await o.client.post(`/journey-runs/${r1!.id}/retry`), 409);
+    const retried = data<any>(await o.client.post(`/journey-runs/${r2!.id}/retry`));
+    expect(retried).toMatchObject({ status: "active", end_reason: null });
+    expect(retried.steps.at(-1)).toMatchObject({ node_id: "tag", outcome: "retried" });
+    expect(await engine().step(o.orgId, r2!.id)).toMatch(/^waiting/);
+    expect((await trace(o, r2!.id)).steps.map((s: any) => s.node_id)).toEqual([
+      "tag",
+      "tag",
+      "tag",
+      "hello",
+      "wait",
+    ]);
+  });
+
+  it("moves waiting contacts to the new version only at steps that exist in both", async () => {
+    const o = await setup("Migrate Co");
+    const def = (nodes: Node[], start: string) => ({
+      trigger: { type: "form_submitted" as const, form_id: o.formId },
+      start,
+      nodes,
+    });
+    const j = await journey(
+      o,
+      def(
+        [
+          { id: "w1", type: "wait", duration: { amount: 1, unit: "days" }, next: "w2" },
+          { id: "w2", type: "wait", duration: { amount: 1, unit: "days" }, next: null },
+        ],
+        "w1",
+      ),
+    );
+    await o.submit(`g1.${Date.now()}@example.org`);
+    await o.submit(`g2.${Date.now()}@example.org`);
+    await route();
+    const [a, b] = await runsOf(o, j.id);
+    await engine().step(o.orgId, a!.id);
+    await engine().step(o.orgId, b!.id);
+    advance(DAY + HOUR);
+    await engine().step(o.orgId, b!.id); // b now waits at w2
+    // v2 keeps w2 (then tags) and drops w1.
+    await realTime(async () => {
+      expectStatus(
+        await o.client.patch(`/journeys/${j.id}`, {
+          draft: {
+            ...emptyDefinition(),
+            ...def(
+              [
+                { id: "w2", type: "wait", duration: { amount: 1, unit: "days" }, next: "tag" },
+                { id: "tag", type: "add_tag", tag_id: o.tag, next: null },
+              ],
+              "w2",
+            ),
+          },
+        }),
+        200,
+      );
+      expectStatus(await o.client.post(`/journeys/${j.id}/publish`), 200);
+      expect(data(await o.client.post(`/journeys/${j.id}/migrate`))).toEqual({
+        moved: 1,
+        kept: 1,
+        version: 2,
+      });
+    });
+    const runs = await runsOf(o, j.id);
+    expect(runs.find((r) => r.id === b!.id)).toMatchObject({ version: 2, current_node: "w2" });
+    expect(runs.find((r) => r.id === a!.id)).toMatchObject({ version: 1, current_node: "w1" });
+    advance(DAY + HOUR);
+    expect(await engine().step(o.orgId, b!.id)).toBe("completed");
+    expect((await trace(o, b!.id)).steps.at(-1)).toMatchObject({ node_id: "tag", reason: "Tag added" });
+  });
+
+  it("test-runs the draft for a contact without changing anything, and sends the emails to the tester", async () => {
+    const o = await setup("Test Run Co");
+    const [t1, t2] = [
+      await o.template("Welcome {{ contact.first_name | default: 'friend' }}"),
+      await o.template("Still there?"),
+    ];
+    const vip = data(await o.client.post("/tags", { name: "vip" })).id;
+    const j = await journey(
+      o,
+      {
+        trigger: { type: "form_submitted", form_id: o.formId },
+        goal: { type: "has_tag", tag_id: vip },
+        start: "hello",
+        nodes: [
+          email("hello", t1, o.senderId, "wait"),
+          {
+            id: "wait",
+            type: "wait_for_event",
+            event: { type: "email_clicked", node_id: "hello" },
+            timeout: { amount: 2, unit: "days" },
+            next: "vip",
+            timeout_next: "nudge",
+          },
+          { id: "vip", type: "add_tag", tag_id: vip, next: null },
+          email("nudge", t2, o.senderId, null),
+        ],
+      },
+      false,
+    );
+    const contact = await o.submit(`t.${Date.now()}@example.org`);
+    const timedOut = data<any>(await o.client.post(`/journeys/${j.id}/test-run`, { contact_id: contact }));
+    expect(timedOut.outcome).toBe("completed");
+    expect(timedOut.steps.map((s: any) => [s.node_id, s.reason])).toEqual([
+      ["hello", 'Would send "Welcome friend"'],
+      ["wait", "Times out (as chosen for the test)"],
+      ["nudge", 'Would send "Still there?"'],
+    ]);
+    const happened = data<any>(
+      await o.client.post(`/journeys/${j.id}/test-run`, {
+        contact_id: contact,
+        events: "happen",
+        send_emails: true,
+      }),
+    );
+    expect(happened.outcome).toBe("goal_reached");
+    expect(happened.steps.map((s: any) => s.node_id)).toEqual(["hello", "wait", "vip", "end"]);
+    expect(happened.sent_to).toBe(o.email);
+    const sent = await env.owner.query(
+      "SELECT to_address, category, subject FROM messages WHERE id = ANY($1)",
+      [happened.message_ids],
+    );
+    expect(sent.rows).toEqual([{ to_address: o.email, category: "test", subject: "[Test] Welcome friend" }]);
+    // Nothing changed for the contact, and nobody entered the journey.
+    const tags = data<any>(await o.client.get(`/contacts/${contact}`)).tags.map((x: any) => x.id);
+    expect(tags).not.toContain(vip);
+    expect(await runsOf(o, j.id)).toEqual([]);
+  });
+});

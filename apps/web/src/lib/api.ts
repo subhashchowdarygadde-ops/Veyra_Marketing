@@ -1073,3 +1073,17 @@ export interface JourneyTrace extends JourneyRun {
   }[];
   wait: { node_id: string; event_type: string; timeout_at: string } | null;
 }
+export interface JourneyStats {
+  totals: Record<
+    "entered" | "active" | "waiting" | "completed" | "goal_reached" | "exited" | "failed" | "cancelled",
+    number
+  >;
+  failure_rate: number;
+  nodes: Record<string, { now: number; passed: number; skipped: number; failed: number }>;
+}
+export interface JourneyTestResult {
+  outcome: string;
+  steps: { node_id: string; node_type: string; outcome: string; reason: string }[];
+  emails: { node_id: string; subject: string }[];
+  sent_to: string | null;
+}

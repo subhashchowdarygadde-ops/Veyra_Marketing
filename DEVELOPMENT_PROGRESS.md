@@ -3,7 +3,7 @@
 Statuses: **Not Started** · **Planned** · **In Progress** · **Implemented** · **Testing** · **Verified** · **Blocked**
 "Verified" means the listed tests were executed in CI and passed. "Implemented" without tests is never shown as Verified.
 
-Last updated: 20 Dec 2026 (Phase 4 slice 4b: journey builder)
+Last updated: 20 Dec 2026 (Phase 4 slice 4c: monitoring, retries, versions and test mode)
 
 ## How to update this tracker
 - One row per feature (requirement ids from `docs/product/PRODUCT_REQUIREMENTS.md`).
@@ -123,7 +123,9 @@ Part 3 (1M-contact load test) imported 1,000,000 contacts and refreshed four seg
 | Drafts, immutable published versions with email content copied in, pause, resume, archive | JRN-06 | Verified (PR #22, CI passed) | journeys | journeys suite (version-change scenario), isolation | API, DATABASE_SCHEMA 0017 | Moving runs to a new version is 4c |
 | Engine: event router, entry rules, step jobs, waits, event waits with timeouts, goals, consent and limit checks on emails, retries, failed runs, per-contact trace, cancel | JRN-07 | Verified (PR #22, CI passed) | journeys, worker | journeys suite (J4 at the API level, waits, failures, pause) | ARCHITECTURE §32, EVENT_CATALOG | Retry of a failed run, monitoring counts and alerts are 4c |
 | Builder: journey list, canvas (rows by longest path, labelled paths, zoom, keyboard list), step panel, trigger and rules, issues on steps, publish, pause, resume, archive, contacts with their steps, versions | JRN-01 | Verified (PR #23, CI passed: E2E journeys spec) | apps/web | E2E `journeys.spec.ts` (build, publish, a contact through it via the worker) | ARCHITECTURE §33 | No drag and drop of steps; positions are computed |
-| Monitoring, test mode, diff on publish | JRN-08, JRN-09 | Planned (4c) | | | | |
+| Monitoring: counts per step on the canvas, totals, failed-run alert on Home, Contacts tab filtered from Home | JRN-08 | Verified (PR #24, CI passed: journeys 13 / 13, E2E journeys spec) | journeys, home, apps/web | journeys suite (4c), E2E `journeys.spec.ts` | ARCHITECTURE §34, API | Computed on request; no read model yet |
+| Retry of failed runs, moving contacts to the published version, diff on publish | JRN-06 | Verified (PR #24, CI passed) | journeys, apps/web | journeys suite (4c), migrations test (0018), E2E `journeys.spec.ts` | ARCHITECTURE §34, DATABASE_SCHEMA 0018, API | A contact moves only if its step exists in the new version with the same type |
+| Test mode: the draft for one contact, no writes, optional emails to the tester | JRN-09 | Verified (PR #24, CI passed) | journeys, messaging (test send) | journeys suite (4c), E2E `journeys.spec.ts` | ARCHITECTURE §34, API | Waits are passed over; event waits follow the tester's choice |
 | Playbooks, journey report, J4 end to end in the browser | J4 | Planned (4d) | | | | |
 
 ## Phases 5–8 — Not Started

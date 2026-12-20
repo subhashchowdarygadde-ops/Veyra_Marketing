@@ -29,6 +29,7 @@ export function createJourneyPorts(d: {
     queue: (tx, orgId, email) => d.messaging.queueInTx(tx, orgId, email),
     links: (orgId, contactId, brandId, journeyId) =>
       d.preferences.emailLinks(orgId, contactId, brandId, `journey:${journeyId}`, d.urls),
+    sendTest: (ctx, input) => d.messaging.sendPreparedTest(ctx, input),
     ownUrls: [d.urls.web, d.urls.api, d.urls.tracking],
     addTags: (tx, ctx, id, tags) => d.contacts.addTagsInTx(tx, ctx, [id], tags, "journey"),
     removeTags: (tx, ctx, id, tags) => d.contacts.removeTagsInTx(tx, ctx, [id], tags),

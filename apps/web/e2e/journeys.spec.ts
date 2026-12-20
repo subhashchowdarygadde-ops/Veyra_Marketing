@@ -48,7 +48,11 @@ test("journey: build on the canvas, publish, and a contact goes through it", asy
   await page.getByRole("button", { name: "Save draft" }).click();
   await expect(page.getByText("Draft saved")).toBeVisible();
   await expect(issues).toHaveCount(0);
-  await page.getByRole("button", { name: "Publish" }).click();
+  // Publishing shows what changes first.
+  await page.getByRole("button", { name: "Publish…" }).click();
+  const confirm = page.getByRole("dialog", { name: "Publish this journey" });
+  await expect(confirm.getByTestId("publish-changes")).toContainText("First version");
+  await confirm.getByRole("button", { name: "Publish", exact: true }).click();
   await expect(page.getByText("Published: new contacts start on this version")).toBeVisible();
   await expect(page.getByText("Active · v1")).toBeVisible();
 
@@ -75,4 +79,33 @@ test("journey: build on the canvas, publish, and a contact goes through it", asy
   await row.getByRole("button", { name: "Show steps" }).click();
   await expect(page.getByRole("list", { name: "Steps taken" })).toContainText("add-tag-1");
   await expect(page.getByRole("list", { name: "Steps taken" })).toContainText("Tag added");
+
+  // Monitoring (4c): totals and counts on each step.
+  await expect(page.getByTestId("journey-totals")).toContainText("Entered");
+  await page.getByRole("tab", { name: "Steps" }).click();
+  await expect(page.getByTestId("stats-wait-1")).toContainText("1 here");
+
+  // A test run follows the draft for one contact and changes nothing.
+  await page.getByRole("tab", { name: "Test" }).click();
+  await page.getByLabel("Find a contact").fill("meera");
+  await page.getByRole("button", { name: "Find" }).click();
+  await page.getByRole("radio", { name: "meera@example.test" }).check();
+  await page.getByRole("button", { name: "Run test" }).click();
+  const steps = page.getByRole("list", { name: "Test steps" });
+  await expect(steps).toContainText("add-tag-1");
+  await expect(steps).toContainText("wait-1");
+
+  // A second version: the dialog lists the change, and the contact can move to it.
+  await page.getByRole("tab", { name: "Steps" }).click();
+  await page.getByTestId("node-wait-1").click();
+  const panel2 = page.getByRole("complementary", { name: "Step settings" });
+  await panel2.getByLabel("Name on the canvas").fill("Give them a day");
+  await page.getByRole("button", { name: "Publish…" }).click();
+  await expect(confirm.getByTestId("publish-changes")).toContainText("Changed: Give them a day (wait-1)");
+  await confirm.getByRole("button", { name: "Publish", exact: true }).click();
+  await expect(page.getByText("Active · v2")).toBeVisible();
+  await page.getByRole("tab", { name: "Versions" }).click();
+  page.once("dialog", (d) => void d.accept());
+  await page.getByRole("button", { name: "Move contacts to v2" }).click();
+  await expect(page.getByText("1 contact(s) moved to v2.")).toBeVisible();
 });

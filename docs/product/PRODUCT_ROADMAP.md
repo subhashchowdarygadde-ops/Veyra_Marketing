@@ -61,8 +61,8 @@ Delivered as four pull requests, each merged when CI passes:
 | Slice | Scope | Status |
 |---|---|---|
 | 4a | Journey engine and API: definition model and validator, drafts, publishing immutable versions, triggers from domain events (contact created, form submitted, list joined, tag added, segment entered or exited, message clicked, lifecycle stage changed), entry rules, runs and an append-only step log, waits (duration, until a time of day), wait for an event with a timeout, if/else and multi-split conditions, actions (send email, tags, lists, field, lifecycle stage), goal and exit, retries and failed runs | Implemented (PR #22) |
-| 4b | Canvas builder: nodes and edges, zoom and pan, validation on nodes, keyboard-accessible node list, publish with a diff, versions | Implemented (PR #23), except the diff against the previous version on publish, which moves to 4c |
-| 4c | Per-contact trace, monitoring per node, pause and resume, version migration at compatible nodes, failure alerts on Home, test mode | Planned |
+| 4b | Canvas builder: nodes and edges, zoom and pan, validation on nodes, keyboard-accessible node list, publish with a diff, versions | Implemented (PR #23; the diff on publish came in 4c) |
+| 4c | Per-contact trace, monitoring per node, pause and resume, version migration at compatible nodes, failure alerts on Home, test mode | Implemented (PR #24) |
 | 4d | Five playbooks, date-based and custom-event triggers, internal notifications, journey report; J4 end to end | Planned |
 
 ## MVP launch hardening slice (2 weeks)

@@ -42,6 +42,8 @@ export type Duration = z.infer<typeof Duration>;
 
 const UNIT_MS = { minutes: 60_000, hours: 3_600_000, days: 86_400_000 } as const;
 export const durationMs = (d: Duration) => d.amount * UNIT_MS[d.unit];
+export const durationText = (d: Duration) =>
+  `${d.amount} ${d.amount === 1 ? d.unit.replace(/s$/, "") : d.unit}`;
 /** Waits and timeouts: from 1 minute to 365 days. */
 export const MAX_WAIT_MS = 365 * 86_400_000;
 
@@ -70,6 +72,12 @@ export const TRIGGER_EVENTS: Record<Trigger["type"], string> = {
   email_clicked: "message.clicked",
   lifecycle_stage_changed: "contact.lifecycle_stage_changed",
 };
+
+/** Trigger types per domain event, for the router. */
+export const TRIGGERS_BY_EVENT = Object.entries(TRIGGER_EVENTS).reduce<Record<string, string[]>>(
+  (acc, [trigger, event]) => ({ ...acc, [event]: [...(acc[event] ?? []), trigger] }),
+  {},
+);
 
 /** Whether an event (its payload) starts a journey with this trigger. */
 export function triggerMatches(t: Trigger, eventType: string, data: Record<string, unknown>): boolean {
