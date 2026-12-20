@@ -73,6 +73,8 @@ const EnvSchema = z.object({
     .optional(),
   /** Development and tests: domains under .test count as verified without DNS lookups. */
   DNS_TEST_DOMAINS: bool.default(false),
+  /** Development and tests: webhooks may go to http:// and private addresses (never in production). */
+  WEBHOOKS_ALLOW_PRIVATE: bool.default(false),
   LOG_LEVEL: z.enum(["fatal", "error", "warn", "info", "debug", "trace", "silent"]).default("info"),
 });
 
@@ -96,6 +98,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
       throw new Error("SESSION_SECRET must be a long random value in production (48+ characters)");
     if (c.STORAGE_DRIVER !== "s3") throw new Error("STORAGE_DRIVER must be s3 in production");
     if (c.DNS_TEST_DOMAINS) throw new Error("DNS_TEST_DOMAINS is not allowed in production");
+    if (c.WEBHOOKS_ALLOW_PRIVATE) throw new Error("WEBHOOKS_ALLOW_PRIVATE is not allowed in production");
     if (Buffer.from(c.MFA_ENCRYPTION_KEY, "base64").every((b) => b === 0))
       throw new Error("MFA_ENCRYPTION_KEY must be a random value in production (openssl rand -base64 32)");
   }

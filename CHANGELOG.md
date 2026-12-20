@@ -4,6 +4,15 @@ All notable changes to VEYRA Marketing. Format: [Keep a Changelog](https://keepa
 
 ## [Unreleased]
 
+### Added (Phase 3, slice 3d part 2: outbound webhooks)
+- Migration `0014_webhooks`: webhook endpoints and deliveries, with forced row-level security.
+- New `integrations` module: webhook endpoints (up to 20 per organization) subscribed to event types, signed with a secret of their own (`veyra-signature`, HMAC-SHA256), delivered from the outbox, retried for 72 hours, with a 30-day delivery log, replay, test sends and secret rotation. Endpoints with no successful delivery in 72 hours are switched off.
+- Protection against internal addresses: only public `https` endpoints, checked when saved and at send time, connection pinned to the checked address, no redirects.
+- Web: Settings › Webhooks (add endpoint, secret shown once, send test, delivery log, send again, new signing secret, disable, delete).
+
+### Changed
+- New `WEBHOOKS_ALLOW_PRIVATE` (development and tests only, refused in production) for the API and the worker.
+
 ### Added (Phase 3, slice 3d part 1: campaign report)
 - Migration `0013_reporting`: report rollups per campaign (`source_metrics`), recomputed a minute after the campaign's emails change.
 - Campaign report: recipients, sent, delivered, hard and soft bounces, complaints, unsubscribes, estimated opens, unique and total clicks, with rates; by day, by recipient domain and by link; CSV download. Every number has a definition from the metric catalogue.

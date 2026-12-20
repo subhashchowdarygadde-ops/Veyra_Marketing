@@ -54,6 +54,7 @@ export const SETTINGS = [
   { slug: "members", label: "Members" },
   { slug: "roles", label: "Roles" },
   { slug: "api-keys", label: "API keys" },
+  { slug: "webhooks", label: "Webhooks" },
   { slug: "contact-fields", label: "Contact fields" },
   { slug: "subscription-topics", label: "Subscription topics" },
   { slug: "sending-domains", label: "Sending domains" },

@@ -21,6 +21,8 @@ Actor types: `user`, `system` (jobs, journeys), `api_key`, `contact` (preference
 
 ## 1. Integration events (published to the outbox; available to webhooks and VEYRA apps)
 
+Outbound webhooks (built in Phase 3 slice 3d part 2) deliver every event below in this envelope, signed as described in [API_DOCUMENTATION.md §4](../api/API_DOCUMENTATION.md). `webhook.test`, sent by Send test, uses the same envelope with `subject` the endpoint and `data.message`; it never reaches the outbox.
+
 | Event | Subject | When | `data` (v1) | Phase |
 |---|---|---|---|---|
 | `contact.created` | contact | A contact was created by any path | `contact_id`, `source`, `audience_type`, `lifecycle_stage`, `email_present`, `phone_present`, `country` | 2 |

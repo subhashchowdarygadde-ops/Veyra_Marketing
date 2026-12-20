@@ -105,6 +105,18 @@ beforeAll(async () => {
   ids.campaign = data(
     await b.client.post("/campaigns", { name: "B campaign", brand_id: b.defaultBrandId }),
   ).id;
+  ids.webhook = data(
+    await b.client.post("/webhook-endpoints", {
+      url: "https://hooks.tenant-b.example/x",
+      event_types: ["*"],
+    }),
+  ).id;
+  ids.webhookDelivery = randomUUID();
+  await env.owner.query(
+    `INSERT INTO webhook_deliveries (id, organization_id, endpoint_id, event_type, test_body)
+     VALUES ($1, $2, $3, 'webhook.test', '{}'::jsonb)`,
+    [ids.webhookDelivery, b.orgId, ids.webhook],
+  );
   ids.message = randomUUID();
   ids.captured = randomUUID();
   await env.owner.query(
@@ -193,12 +205,15 @@ describe("every route", () => {
       "/api/v1/messages/": ids.message!,
       "/api/v1/captured-emails/": ids.captured!,
       "/api/v1/campaigns/": ids.campaign!,
+      "/api/v1/webhook-endpoints/": ids.webhook!,
+      "/api/v1/webhook-deliveries/": ids.webhookDelivery!,
     };
     // Bodies that pass validation, so the answer shows what the route does with a foreign id.
     const bodies: Record<string, unknown> = {
       "POST /api/v1/contacts/:id/consent": { channel: "email", status: "opted_out" },
       "POST /api/v1/contacts/:id/merge": { contact_ids: ["00000000-0000-7000-8000-000000000000"] },
       "PATCH /api/v1/segments/:id": { name: "x" },
+      "PATCH /api/v1/webhook-endpoints/:id": { description: "x" },
       "PATCH /api/v1/forms/:id": { name: "x" },
       "PATCH /api/v1/email-templates/:id": { name: "x" },
       "PATCH /api/v1/sender-identities/:id": { from_name: "x" },

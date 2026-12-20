@@ -266,13 +266,27 @@ Exclusion reasons: `excluded_audience`, `no_email`, `unsubscribed`, `no_consent`
 | POST | `/journey-runs/{id}/retry`, `/journey-runs/{id}/cancel` |
 | GET | `/playbooks` |
 
+### Webhooks (Phase 3 slice 3d part 2, built)
+
+All need `developers.manage` on all brands.
+
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/webhook-event-types` | Event types an endpoint can subscribe to |
+| GET/POST | `/webhook-endpoints` | List; create (`url`, `description`, `event_types[]`); the answer carries `secret` once |
+| GET/PATCH/DELETE | `/webhook-endpoints/{id}` | PATCH `url`, `description`, `event_types`, `status` (`active`, `disabled`), with `version` |
+| POST | `/webhook-endpoints/{id}/rotate-secret` | New secret, returned once; the old one stops working at once |
+| POST | `/webhook-endpoints/{id}/test` | Sends a `webhook.test` event now and returns the delivery |
+| GET | `/webhook-endpoints/{id}/deliveries` | Delivery log (cursor; filter `status`) |
+| GET | `/webhook-deliveries/{id}` | One delivery with its body |
+| POST | `/webhook-deliveries/{id}/replay` | Sends it again now |
+
 ### Analytics, Home, integrations
 | Method | Path |
 |---|---|
 | GET | `/analytics/overview`, `/analytics/campaigns`, `/analytics/audience`, `/analytics/journeys`, `/analytics/forms`, `/metric-definitions` |
 | GET/POST | `/saved-reports` (P1) |
 | GET | `/home/attention`, `/home/upcoming` |
-| GET/POST/PATCH/DELETE | `/webhook-subscriptions`, GET `/webhook-subscriptions/{id}/deliveries`, POST `/webhook-deliveries/{id}/replay` |
 | GET/POST | `/app-connections` (VEYRA Sales, P2) |
 | POST | `/inbound/veyra/{app}` | Signed ecosystem events |
 | GET | `/jobs/{id}`, `/search?q=` |
@@ -306,7 +320,15 @@ Content-Type: application/json
 
 ## 4. Webhooks
 
-**Outbound** (to customer endpoints and VEYRA apps): ecosystem envelope ([EVENT_CATALOG.md](../integration-contracts/EVENT_CATALOG.md)); header `X-Veyra-Signature: t=<unix>,v1=<hex HMAC-SHA256 of "t.body">`; receivers reject skew > 5 min; at-least-once; retries with exponential backoff and jitter for 72 h (1 m, 5 m, 30 m, 2 h, 6 h, 12 h…); subscription auto-disabled after 72 h of continuous failure with an alert; delivery log 30 days; manual replay.
+**Outbound** (to customer endpoints; built in Phase 3 slice 3d part 2): a `POST` of the event in the ecosystem envelope ([EVENT_CATALOG.md](../integration-contracts/EVENT_CATALOG.md)) with headers `veyra-webhook-id`, `veyra-event-id`, `veyra-event-type`, `veyra-timestamp` and `veyra-signature: t=<unix>,v1=<hex HMAC-SHA256 of "<t>.<body>">` (secret per endpoint). Receivers check the signature against the raw body, reject a timestamp more than 5 minutes old, dedupe on `veyra-event-id` (delivery is at least once) and answer 2xx within 10 seconds. Retries after 1, 5, 15, 60, 180, 360 and then every 720 minutes for 72 hours; an endpoint with no successful delivery in 72 hours is switched off (alerts to staff come with notifications); delivery log 30 days; manual replay. Endpoints must be public `https` addresses; redirects are not followed.
+
+Verifying in Node:
+
+```ts
+const [t, v1] = header.split(",").map((p) => p.split("=")[1]);
+const expected = createHmac("sha256", secret).update(`${t}.${rawBody}`).digest("hex");
+const valid = timingSafeEqual(Buffer.from(v1), Buffer.from(expected)) && Math.abs(Date.now() / 1000 - Number(t)) < 300;
+```
 
 **Inbound provider webhooks:** verified with the provider's mechanism (SNS signature for SES, HMAC for others), stored raw in `inbound_webhooks` before any processing, processed by idempotent jobs keyed on provider event id, retained 14 days.
 

@@ -205,6 +205,15 @@ Function `app_find_message_by_provider_id(provider, id)` (SECURITY DEFINER) find
 | `campaigns.track_clicks` (default true), `track_opens` (default false), `send_time` (organization, contact_local) | campaigns | |
 | `campaign_recipients.send_at` | campaigns | When the email is due (contact-local sending); partial index (campaign_id, send_at) on pending rows |
 
+### Webhooks as built — `database/migrations/0014_webhooks.up.sql` (Phase 3, slice 3d part 2)
+
+| Table | Owner module | Notes |
+|---|---|---|
+| `webhook_endpoints` | integrations | url, description, event_types text[], secret_sealed (AES-256-GCM), secret_hint (last 4), status (active, disabled), consecutive_failures, last_success_at, last_failure_at, version, created_by |
+| `webhook_deliveries` | integrations | endpoint_id, event_id (FK `outbox_events`, null for tests), event_type, test_body (tests only), status (pending, retrying, succeeded, failed), attempts, next_attempt_at, last_status, last_error, last_response (≤ 1 KB), last_duration_ms, delivered_at; unique (endpoint_id, event_id) |
+
+Both have forced row-level security. `app_webhook_deliveries_cleanup()` removes deliveries older than 30 days.
+
 ### Reporting as built — `database/migrations/0013_reporting.up.sql` (Phase 3, slice 3d part 1)
 
 | Table | Owner module | Notes |

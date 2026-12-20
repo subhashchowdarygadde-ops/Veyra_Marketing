@@ -801,6 +801,43 @@ export interface SourceMetricsTable {
   computed_at: ColumnType<Date, Date | string, Date | string>;
 }
 
+export interface WebhookEndpointsTable {
+  id: string;
+  organization_id: string;
+  url: string;
+  description: string | null;
+  event_types: ColumnType<string[], string[], string[]>;
+  secret_sealed: string;
+  secret_hint: string;
+  status: Generated<"active" | "disabled">;
+  consecutive_failures: Generated<number>;
+  last_success_at: NullableTimestamp;
+  last_failure_at: NullableTimestamp;
+  created_by: string | null;
+  created_at: Generated<Date>;
+  updated_at: Generated<Date>;
+  version: Generated<number>;
+}
+
+export interface WebhookDeliveriesTable {
+  id: string;
+  organization_id: string;
+  endpoint_id: string;
+  event_id: string | null;
+  event_type: string;
+  test_body: ColumnType<Record<string, unknown> | null, string | null | undefined, string | null>;
+  status: Generated<"pending" | "retrying" | "succeeded" | "failed">;
+  attempts: Generated<number>;
+  next_attempt_at: NullableTimestamp;
+  last_status: number | null;
+  last_error: string | null;
+  last_response: string | null;
+  last_duration_ms: number | null;
+  delivered_at: NullableTimestamp;
+  created_at: Generated<Date>;
+  updated_at: Generated<Date>;
+}
+
 export interface MessagePayloadsTable {
   message_id: string;
   organization_id: string;
@@ -1017,6 +1054,8 @@ export interface Database {
   tracked_links: TrackedLinksTable;
   link_clicks: LinkClicksTable;
   source_metrics: SourceMetricsTable;
+  webhook_endpoints: WebhookEndpointsTable;
+  webhook_deliveries: WebhookDeliveriesTable;
   message_payloads: MessagePayloadsTable;
   message_events: MessageEventsTable;
   captured_emails: CapturedEmailsTable;

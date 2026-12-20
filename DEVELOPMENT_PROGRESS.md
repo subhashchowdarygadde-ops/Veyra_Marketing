@@ -3,7 +3,7 @@
 Statuses: **Not Started** · **Planned** · **In Progress** · **Implemented** · **Testing** · **Verified** · **Blocked**
 "Verified" means the listed tests were executed in CI and passed. "Implemented" without tests is never shown as Verified.
 
-Last updated: 20 Dec 2026 (Phase 3 slice 3d part 1: campaign report)
+Last updated: 20 Dec 2026 (Phase 3 slice 3d part 2: outbound webhooks)
 
 ## How to update this tracker
 - One row per feature (requirement ids from `docs/product/PRODUCT_REQUIREMENTS.md`).
@@ -111,8 +111,8 @@ Part 3 (1M-contact load test) imported 1,000,000 contacts and refreshed four seg
 | Unsubscribe link and RFC 8058 one-click headers | EML-03 | Verified (PR #14, CI passed) |
 | Click tracking, open pixel, platform tracking domain (`TRACKING_PUBLIC_URL`), scanner clicks kept apart, `message.clicked` / `message.opened` on the timeline | EML-04 | Testing (campaigns suite, engagement unit tests 12 / 12 / 12, worker, isolation, E2E passed locally; CI pending). Limitations: custom tracking CNAME per organization in Phase 5; plain-text links are not tracked |
 | Hourly send limit for campaign emails (sending policy) | MSG-06 | Testing (campaigns suite and E2E passed locally; CI pending) |
-| Campaign report (rollups, rates, by day, domain and link, CSV) and its metric catalogue | ANL-01, ANL-02 | Testing (campaigns report test, isolation, E2E passed locally; CI pending). Limitations: no conversions until goals exist; cross-campaign analytics in Phase 7 |
-| Outbound webhooks | INT-03 | Planned |
+| Campaign report (rollups, rates, by day, domain and link, CSV) and its metric catalogue | ANL-01, ANL-02 | Verified (PR #16, CI passed: campaigns report test, isolation, E2E). Limitations: no conversions until goals exist; cross-campaign analytics in Phase 7 |
+| Outbound webhooks (endpoints, signature, fan-out from the outbox, retries for 72 h, auto switch-off, delivery log, replay, tests, secret rotation, protection against internal addresses) and Settings › Webhooks | INT-03 | Testing (webhooks 9 / 9, isolation, worker config, E2E passed locally; CI pending). Limitations: no staff alert when an endpoint is switched off yet (notifications) |
 | Home v1 | HOME-01 … HOME-03 | Planned |
 
 ## Phase 4: Journeys — Planned

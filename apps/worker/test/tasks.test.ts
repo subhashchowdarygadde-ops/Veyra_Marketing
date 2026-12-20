@@ -537,6 +537,9 @@ describe("configuration", () => {
     expect(() => loadConfig({ ...PROD, ...s3, WEB_PUBLIC_URL: "http://marketing.example.test" })).toThrow(
       /https/,
     );
+    expect(() => loadConfig({ ...PROD, ...s3, WEBHOOKS_ALLOW_PRIVATE: "true" })).toThrow(
+      /WEBHOOKS_ALLOW_PRIVATE/,
+    );
     expect(() => loadConfig({ ...PROD, ...s3, TRACKING_PUBLIC_URL: "http://t.example.test" })).toThrow(
       /https/,
     );
