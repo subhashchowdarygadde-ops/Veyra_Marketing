@@ -15,7 +15,7 @@ export {
   type TestContent,
 } from "./application/messaging-service.js";
 export type { EmailProvider, OutgoingEmail, SendResult } from "./application/providers.js";
-export { PolicyService, type PolicyInput } from "./application/policy-service.js";
+export { PolicyService, type PolicyInput, type SendingStatus } from "./application/policy-service.js";
 export { EngagementService, type TrackingOptions } from "./application/engagement-service.js";
 export {
   RollupService,

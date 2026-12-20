@@ -12,6 +12,8 @@ Every backend module lives in `apps/api/src/modules/<name>/` and has a README wi
 
 **Phase 3 slice 3c part 2 as built:** `messaging` owns `tracked_links` and `link_clicks` and gained `EngagementService` (tracked links, open pixel, `message.clicked` and `message.opened`) and `hourlyAllowance`; `tracking` puts both events on the contact timeline. `campaigns` also reads `organizations` (the time zone for contact-local sending).
 
+**Phase 3 slice 3d part 3 as built:** `home` owns no tables yet (items are computed on request; `attention_items` comes when items can be dismissed). It reads `contacts`, `messages`, `campaigns`, `brands`, `sending_domains`, `imports` and `webhook_endpoints`, and takes sending health from `messaging` (`PolicyService.statusInTx`) and the marketable count from `consent` through `HomePorts`.
+
 **Phase 3 slice 3d part 2 as built:** `integrations` owns `webhook_endpoints` (the planned `webhook_subscriptions`) and `webhook_deliveries`, and reads `outbox_events` as the outbox consumer `webhooks`. App connections and inbound VEYRA events come in Phase 7.
 
 **Phase 3 slice 3d part 1 as built:** `messaging` owns `source_metrics` (report rollups, `RollupService`, job `messaging:rollup_source`); `consent` gained `unsubscribeCount`; `campaigns` serves the report and its metric catalogue through `CampaignPorts.metrics` and `unsubscribes`.

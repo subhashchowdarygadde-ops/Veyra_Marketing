@@ -172,6 +172,9 @@ export const REPUTATION = {
   minAccepted: 100,
   maxBounceRate: 0.05,
   maxComplaintRate: 0.003,
+  /** Home warns from these rates, well before the pause (SECURITY.md §4). */
+  warnBounceRate: 0.02,
+  warnComplaintRate: 0.001,
 } as const;
 
 export interface ReputationCounts {

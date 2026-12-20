@@ -89,6 +89,7 @@ import {
   integrationRoutes,
   type WebhookSender,
 } from "./modules/integrations/index.js";
+import { HomeService, homeRoutes } from "./modules/home/index.js";
 
 export interface AppDeps {
   config: AppConfig;
@@ -282,6 +283,10 @@ export async function buildApp({
     webhookSender ?? createWebhookSender({ allowPrivate: config.WEBHOOKS_ALLOW_PRIVATE }),
     { allowHttp: config.WEBHOOKS_ALLOW_PRIVATE },
   );
+  const home = new HomeService(db, clock, {
+    sending: (tx, orgId) => policies.statusInTx(tx, orgId),
+    marketable: (tx, orgId) => consent.countMarketable(tx, orgId),
+  });
 
   // ----- HTTP plumbing -----
   await app.register(helmet, {
@@ -433,6 +438,7 @@ export async function buildApp({
       messagingRoutes(v1, { domains, senders, messaging, policies, delivery, engagement });
       campaignRoutes(v1, { campaigns });
       integrationRoutes(v1, { webhooks });
+      homeRoutes(v1, { home });
     },
     { prefix: "/api/v1" },
   );
@@ -477,6 +483,7 @@ export async function buildApp({
       campaigns,
       campaignPorts,
       webhooks,
+      home,
     },
   };
 }

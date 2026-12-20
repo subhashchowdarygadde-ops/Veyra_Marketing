@@ -869,3 +869,43 @@ export interface WebhookDelivery {
   delivered_at: string | null;
   created_at: string;
 }
+
+/** Home (HOME-01 to HOME-03). */
+export interface AttentionItem {
+  key: string;
+  rule: string;
+  severity: "critical" | "warning" | "info";
+  title: string;
+  detail: string;
+  action: { label: string; href: string };
+}
+export interface HomeKpi {
+  key: string;
+  label: string;
+  value: number | null;
+  previous: number | null;
+  format: "count" | "rate";
+  definition: string;
+  available: boolean;
+}
+export interface HomeKpis {
+  days: 7 | 30 | 90;
+  from: string;
+  to: string;
+  kpis: HomeKpi[];
+}
+export interface UpcomingCampaign {
+  id: string;
+  name: string;
+  status: string;
+  scheduled_at: string | null;
+  send_time: "organization" | "contact_local";
+  recipient_count: number | null;
+  brand_id: string;
+  brand_name: string;
+  updated_at: string;
+}
+export interface HomeUpcoming {
+  scheduled: UpcomingCampaign[];
+  in_review: UpcomingCampaign[];
+}

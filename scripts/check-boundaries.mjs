@@ -114,6 +114,15 @@ const ALLOWED_READS = {
   integrations: {
     outbox_events: "webhooks deliver the organization's domain events from the outbox",
   },
+  home: {
+    contacts: "the KPI strip counts the audience and new contacts",
+    messages: "the KPI strip counts campaign and journey emails, deliveries and clicks",
+    campaigns: "needs-attention items and upcoming campaigns",
+    brands: "upcoming campaigns show their brand",
+    sending_domains: "needs-attention items for domains that are not verified",
+    imports: "needs-attention items for failed imports",
+    webhook_endpoints: "needs-attention items for failing or switched-off webhooks",
+  },
   content: {
     brands: "templates belong to a brand and are rendered with its kit, footer and address",
     organizations: "the organization's name is a personalization variable",

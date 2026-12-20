@@ -21,6 +21,17 @@ export interface PolicyInput {
   max_per_hour?: number | null;
 }
 
+export interface SendingStatus {
+  paused_at: Date | null;
+  pause_reason: string | null;
+  window_days: number;
+  accepted: number;
+  bounce_rate: number | null;
+  complaint_rate: number | null;
+  warn: { bounce_rate: number; complaint_rate: number };
+  limits: { bounce_rate: number; complaint_rate: number };
+}
+
 export type Eligibility =
   { ok: true } | { ok: false; reject: "sending_paused" | "frequency_cap" } | { ok: false; deferUntil: Date };
 
@@ -231,6 +242,27 @@ export class PolicyService {
         changes: { previous_reason: p.pause_reason, note },
       });
     });
+  }
+
+  /**
+   * The organization's sending health for Home (inside the caller's transaction): the automatic
+   * pause, and bounce and complaint rates over the reputation window with their warning and pause
+   * limits. Rates are null until enough emails were accepted to judge them.
+   */
+  async statusInTx(tx: Tx, orgId: string): Promise<SendingStatus> {
+    const p = await this.load(tx, orgId);
+    const c = await this.counts(tx);
+    const judged = c.accepted >= REPUTATION.minAccepted;
+    return {
+      paused_at: p.paused_at,
+      pause_reason: p.pause_reason,
+      window_days: REPUTATION.windowDays,
+      accepted: c.accepted,
+      bounce_rate: judged ? c.bounced_hard / c.accepted : null,
+      complaint_rate: judged ? c.complained / c.accepted : null,
+      warn: { bounce_rate: REPUTATION.warnBounceRate, complaint_rate: REPUTATION.warnComplaintRate },
+      limits: { bounce_rate: REPUTATION.maxBounceRate, complaint_rate: REPUTATION.maxComplaintRate },
+    };
   }
 
   private async counts(tx: Tx): Promise<ReputationCounts> {
