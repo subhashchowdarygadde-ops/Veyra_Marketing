@@ -8,7 +8,7 @@ import {
   validatorCompiler,
 } from "fastify-type-provider-zod";
 import { sql } from "kysely";
-import type { AppConfig } from "./config/env.js";
+import { previousSecrets, type AppConfig } from "./config/env.js";
 import type { Clock } from "./shared/clock.js";
 import type { Principal, TenantContext } from "./shared/context.js";
 import { SecretBox, deriveKey } from "./shared/crypto.js";
@@ -164,6 +164,9 @@ export async function buildApp({
   linkChecker,
   writingModel,
 }: AppDeps) {
+  // After a key rotation (R-05): earlier secrets verify old links and open secrets not yet resealed.
+  const previousSessionSecrets = previousSecrets(config.SESSION_SECRET_PREVIOUS);
+  const previousMfaKeys = previousSecrets(config.MFA_ENCRYPTION_KEY_PREVIOUS);
   const app = Fastify({
     logger:
       config.LOG_LEVEL === "silent"
@@ -199,7 +202,7 @@ export async function buildApp({
       passwordResetTtlMinutes: config.PASSWORD_RESET_TTL_MINUTES,
       webPublicUrl: config.WEB_PUBLIC_URL,
     },
-    new SecretBox(config.MFA_ENCRYPTION_KEY),
+    new SecretBox(config.MFA_ENCRYPTION_KEY, previousMfaKeys),
     breachCheck,
   );
   const entitlements = new EntitlementService(db, clock);
@@ -227,6 +230,7 @@ export async function buildApp({
     maxImportUploadBytes: config.MAX_IMPORT_UPLOAD_BYTES,
     apiPublicUrl: config.API_PUBLIC_URL,
     imageSigningKey: deriveKey(config.SESSION_SECRET, "public-images"),
+    previousImageSigningKeys: previousSessionSecrets.map((s) => deriveKey(s, "public-images")),
   });
   const auditLog = new AuditService(db);
   const consent = new ConsentService(db, clock);
@@ -243,7 +247,14 @@ export async function buildApp({
   const merges = new MergeService(db, clock, consent, tracking);
   const exportsService = new ExportService(db, clock, contacts, consent, files, tracking);
   const segments = new SegmentService(db, clock);
-  const preferences = new PreferenceService(db, clock, consent, config.SESSION_SECRET, config.WEB_PUBLIC_URL);
+  const preferences = new PreferenceService(
+    db,
+    clock,
+    consent,
+    config.SESSION_SECRET,
+    config.WEB_PUBLIC_URL,
+    previousSessionSecrets,
+  );
   const forms = new FormService(db, clock);
   const sites = new SiteService(db, clock);
   const publicForms = new PublicFormService(db, clock, contacts, consent, preferences, {
@@ -275,7 +286,10 @@ export async function buildApp({
   const domains = new DomainService(
     db,
     clock,
-    new SecretBox(deriveKey(config.MFA_ENCRYPTION_KEY, "dkim-keys")),
+    new SecretBox(
+      deriveKey(config.MFA_ENCRYPTION_KEY, "dkim-keys"),
+      previousMfaKeys.map((k) => deriveKey(k, "dkim-keys")),
+    ),
     dns ?? nodeDns(),
     provider,
     { region: config.AWS_REGION, testDomains: config.DNS_TEST_DOMAINS },
@@ -291,7 +305,13 @@ export async function buildApp({
     { mode: sending.mode, sesEventsTopicArn: sending.sesEventsTopicArn },
   );
   const trackingUrl = config.TRACKING_PUBLIC_URL || config.API_PUBLIC_URL;
-  const engagement = new EngagementService(db, clock, config.SESSION_SECRET, trackingUrl);
+  const engagement = new EngagementService(
+    db,
+    clock,
+    config.SESSION_SECRET,
+    trackingUrl,
+    previousSessionSecrets,
+  );
   const messaging = new MessagingService(
     db,
     clock,
@@ -358,7 +378,10 @@ export async function buildApp({
   const webhooks = new WebhookService(
     db,
     clock,
-    new SecretBox(deriveKey(config.SESSION_SECRET, "webhook-secrets")),
+    new SecretBox(
+      deriveKey(config.SESSION_SECRET, "webhook-secrets"),
+      previousSessionSecrets.map((s) => deriveKey(s, "webhook-secrets")),
+    ),
     webhookSender ?? createWebhookSender({ allowPrivate: config.WEBHOOKS_ALLOW_PRIVATE }),
     { allowHttp: config.WEBHOOKS_ALLOW_PRIVATE },
   );

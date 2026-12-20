@@ -35,6 +35,8 @@ const EnvSchema = z.object({
    * SESSION_SECRET (the API verifies them) and point at the public web and API addresses.
    */
   SESSION_SECRET: z.string().min(32),
+  /** As for the API: earlier SESSION_SECRET values after a rotation; open webhook secrets sealed before it. */
+  SESSION_SECRET_PREVIOUS: z.string().default(""),
   API_PUBLIC_URL: z.string().url().default("http://localhost:4000"),
   WEB_PUBLIC_URL: z.string().url().default("http://localhost:3000"),
   /**

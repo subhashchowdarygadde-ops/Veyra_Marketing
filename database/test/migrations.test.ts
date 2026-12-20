@@ -37,6 +37,7 @@ const ALL = [
   "0027_text_templates",
   "0028_conversions",
   "0029_ab_tests",
+  "0030_sealed_secret_orgs",
 ];
 
 async function query<T extends pg.QueryResultRow>(sql: string): Promise<T[]> {

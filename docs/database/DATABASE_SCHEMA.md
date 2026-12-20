@@ -205,6 +205,10 @@ Function `app_find_message_by_provider_id(provider, id)` (SECURITY DEFINER) find
 | `campaigns.track_clicks` (default true), `track_opens` (default false), `send_time` (organization, contact_local) | campaigns | |
 | `campaign_recipients.send_at` | campaigns | When the email is due (contact-local sending); partial index (campaign_id, send_at) on pending rows |
 
+### Key rotation — `database/migrations/0030_sealed_secret_orgs.up.sql` (Phase 8, R-05)
+
+No tables. `app_orgs_with_sealed_secrets()` (SECURITY DEFINER, app role only) lists the organizations that have sending domains or webhook endpoints, so `ops:reseal-secrets` can re-seal their secrets inside each tenant.
+
 ### A/B subject-line tests — `database/migrations/0029_ab_tests.up.sql` (Phase 7, CMP-09)
 
 | Column | Owner | Notes |

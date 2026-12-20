@@ -1,7 +1,7 @@
 import { sql } from "kysely";
 import { scopeToBrands } from "../../../shared/brand-scope.js";
 import type { Clock } from "../../../shared/clock.js";
-import { requirePermission, type TenantContext } from "../../../shared/context.js";
+import { can, requirePermission, type TenantContext } from "../../../shared/context.js";
 import { withTenant, type Db, type Tx } from "../../../shared/db.js";
 import { validation } from "../../../shared/errors.js";
 import { newId } from "../../../shared/ids.js";
@@ -84,7 +84,7 @@ export class ConversionService {
         .where("source", "=", input.source)
         .where("external_id", "=", input.external_id)
         .executeTakeFirst();
-      if (existing) return { conversion: view(existing), created: false };
+      if (existing) return { conversion: forCaller(ctx, view(existing)), created: false };
 
       const contactId = await this.findContact(tx, input.contact);
       const touches = contactId
@@ -137,14 +137,14 @@ export class ConversionService {
         .onConflict((oc) => oc.columns(["organization_id", "source", "external_id"]).doNothing())
         .returning(COLUMNS)
         .executeTakeFirst();
-      if (inserted) return { conversion: view(inserted), created: true };
+      if (inserted) return { conversion: forCaller(ctx, view(inserted)), created: true };
       const winner = await tx
         .selectFrom("conversions")
         .select(COLUMNS)
         .where("source", "=", input.source)
         .where("external_id", "=", input.external_id)
         .executeTakeFirstOrThrow();
-      return { conversion: view(winner), created: false };
+      return { conversion: forCaller(ctx, view(winner)), created: false };
     });
   }
 
@@ -273,6 +273,20 @@ export class ConversionService {
     }
     return null;
   }
+}
+
+/**
+ * What the recording system may learn from the answer (security review 2026-12b, F-6): a key that can
+ * only record conversions must not be able to test whether an email address is a contact, so the
+ * contact needs contacts.read and the credited campaigns and brand need analytics.read.
+ */
+function forCaller(ctx: TenantContext, v: ReturnType<typeof view>) {
+  const { contact_id, brand_id, first_touch, last_touch, ...rest } = v;
+  return {
+    ...rest,
+    ...(can(ctx, "contacts.read") ? { contact_id } : {}),
+    ...(can(ctx, "analytics.read") ? { brand_id, first_touch, last_touch } : {}),
+  };
 }
 
 function view(r: {

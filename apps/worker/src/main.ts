@@ -46,6 +46,9 @@ const handlers = createJobHandlers({
   dnsTestDomains: config.DNS_TEST_DOMAINS,
   urls: { web: config.WEB_PUBLIC_URL, api: config.API_PUBLIC_URL, tracking: config.TRACKING_PUBLIC_URL },
   secret: config.SESSION_SECRET,
+  previousSecrets: config.SESSION_SECRET_PREVIOUS.split(",")
+    .map((v) => v.trim())
+    .filter(Boolean),
   webhooksAllowPrivate: config.WEBHOOKS_ALLOW_PRIVATE,
 });
 

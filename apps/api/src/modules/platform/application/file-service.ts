@@ -1,7 +1,8 @@
-import { createHmac, timingSafeEqual } from "node:crypto";
+import { createHmac } from "node:crypto";
 import type { Readable } from "node:stream";
 import { audit } from "../../../shared/audit.js";
 import { scopeToBrands } from "../../../shared/brand-scope.js";
+import { signatureMatches } from "../../../shared/crypto.js";
 import {
   assertBrandAccess,
   requireAllBrands,
@@ -75,6 +76,8 @@ export interface FileServiceConfig {
   apiPublicUrl: string;
   /** Signs public image links (emails). Derived from the session secret in the composition root. */
   imageSigningKey?: string;
+  /** Keys from earlier SESSION_SECRET values: image links in emails sent before a rotation. */
+  previousImageSigningKeys?: string[];
 }
 
 const IMAGE_TYPES = new Set(["image/png", "image/jpeg", "image/gif", "image/webp"]);
@@ -283,9 +286,17 @@ export class FileService {
 
   /** The image behind a public link, or null when the link is wrong or the file is not a usable image. */
   async readPublicImage(id: string, signature: string) {
-    const expected = Buffer.from(this.imageSignature(id));
-    const given = Buffer.from(signature);
-    if (given.length !== expected.length || !timingSafeEqual(given, expected)) return null;
+    const keys = [this.config.imageSigningKey ?? "", ...(this.config.previousImageSigningKeys ?? [])];
+    if (!keys[0]) throw new Error("imageSigningKey is not configured");
+    const sign = (key: Buffer) => imageSignature(key.toString(), id);
+    if (
+      !signatureMatches(
+        keys.map((k) => Buffer.from(k)),
+        sign,
+        signature,
+      )
+    )
+      return null;
     const found = await this.db
       .selectFrom(sql<{ id: string; organization_id: string }>`app_find_file(${id}::uuid)`.as("f"))
       .selectAll()
@@ -310,7 +321,7 @@ export class FileService {
   private imageSignature(id: string): string {
     const key = this.config.imageSigningKey;
     if (!key) throw new Error("imageSigningKey is not configured");
-    return createHmac("sha256", key).update(`image:${id}`).digest("base64url").slice(0, 32);
+    return imageSignature(key, id);
   }
 
   async readContent(ctx: TenantContext, id: string) {
@@ -436,4 +447,8 @@ export class FileService {
 function formatMb(bytes: number): string {
   const mb = bytes / (1024 * 1024);
   return `${Number.isInteger(mb) ? mb : mb.toFixed(1)} MB`;
+}
+
+function imageSignature(key: string, id: string): string {
+  return createHmac("sha256", key).update(`image:${id}`).digest("base64url").slice(0, 32);
 }

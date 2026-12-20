@@ -1,5 +1,6 @@
-import { createHmac, timingSafeEqual } from "node:crypto";
+import { createHmac } from "node:crypto";
 import type { Clock } from "../../../shared/clock.js";
+import { signatureMatches } from "../../../shared/crypto.js";
 import { contactContext, requirePermission, type TenantContext } from "../../../shared/context.js";
 import type { Channel } from "../../../shared/db-schema.js";
 import { withTenant, type Db } from "../../../shared/db.js";
@@ -39,8 +40,8 @@ export interface PublicRequest {
  * expiry. Every change goes into the consent ledger with source preference_centre.
  */
 export class PreferenceService {
-  private readonly key: Buffer;
-  private readonly unsubscribeKey: Buffer;
+  private readonly keys: Buffer[];
+  private readonly unsubscribeKeys: Buffer[];
 
   constructor(
     private readonly db: Db,
@@ -48,13 +49,26 @@ export class PreferenceService {
     private readonly consent: ConsentService,
     secret: string,
     private readonly webPublicUrl = "",
+    previousSecrets: readonly string[] = [],
   ) {
+    const secrets = [secret, ...previousSecrets];
     // A key of its own, derived from the server secret, so links cannot be mistaken for sessions.
-    this.key = createHmac("sha256", secret).update("veyra-marketing:preference-links:v1").digest();
+    this.keys = secrets.map((s) =>
+      createHmac("sha256", s).update("veyra-marketing:preference-links:v1").digest(),
+    );
     // Unsubscribe links have their own key: they never open the preference centre, and do not expire.
-    this.unsubscribeKey = createHmac("sha256", secret)
-      .update("veyra-marketing:unsubscribe-links:v1")
-      .digest();
+    // Links signed before a SESSION_SECRET rotation keep working through the previous secrets.
+    this.unsubscribeKeys = secrets.map((s) =>
+      createHmac("sha256", s).update("veyra-marketing:unsubscribe-links:v1").digest(),
+    );
+  }
+
+  private get key(): Buffer {
+    return this.keys[0]!;
+  }
+
+  private get unsubscribeKey(): Buffer {
+    return this.unsubscribeKeys[0]!;
   }
 
   /** A link to the preference centre for one contact (valid 30 days). */
@@ -317,11 +331,8 @@ export class PreferenceService {
       new AppError("not_found", "This link is not valid. Open the link from the email again.");
     const [payload, sig] = token.split(".");
     if (!payload || !sig) throw invalid();
-    const expected = Buffer.from(
-      createHmac("sha256", this.unsubscribeKey).update(payload).digest("base64url"),
-    );
-    const given = Buffer.from(sig);
-    if (expected.length !== given.length || !timingSafeEqual(expected, given)) throw invalid();
+    const sign = (key: Buffer) => createHmac("sha256", key).update(payload).digest("base64url");
+    if (!signatureMatches(this.unsubscribeKeys, sign, sig)) throw invalid();
     try {
       const c = JSON.parse(Buffer.from(payload, "base64url").toString("utf8")) as UnsubscribeClaims;
       if (typeof c.o !== "string" || typeof c.c !== "string" || typeof c.s !== "string") throw invalid();
@@ -340,9 +351,8 @@ export class PreferenceService {
       new AppError("not_found", "This link is not valid. Use the newest link you received.");
     const [payload, sig] = token.split(".");
     if (!payload || !sig) throw invalid();
-    const expected = Buffer.from(this.sign(payload));
-    const given = Buffer.from(sig);
-    if (expected.length !== given.length || !timingSafeEqual(expected, given)) throw invalid();
+    const sign = (key: Buffer) => createHmac("sha256", key).update(payload).digest("base64url");
+    if (!signatureMatches(this.keys, sign, sig)) throw invalid();
     let claims: LinkClaims;
     try {
       claims = JSON.parse(Buffer.from(payload, "base64url").toString("utf8")) as LinkClaims;

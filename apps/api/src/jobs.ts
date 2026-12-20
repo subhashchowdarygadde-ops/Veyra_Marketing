@@ -116,6 +116,8 @@ export interface JobDeps {
   urls: { web: string; api: string; tracking?: string };
   /** SESSION_SECRET: signs unsubscribe and preference links, and public image links; seals webhook secrets. */
   secret: string;
+  /** Earlier SESSION_SECRET values after a rotation: open webhook secrets sealed before it (R-05). */
+  previousSecrets?: string[];
   /** Development and tests: webhooks may go to http:// and private addresses. */
   webhooksAllowPrivate?: boolean;
   /** Tests replace the outbound webhook client. */
@@ -154,6 +156,7 @@ export function createJobHandlers({
   emailProvider,
   urls,
   secret,
+  previousSecrets = [],
   webhooksAllowPrivate = false,
   webhookSender,
 }: JobDeps) {
@@ -239,7 +242,10 @@ export function createJobHandlers({
   const webhooks = new WebhookService(
     db,
     clock,
-    new SecretBox(deriveKey(secret, "webhook-secrets")),
+    new SecretBox(
+      deriveKey(secret, "webhook-secrets"),
+      previousSecrets.map((s) => deriveKey(s, "webhook-secrets")),
+    ),
     webhookSender ?? createWebhookSender({ allowPrivate: webhooksAllowPrivate }),
     { allowHttp: webhooksAllowPrivate },
   );
