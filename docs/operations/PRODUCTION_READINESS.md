@@ -2,7 +2,7 @@
 
 The MVP launches after Phase 4 (decision D-04). This review lists what must be true before real customers send real email, what is done, and what is still waiting. Last reviewed **20 December 2026**.
 
-**Verdict: not ready to launch yet.** The product (Phases 1–4) is built and tested, and the hardening work that can be done without an AWS account is done. Launch still needs the items marked **Blocked** below, most of which need a decision, money or outside help.
+**Verdict: not ready to launch yet.** The product (Phases 1–7) is built and tested, and the hardening work that can be done without an AWS account is done. Launch still needs the items marked **Blocked** below, most of which need a decision, money or outside help.
 
 ## Done
 
@@ -10,6 +10,7 @@ The MVP launches after Phase 4 (decision D-04). This review lists what must be t
 |---|---|
 | Features of Phases 1–4 tested | DEVELOPMENT_PROGRESS.md; API, worker, database and end-to-end suites in CI on every pull request |
 | Sign-in and tenant isolation reviewed, findings fixed | [SECURITY_REVIEW_2026-12.md](../security/SECURITY_REVIEW_2026-12.md) |
+| Phases 5–7 reviewed, findings fixed; key rotation | [SECURITY_REVIEW_2026-12b.md](../security/SECURITY_REVIEW_2026-12b.md), PR #34 |
 | Browser security headers (CSP, HSTS, frame protection) | PR #27 |
 | Backup and restore drill, local | [BACKUP_RESTORE.md](BACKUP_RESTORE.md): 13.2 million rows restored in 76 s, all checks passed |
 | Alarms defined | [ALARMS.md](ALARMS.md), `infrastructure/aws/alarms.yaml` (lint-checked, not deployed) |
