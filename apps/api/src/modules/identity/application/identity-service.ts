@@ -35,6 +35,8 @@ export interface IssuedSession {
 }
 
 const GENERIC_LOGIN_ERROR = "Email or password is incorrect";
+/** Wrong second-factor codes allowed in one sign-in before its session is revoked. */
+export const MFA_MAX_FAILURES = 5;
 
 /**
  * Local authentication provider (authentication-contract: AuthProvider). VEYRA Hub OIDC becomes a
@@ -323,6 +325,14 @@ export class IdentityService {
         .set({ password_hash: await hashPassword(password), failed_login_count: 0, locked_until: null })
         .where("id", "=", row.user_id)
         .execute();
+      // Any other reset link still in a mailbox stops working too.
+      await tx
+        .updateTable("user_tokens")
+        .set({ used_at: this.clock.now() })
+        .where("user_id", "=", row.user_id)
+        .where("purpose", "=", "password_reset")
+        .where("used_at", "is", null)
+        .execute();
       await tx
         .updateTable("sessions")
         .set({ revoked_at: this.clock.now() })
@@ -457,17 +467,35 @@ export class IdentityService {
     });
   }
 
-  /** Completes sign-in for a session waiting on its second factor. Accepts a TOTP or recovery code. */
-  async completeMfa(sessionId: string, userId: string, code: string): Promise<void> {
-    await withoutTenant(this.db, async (tx) => {
+  /**
+   * Completes sign-in for a session waiting on its second factor. Accepts a TOTP or recovery code.
+   * On success the waiting session is replaced by a new one (new token), so a token seen before the
+   * second factor is worthless afterwards. After MFA_MAX_FAILURES wrong codes the session is revoked
+   * and the person has to sign in with the password again.
+   */
+  async completeMfa(
+    sessionId: string,
+    userId: string,
+    code: string,
+    client: ClientInfo,
+  ): Promise<IssuedSession> {
+    const outcome = await withoutTenant(this.db, async (tx) => {
+      const session = await tx
+        .selectFrom("sessions")
+        .select(["mfa_failures", "active_org_id"])
+        .where("id", "=", sessionId)
+        .where("user_id", "=", userId)
+        .where("revoked_at", "is", null)
+        .forUpdate()
+        .executeTakeFirst();
+      if (!session) return { kind: "gone" as const };
       const factor = await tx
         .selectFrom("mfa_factors")
         .select(["secret_ciphertext", "confirmed_at", "last_used_step", "recovery_code_hashes"])
         .where("user_id", "=", userId)
         .forUpdate()
         .executeTakeFirst();
-      if (!factor?.confirmed_at)
-        throw new AppError("invalid_state_transition", "Two-step verification is not on");
+      if (!factor?.confirmed_at) return { kind: "not_enabled" as const };
       const trimmed = code.replace(/\s/g, "");
       const lastStep = factor.last_used_step === null ? null : Number(factor.last_used_step);
       const step = verifyCode(
@@ -476,26 +504,57 @@ export class IdentityService {
         this.clock.now(),
         lastStep,
       );
+      const hashed = hashToken(trimmed.toLowerCase()).toString("hex");
       if (step !== null) {
         await tx
           .updateTable("mfa_factors")
           .set({ last_used_step: step })
           .where("user_id", "=", userId)
           .execute();
-      } else {
-        const hashed = hashToken(trimmed.toLowerCase()).toString("hex");
-        if (!factor.recovery_code_hashes.includes(hashed))
-          throw validation("That code didn't match", [
-            { field: "code", code: "invalid", message: "Try again" },
-          ]);
+      } else if (factor.recovery_code_hashes.includes(hashed)) {
         await tx
           .updateTable("mfa_factors")
           .set({ recovery_code_hashes: factor.recovery_code_hashes.filter((h) => h !== hashed) })
           .where("user_id", "=", userId)
           .execute();
+      } else {
+        const failures = session.mfa_failures + 1;
+        const revoke = failures >= MFA_MAX_FAILURES;
+        await tx
+          .updateTable("sessions")
+          .set({ mfa_failures: failures, ...(revoke ? { revoked_at: this.clock.now() } : {}) })
+          .where("id", "=", sessionId)
+          .execute();
+        return { kind: revoke ? ("locked" as const) : ("wrong" as const) };
       }
-      await tx.updateTable("sessions").set({ mfa_pending: false }).where("id", "=", sessionId).execute();
+      await tx
+        .updateTable("sessions")
+        .set({ revoked_at: this.clock.now() })
+        .where("id", "=", sessionId)
+        .execute();
+      const issued = await this.createSession(tx, userId, false, client);
+      if (session.active_org_id)
+        await tx
+          .updateTable("sessions")
+          .set({ active_org_id: session.active_org_id })
+          .where("id", "=", issued.sessionId)
+          .execute();
+      return { kind: "ok" as const, issued };
     });
+    switch (outcome.kind) {
+      case "ok":
+        return outcome.issued;
+      case "gone":
+        throw new AppError("unauthenticated", "Sign in to continue");
+      case "not_enabled":
+        throw new AppError("invalid_state_transition", "Two-step verification is not on");
+      case "locked":
+        throw new AppError("unauthenticated", "Too many wrong codes. Sign in again.");
+      case "wrong":
+        throw validation("That code didn't match", [
+          { field: "code", code: "invalid", message: "Try again" },
+        ]);
+    }
   }
 
   /** Turning MFA off needs the current password (re-authentication for a sensitive change). */

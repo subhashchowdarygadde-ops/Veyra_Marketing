@@ -205,6 +205,13 @@ Function `app_find_message_by_provider_id(provider, id)` (SECURITY DEFINER) find
 | `campaigns.track_clicks` (default true), `track_opens` (default false), `send_time` (organization, contact_local) | campaigns | |
 | `campaign_recipients.send_at` | campaigns | When the email is due (contact-local sending); partial index (campaign_id, send_at) on pending rows |
 
+### Launch hardening — `database/migrations/0020_auth_hardening.up.sql` (MVP hardening slice)
+
+| Change | Purpose |
+|---|---|
+| `sessions.mfa_failures` (smallint, default 0) | Wrong two-step codes in a session waiting on its second factor; the session is revoked at 5 |
+| `app_ops_health()` (SECURITY DEFINER, aggregates only) | Platform totals for the `ops:health` job: unprocessed provider webhooks and the oldest one's age, organizations with sending paused, accepted, hard-bounced and complained messages today (UTC) |
+
 ### Journey date triggers — `database/migrations/0019_journey_dates.up.sql` (Phase 4, slice 4d)
 
 No new table: `app_journeys_with_trigger(trigger, limit)` (SECURITY DEFINER, ids only) lists active journeys with a given trigger type across tenants for the `journeys:dates` job.

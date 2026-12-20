@@ -66,6 +66,8 @@ Delivered as four pull requests, each merged when CI passes:
 | 4d | Five playbooks, date-based and custom-event triggers, internal notifications, journey report; J4 end to end | Implemented (PRs #25 and #26) |
 
 ## MVP launch hardening slice (2 weeks)
+Status: the parts that need no AWS account, budget or legal input are done (security headers, sign-in and isolation review with fixes, health metrics, alarm definitions, backup and restore drill, runbooks, readiness review). The rest is listed in [PRODUCTION_READINESS.md](../operations/PRODUCTION_READINESS.md).
+
 Staging on AWS Mumbai `ap-south-1` (after cost approval), backups + restore drill, alarms, runbooks for sending incidents, pen-test of auth and tenant isolation, legal pages (ToS, AUP, DPA — legal input required), production readiness review.
 
 ## Phase 5 — Landing pages and web tracking (4 weeks)

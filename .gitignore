@@ -12,3 +12,8 @@ playwright-report/
 *.tsbuildinfo
 next-env.d.ts
 .data/
+
+# Local setup on a developer machine
+.pgdata/
+.local-logs/
+DEMO_LOGIN.txt
