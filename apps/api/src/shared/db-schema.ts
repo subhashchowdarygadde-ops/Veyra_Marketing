@@ -1017,6 +1017,25 @@ export interface CapturedEmailsTable {
   captured_at: Generated<Date>;
 }
 
+export interface ConversionsTable {
+  id: string;
+  organization_id: string;
+  contact_id: string | null;
+  brand_id: string | null;
+  name: string;
+  value: ColumnType<string | null, string | number | null, string | number | null>;
+  currency: string | null;
+  occurred_at: Timestamp;
+  source: string;
+  external_id: string;
+  first_touch_type: "campaign" | "journey" | null;
+  first_touch_id: string | null;
+  last_touch_type: "campaign" | "journey" | null;
+  last_touch_id: string | null;
+  recorded_by_api_key: string | null;
+  created_at: Generated<Date>;
+}
+
 export interface TextTemplatesTable {
   id: string;
   organization_id: string;
@@ -1112,6 +1131,28 @@ export interface CampaignSettingsTable {
   updated_at: Generated<Date>;
 }
 
+/** A/B test of the subject line (CMP-09). */
+export interface AbTest {
+  subject_b: string;
+  preheader_b?: string;
+  /** Share of the audience in the test, split evenly between A and B (10–50). */
+  test_percent: number;
+  metric: "opens" | "clicks";
+  wait_hours: number;
+}
+export interface AbVariantResult {
+  sent: number;
+  delivered: number;
+  opened: number;
+  clicked: number;
+  rate: number | null;
+}
+export interface AbResult {
+  a: AbVariantResult;
+  b: AbVariantResult;
+  reason: string;
+}
+
 export interface CampaignsTable {
   id: string;
   organization_id: string;
@@ -1150,6 +1191,11 @@ export interface CampaignsTable {
   created_by: string | null;
   created_at: Generated<Date>;
   updated_at: Generated<Date>;
+  ab_test: NullableJson<AbTest>;
+  ab_decide_at: NullableTimestamp;
+  ab_winner: "a" | "b" | null;
+  ab_decided_at: NullableTimestamp;
+  ab_result: NullableJson<AbResult>;
 }
 
 export interface CampaignRecipientsTable {
@@ -1157,10 +1203,11 @@ export interface CampaignRecipientsTable {
   campaign_id: string;
   contact_id: string;
   email: string | null;
-  status: "pending" | "queued" | "excluded" | "skipped";
+  status: "pending" | "held" | "queued" | "excluded" | "skipped";
   reason: string | null;
   message_id: string | null;
   send_at: NullableTimestamp;
+  variant: "a" | "b" | "rest" | null;
   created_at: Generated<Date>;
   updated_at: Generated<Date>;
 }
@@ -1334,6 +1381,7 @@ export interface Database {
   message_events: MessageEventsTable;
   captured_emails: CapturedEmailsTable;
   text_templates: TextTemplatesTable;
+  conversions: ConversionsTable;
   captured_texts: CapturedTextsTable;
   sending_policies: SendingPoliciesTable;
   send_reputation_daily: SendReputationDailyTable;

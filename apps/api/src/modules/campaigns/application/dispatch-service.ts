@@ -5,12 +5,14 @@ import { audit } from "../../../shared/audit.js";
 import type { Clock } from "../../../shared/clock.js";
 import { systemContext } from "../../../shared/context.js";
 import { withTenant, type Db, type Tx } from "../../../shared/db.js";
-import type { CampaignAudience, CampaignUtm } from "../../../shared/db-schema.js";
+import type { AbTest, CampaignAudience, CampaignUtm } from "../../../shared/db-schema.js";
 import { AppError } from "../../../shared/errors.js";
 import { newId } from "../../../shared/ids.js";
 import { enqueueJob } from "../../../shared/jobs.js";
+import { AB_MIN_RECIPIENTS, pickWinner, variantFor } from "../domain/ab-test.js";
 import { addUtm, ownHosts } from "../domain/campaign.js";
 import { contactSendAt, earliestStart, wallTime } from "../domain/local-time.js";
+import { abVariantStats } from "./ab-stats.js";
 import { contactTimeZones, organizationTimeZone, resolveAudience } from "./audience.js";
 import { CAMPAIGN_DISPATCH_TASK } from "./campaign-service.js";
 import type { CampaignPorts } from "./ports.js";
@@ -118,20 +120,27 @@ export class DispatchService {
       );
       sendAt = (id) => contactSendAt(wall, zones.get(id), orgZone);
     }
+    // A/B test (CMP-09): a stable share gets each subject now; the rest wait for the winner.
+    const ab = c.ab_test && r.recipients.length >= AB_MIN_RECIPIENTS ? c.ab_test : null;
     const rows = [
-      ...r.recipients.map((x) => ({
-        contact_id: x.contact_id,
-        email: x.email,
-        status: "pending" as const,
-        reason: null,
-        send_at: sendAt(x.contact_id),
-      })),
+      ...r.recipients.map((x) => {
+        const variant = ab ? variantFor(c.id, x.contact_id, ab.test_percent) : null;
+        return {
+          contact_id: x.contact_id,
+          email: x.email,
+          status: variant === "rest" ? ("held" as const) : ("pending" as const),
+          reason: null,
+          send_at: sendAt(x.contact_id),
+          variant,
+        };
+      }),
       ...r.excluded.map((x) => ({
         contact_id: x.contact_id,
         email: x.email,
         status: "excluded" as const,
         reason: x.reason,
         send_at: null,
+        variant: null,
       })),
     ];
     for (let i = 0; i < rows.length; i += 1000)
@@ -147,6 +156,13 @@ export class DispatchService {
         recipient_count: r.recipients.length,
         excluded_count: r.excluded.length,
         exclusions: JSON.stringify(r.exclusions),
+        ...(c.ab_test && !ab
+          ? {
+              ab_result: JSON.stringify({
+                reason: `Fewer than ${AB_MIN_RECIPIENTS} recipients: everyone got subject A`,
+              }),
+            }
+          : {}),
         ...(empty
           ? {
               status: "completed",
@@ -178,13 +194,30 @@ export class DispatchService {
       if (!(err instanceof AppError)) throw err;
       return this.fail(tx, orgId, c.id, `The sender address cannot send: ${err.message}`);
     }
+    // Waiting for the A/B result: nothing is pending and the rest are held until the winner is known.
+    if (c.ab_test && !c.ab_winner) {
+      const decided = await this.decideAbTest(tx, orgId, c);
+      if (decided) return decided;
+    }
+    const document = EmailDocument.parse(c.document);
     const prepared = await this.ports.prepare(tx, c.brand_id, {
       subject: c.subject,
       preheader: c.preheader,
-      document: EmailDocument.parse(c.document),
+      document,
     });
     if (!prepared.render)
       return this.fail(tx, orgId, c.id, "The content can no longer be rendered: fix it in a copy");
+    const preparedB = c.ab_test
+      ? await this.ports.prepare(tx, c.brand_id, {
+          subject: c.ab_test.subject_b,
+          preheader: c.ab_test.preheader_b ?? c.preheader,
+          document,
+        })
+      : null;
+    if (preparedB && !preparedB.render)
+      return this.fail(tx, orgId, c.id, "Subject B can no longer be rendered: fix it in a copy");
+    const versionFor = (variant: string | null) =>
+      variant === "b" || (variant === "rest" && c.ab_winner === "b") ? preparedB! : prepared;
 
     // The organization's hourly limit, if it has one, and its send tier's daily limit (MSG-06): wait
     // and try again when one is reached.
@@ -197,7 +230,7 @@ export class DispatchService {
     const now = this.clock.now();
     const pending = await tx
       .selectFrom("campaign_recipients")
-      .select(["contact_id", "email"])
+      .select(["contact_id", "email", "variant"])
       .where("campaign_id", "=", c.id)
       .where("status", "=", "pending")
       .where((eb) => eb.or([eb("send_at", "is", null), eb("send_at", "<=", now)]))
@@ -259,7 +292,7 @@ export class DispatchService {
       const links = this.ports.links(orgId, contact.id, c.brand_id, c.id);
       let rendered;
       try {
-        rendered = await prepared.render(
+        rendered = await versionFor(p.variant).render!(
           personalizationContext({
             contact: {
               first_name: contact.first_name,
@@ -273,8 +306,8 @@ export class DispatchService {
               country: contact.country,
               attributes: contact.attributes ?? {},
             },
-            organization_name: prepared.names.organization,
-            brand_name: prepared.names.brand,
+            organization_name: versionFor(p.variant).names.organization,
+            brand_name: versionFor(p.variant).names.brand,
             unsubscribe_url: links.unsubscribe_url,
             preferences_url: links.preferences_url,
           }),
@@ -307,11 +340,14 @@ export class DispatchService {
     }
     const left = await tx
       .selectFrom("campaign_recipients")
-      .select((eb) => eb.fn.countAll<string>().as("n"))
+      .select([
+        sql<string>`count(*) FILTER (WHERE status = 'pending')`.as("pending"),
+        sql<string>`count(*) FILTER (WHERE status = 'held')`.as("held"),
+      ])
       .where("campaign_id", "=", c.id)
-      .where("status", "=", "pending")
+      .where("status", "in", ["pending", "held"])
       .executeTakeFirstOrThrow();
-    const remaining = Number(left.n);
+    const remaining = Number(left.pending) + Number(left.held);
     await tx
       .updateTable("campaigns")
       .set({
@@ -321,6 +357,22 @@ export class DispatchService {
       })
       .where("id", "=", c.id)
       .execute();
+    if (Number(left.pending) === 0 && Number(left.held) > 0 && c.ab_test && !c.ab_winner) {
+      // Both test groups are queued: wait, then choose the winner and send it to the rest.
+      const decideAt =
+        c.ab_decide_at ??
+        new Date((c.sending_started_at ?? this.clock.now()).getTime() + c.ab_test.wait_hours * 3_600_000);
+      await tx
+        .updateTable("campaigns")
+        .set({
+          ab_decide_at: decideAt,
+          status_reason: `Testing subject lines: the winner goes to everyone else after ${decideAt.toISOString()}`,
+        })
+        .where("id", "=", c.id)
+        .execute();
+      await this.next(tx, orgId, c.id, decideAt);
+      return `queued ${queued}, testing until ${decideAt.toISOString()}`;
+    }
     if (remaining > 0) {
       // Nothing more is due yet (contact-local sending): wake up when the next recipient is.
       const next = await tx
@@ -342,6 +394,59 @@ export class DispatchService {
         changes: { queued: c.queued_count + queued },
       });
     return `queued ${queued}, ${remaining} left`;
+  }
+
+  /**
+   * When the waiting time is over and both test groups are queued: compare them, record the winner and
+   * release the held recipients with the winning subject. Returns a result while still waiting.
+   */
+  private async decideAbTest(tx: Tx, orgId: string, c: Campaign): Promise<string | null> {
+    const pending = await tx
+      .selectFrom("campaign_recipients")
+      .select((eb) => eb.fn.countAll<string>().as("n"))
+      .where("campaign_id", "=", c.id)
+      .where("status", "=", "pending")
+      .executeTakeFirstOrThrow();
+    if (Number(pending.n) > 0 || !c.ab_test) return null;
+    const held = await tx
+      .selectFrom("campaign_recipients")
+      .select((eb) => eb.fn.countAll<string>().as("n"))
+      .where("campaign_id", "=", c.id)
+      .where("status", "=", "held")
+      .executeTakeFirstOrThrow();
+    if (Number(held.n) === 0) return null;
+    const now = this.clock.now();
+    if (!c.ab_decide_at || c.ab_decide_at.getTime() > now.getTime()) {
+      if (c.ab_decide_at) await this.next(tx, orgId, c.id, c.ab_decide_at);
+      return c.ab_decide_at ? `testing until ${c.ab_decide_at.toISOString()}` : null;
+    }
+    const stats = await abVariantStats(tx, c.id, c.ab_test.metric);
+    const { winner, result } = pickWinner(stats.raw.a, stats.raw.b, c.ab_test.metric);
+    await tx
+      .updateTable("campaigns")
+      .set({
+        ab_winner: winner,
+        ab_decided_at: now,
+        ab_result: JSON.stringify(result),
+        status_reason: null,
+      })
+      .where("id", "=", c.id)
+      .execute();
+    await tx
+      .updateTable("campaign_recipients")
+      .set({ status: "pending" })
+      .where("campaign_id", "=", c.id)
+      .where("status", "=", "held")
+      .execute();
+    await audit(tx, systemContext(orgId, newId()), {
+      action: "campaign.ab_decided",
+      subjectType: "campaign",
+      subjectId: c.id,
+      brandId: c.brand_id,
+      changes: { winner, reason: result.reason, a: result.a, b: result.b },
+    });
+    c.ab_winner = winner;
+    return null;
   }
 
   private async next(tx: Tx, orgId: string, id: string, runAt?: Date) {
@@ -400,5 +505,9 @@ interface Campaign {
   sender_identity_id: string | null;
   queued_count: number;
   launched_by: string | null;
+  sending_started_at: Date | null;
+  ab_test: AbTest | null;
+  ab_decide_at: Date | null;
+  ab_winner: "a" | "b" | null;
   version: number;
 }

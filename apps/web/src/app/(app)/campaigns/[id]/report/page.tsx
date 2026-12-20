@@ -196,6 +196,8 @@ export default function CampaignReportPage() {
             </section>
           )}
 
+          {r.ab && <AbSection ab={r.ab} />}
+
           {r.campaign.track_clicks && (
             <section className="section" aria-label="Links">
               <h2>Links</h2>
@@ -258,5 +260,67 @@ export default function CampaignReportPage() {
         </>
       )}
     </>
+  );
+}
+
+function AbSection({ ab }: { ab: NonNullable<CampaignReport["ab"]> }) {
+  const stats = ab.live ?? (ab.result?.a && ab.result?.b ? { a: ab.result.a, b: ab.result.b } : null);
+  const what = ab.test.metric === "opens" ? "Open rate" : "Click rate";
+  return (
+    <section className="section" aria-label="Subject line test">
+      <h2>Subject line test</h2>
+      <p>
+        {ab.winner ? (
+          <>
+            Winner: <strong>subject {ab.winner.toUpperCase()}</strong>, sent to everyone else
+            {ab.decided_at && (
+              <>
+                {" "}
+                on <DateTime value={ab.decided_at} />
+              </>
+            )}
+            . {ab.result?.reason}
+          </>
+        ) : ab.result?.reason ? (
+          ab.result.reason
+        ) : ab.decide_at ? (
+          <>
+            Testing: the winner is chosen on <DateTime value={ab.decide_at} /> by {what.toLowerCase()}.
+          </>
+        ) : (
+          <>
+            {ab.test.test_percent}% of the audience gets a test subject; the winner by {what.toLowerCase()}{" "}
+            goes to the rest after {ab.test.wait_hours} hours.
+          </>
+        )}
+      </p>
+      {stats && (
+        <table className="table">
+          <thead>
+            <tr>
+              <th>Subject</th>
+              <th>Sent</th>
+              <th>Delivered</th>
+              <th>{ab.test.metric === "opens" ? "Opened" : "Clicked"}</th>
+              <th>{what}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {(["a", "b"] as const).map((v) => (
+              <tr key={v}>
+                <td>
+                  {v.toUpperCase()}: {v === "a" ? ab.subject_a : ab.test.subject_b}
+                  {ab.winner === v ? " (winner)" : ""}
+                </td>
+                <td>{num(stats[v].sent)}</td>
+                <td>{num(stats[v].delivered)}</td>
+                <td>{num(ab.test.metric === "opens" ? stats[v].opened : stats[v].clicked)}</td>
+                <td>{pct(stats[v].rate)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </section>
   );
 }

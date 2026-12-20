@@ -103,6 +103,17 @@ export function campaignRoutes(app: FastifyInstance, s: CampaignServices) {
               .optional(),
             track_clicks: z.boolean().optional(),
             track_opens: z.boolean().optional(),
+            ab_test: z
+              .object({
+                subject_b: z.string().max(200),
+                preheader_b: z.string().max(200).optional(),
+                test_percent: z.number().int(),
+                metric: z.enum(["opens", "clicks"]),
+                wait_hours: z.number().int(),
+              })
+              .strict()
+              .nullable()
+              .optional(),
             send_time: z.enum(["organization", "contact_local"]).optional(),
             scheduled_at: z.iso.datetime({ offset: true }).nullable().optional(),
             version: z.number().int().positive().optional(),
@@ -212,7 +223,7 @@ export function campaignRoutes(app: FastifyInstance, s: CampaignServices) {
       schema: {
         params: IdParam,
         querystring: z.object({
-          status: z.enum(["pending", "queued", "excluded", "skipped"]).optional(),
+          status: z.enum(["pending", "held", "queued", "excluded", "skipped"]).optional(),
           cursor: z.uuid().optional(),
           limit: z.coerce.number().int().min(1).max(100).default(50),
         }),

@@ -59,7 +59,7 @@ test("sign up, confirm email, create an organization with its default brand, and
   await expect(page.getByRole("heading", { name: "Welcome, Asha Rao" })).toBeVisible();
 });
 
-test("planned modules say so and offer no actions that do nothing", async ({ page }) => {
+test("every module in the navigation opens a working page, Analytics included", async ({ page }) => {
   const email = unique("viewer");
   await page.goto("/signup");
   await page.getByLabel("Your name").fill("Lena Vogel");
@@ -77,9 +77,13 @@ test("planned modules say so and offer no actions that do nothing", async ({ pag
   await page.getByRole("button", { name: "Create organization" }).click();
   await expect(page.getByRole("heading", { name: /Welcome/ })).toBeVisible();
 
+  await expect(page.getByText("Planned")).toHaveCount(0);
   await page.getByRole("link", { name: /Analytics/ }).click();
-  await expect(page.getByRole("heading", { name: "Analytics is planned" })).toBeVisible();
-  await expect(page.getByRole("main").getByRole("button")).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Analytics", level: 1 })).toBeVisible();
+  await expect(page.getByTestId("health-score")).toHaveText("· not enough data yet");
+  await expect(page.getByTestId("metric-sent")).toHaveText("0");
+  await expect(page.getByRole("table", { name: "Health signs" })).toContainText("Not enough data");
+  await expect(page.getByText("No campaigns sent in this period")).toBeVisible();
 });
 
 test("protected pages send signed-out visitors to sign in", async ({ page }) => {

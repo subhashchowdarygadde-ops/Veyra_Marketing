@@ -75,6 +75,7 @@ const OWNERSHIP = {
   campaigns: ["campaign_settings", "campaigns", "campaign_recipients", "campaign_reviews", "link_checks"],
   integrations: ["webhook_endpoints", "webhook_deliveries"],
   social: ["social_posts"],
+  analytics: ["conversions"],
   journeys: ["journeys", "journey_versions", "journey_runs", "journey_run_steps", "journey_waits"],
 };
 /** Reads of another module's tables that are allowed, with the reason. */
@@ -127,6 +128,7 @@ const ALLOWED_READS = {
     contacts: "recipients' addresses, and their names and fields to personalize each email",
     users: "the review trail shows reviewers' names",
     organizations: "contact-local sending reads the chosen time in the organization's time zone",
+    messages: "A/B test results count each test group's delivered, opened and clicked emails",
   },
   journeys: {
     brands: "journeys belong to a brand; archived brands take no new journeys",
@@ -144,6 +146,16 @@ const ALLOWED_READS = {
     organizations: "wait until uses the organization's time zone when the contact has none",
     users: "the version list shows who published",
     custom_field_definitions: "date triggers may only name a date or datetime field",
+  },
+  analytics: {
+    messages: "email performance counts marketing messages by period, day, campaign and journey",
+    message_events: "unsubscribes are counted from the messages they came through",
+    campaigns: "reports name the campaigns",
+    journeys: "reports name the journeys",
+    contacts: "health compares contacts with an email address to those who may be emailed",
+    sending_domains: "health checks that sending domains are verified",
+    organizations: "days are counted in the organization's time zone",
+    contact_identifiers: "a conversion finds its contact by email or external id",
   },
   social: {
     brands: "posts belong to a brand; archived brands take no new posts",

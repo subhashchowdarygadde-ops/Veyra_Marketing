@@ -27,6 +27,7 @@ export const PERMISSIONS: readonly PermissionDef[] = [
   p("brands.manage", "Brands", "Create and edit brands", true),
   p("developers.manage", "Developers", "Manage API keys and webhooks", true),
   p("events.track", "Developers", "Send events and identify visitors with the tracking API", true),
+  p("conversions.write", "Developers", "Record conversions and revenue from other systems", true),
   p("assets.write", "Content", "Upload and manage files", true),
   p("content.read", "Content", "View content and files", true),
   // Audience (Phase 2). Segments and forms become available in later slices.
@@ -56,7 +57,7 @@ export const PERMISSIONS: readonly PermissionDef[] = [
   p("journeys.write", "Journeys", "Create and edit journeys", true),
   p("journeys.publish", "Journeys", "Publish journeys", true),
   p("channels.manage", "Channels", "Manage sending domains, sender addresses and the message log", true),
-  p("analytics.read", "Analytics", "View reports"),
+  p("analytics.read", "Analytics", "View reports", true),
   p("analytics.export", "Analytics", "Export reports"),
   // Later phases
   p("pages.write", "Forms and pages", "Create and edit landing pages"),

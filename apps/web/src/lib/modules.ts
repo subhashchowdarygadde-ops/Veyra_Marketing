@@ -48,8 +48,8 @@ export const MODULES: ModuleDef[] = [
   {
     slug: "analytics",
     label: "Analytics",
-    phase: "Phase 3 onwards",
-    summary: "Reports across campaigns, audience, journeys and pages.",
+    phase: null,
+    summary: "Email performance across campaigns and journeys, and marketing health.",
   },
 ];
 

@@ -12,6 +12,7 @@ import {
   patch,
   post,
   type Campaign,
+  type CampaignAbTest,
   type CampaignAudience,
   type CampaignReadiness,
   type CampaignRecipient,
@@ -37,6 +38,8 @@ const STEP_LABEL: Record<string, string> = {
   review: "Review",
   sending: "Sending",
 };
+
+const AB_DEFAULT: CampaignAbTest = { subject_b: "", test_percent: 20, metric: "opens", wait_hours: 4 };
 
 export default function CampaignPage() {
   const { id } = useParams<{ id: string }>();
@@ -75,6 +78,8 @@ export default function CampaignPage() {
   const [utm, setUtm] = useState({ source: "veyra", medium: "email", campaign: "" });
   const [trackClicks, setTrackClicks] = useState(true);
   const [trackOpens, setTrackOpens] = useState(false);
+  const [abOn, setAbOn] = useState(false);
+  const [ab, setAb] = useState<CampaignAbTest>(AB_DEFAULT);
   const [localTime, setLocalTime] = useState(false);
   const [later, setLater] = useState(false);
   const [when, setWhen] = useState("");
@@ -101,6 +106,8 @@ export default function CampaignPage() {
     );
     setTrackClicks(c.track_clicks);
     setTrackOpens(c.track_opens);
+    setAbOn(!!c.ab_test);
+    setAb(c.ab_test ?? AB_DEFAULT);
     setLocalTime(c.send_time === "contact_local");
     setLater(!!c.scheduled_at);
     setWhen(c.scheduled_at ? isoToZoned(c.scheduled_at, tz) : "");
@@ -132,6 +139,7 @@ export default function CampaignPage() {
         utm: utmOn ? utm : null,
         track_clicks: trackClicks,
         track_opens: trackOpens,
+        ab_test: abOn ? ab : null,
         send_time: later && localTime ? "contact_local" : "organization",
         scheduled_at: later && when ? zonedToIso(when, tz) : null,
         version: c.version,
@@ -209,9 +217,13 @@ export default function CampaignPage() {
       </p>
       <SendingModeNotice />
       <ErrorAlert error={action.error} />
-      {c.status_reason && (c.status === "paused" || c.status === "failed" || c.status === "completed") && (
-        <Notice kind={c.status === "failed" ? "warning" : "info"}>{c.status_reason}</Notice>
-      )}
+      {c.status_reason &&
+        (c.status === "paused" ||
+          c.status === "failed" ||
+          c.status === "completed" ||
+          (c.status === "sending" && !!c.ab_test && !c.ab_winner)) && (
+          <Notice kind={c.status === "failed" ? "warning" : "info"}>{c.status_reason}</Notice>
+        )}
 
       {editable ? (
         <form className="section" onSubmit={(e) => void onSave(e)} aria-label="Campaign checklist" noValidate>
@@ -322,6 +334,86 @@ export default function CampaignPage() {
                 />
               </Field>
             </div>
+            <label className="row">
+              <input type="checkbox" checked={abOn} onChange={(e) => change(setAbOn)(e.target.checked)} />{" "}
+              Test two subject lines: part of the audience gets each, and the winner goes to everyone else
+            </label>
+            {abOn && (
+              <div className="ab-settings">
+                <div className="grid-2">
+                  <Field label="Subject B" name="c-subject-b" error={fields["ab_test.subject_b"]}>
+                    <input
+                      id="c-subject-b"
+                      value={ab.subject_b}
+                      maxLength={200}
+                      onChange={(e) => change(setAb)({ ...ab, subject_b: e.target.value })}
+                    />
+                  </Field>
+                  <Field
+                    label="Preview text B (optional)"
+                    name="c-preheader-b"
+                    hint="Left empty, both get the same preview text."
+                  >
+                    <input
+                      id="c-preheader-b"
+                      value={ab.preheader_b ?? ""}
+                      maxLength={200}
+                      onChange={(e) => {
+                        const { preheader_b: _drop, ...rest } = ab;
+                        change(setAb)(e.target.value ? { ...rest, preheader_b: e.target.value } : rest);
+                      }}
+                    />
+                  </Field>
+                </div>
+                <div className="row" style={{ alignItems: "flex-start", flexWrap: "wrap" }}>
+                  <Field
+                    label="Test group size (% of audience)"
+                    name="c-ab-percent"
+                    error={fields["ab_test.test_percent"]}
+                    hint="Half of it gets subject A, half subject B."
+                  >
+                    <input
+                      id="c-ab-percent"
+                      type="number"
+                      min={10}
+                      max={50}
+                      value={ab.test_percent}
+                      onChange={(e) => change(setAb)({ ...ab, test_percent: Number(e.target.value) })}
+                    />
+                  </Field>
+                  <Field label="Winner by" name="c-ab-metric">
+                    <select
+                      id="c-ab-metric"
+                      value={ab.metric}
+                      onChange={(e) =>
+                        change(setAb)({ ...ab, metric: e.target.value as CampaignAbTest["metric"] })
+                      }
+                    >
+                      <option value="opens">Open rate</option>
+                      <option value="clicks">Click rate</option>
+                    </select>
+                  </Field>
+                  <Field
+                    label="Wait before choosing (hours)"
+                    name="c-ab-wait"
+                    error={fields["ab_test.wait_hours"]}
+                  >
+                    <input
+                      id="c-ab-wait"
+                      type="number"
+                      min={1}
+                      max={72}
+                      value={ab.wait_hours}
+                      onChange={(e) => change(setAb)({ ...ab, wait_hours: Number(e.target.value) })}
+                    />
+                  </Field>
+                </div>
+                <p className="small">
+                  Needs at least 100 recipients. On a tie, or without enough delivered emails, subject A is
+                  kept.
+                </p>
+              </div>
+            )}
           </fieldset>
 
           <fieldset className="fieldset">

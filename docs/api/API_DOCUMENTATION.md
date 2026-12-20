@@ -224,7 +224,7 @@ A domain is **verified** when DKIM (`TXT {selector}._domainkey.{domain}`) and th
 | GET | `/campaigns` | campaigns.read | `?status=`, `?brand_id=`, `?include_archived=true`; only brands the caller can access |
 | POST | `/campaigns` | campaigns.write | `{ name, brand_id, template_id? }` → 201 draft with a copy of the template (same brand) or the brand's starter email |
 | GET | `/campaigns/{id}` | campaigns.read | With `document`, content `issues`, `audience_names`, `reviews`, `exclusions`, `exclusion_labels` and the organization's `settings` |
-| PATCH | `/campaigns/{id}` | campaigns.write | `{ name?, objective?, sender_identity_id?, subject?, preheader?, document?, audience?: { include_lists, include_segments, exclude_lists, exclude_segments }, utm?: { source, medium, campaign } \| null, track_clicks? (default true), track_opens? (default false), send_time?: organization \| contact_local, scheduled_at? \| null, version? }`. `contact_local` needs `scheduled_at` and starts when that clock time reaches UTC+14 (part 2). Drafts only (in review returns to draft); clears any approval; `409` on a stale `version` |
+| PATCH | `/campaigns/{id}` | campaigns.write | `{ name?, objective?, sender_identity_id?, subject?, preheader?, document?, audience?: { include_lists, include_segments, exclude_lists, exclude_segments }, utm?: { source, medium, campaign } \| null, track_clicks? (default true), track_opens? (default false), send_time?: organization \| contact_local, scheduled_at? \| null, ab_test?: { subject_b, preheader_b?, test_percent (10–50), metric: opens \| clicks, wait_hours (1–72) } \| null, version? }`. With `ab_test` (Phase 7, CMP-09), `test_percent` of the audience is split evenly between subject A and B, and after `wait_hours` the subject with the higher open or click rate (over delivered) goes to the rest; a tie or no data keeps A; under 100 recipients no test runs. `contact_local` needs `scheduled_at` and starts when that clock time reaches UTC+14 (part 2). Drafts only (in review returns to draft); clears any approval; `409` on a stale `version` |
 | POST | `/campaigns/{id}/duplicate`, `/archive`, `/restore` | campaigns.write | Archive only drafts and finished campaigns |
 | GET | `/campaigns/{id}/readiness` | campaigns.read | `{ ready, blocking[], warnings[] (code, message, step), audience: { included, eligible, excluded, exclusions }, confirm_threshold, requires_typed_count, approval_required }` |
 | POST | `/campaigns/{id}/test-send` | campaigns.write | `{ to: [1..10 addresses] }` → `202 { mode, messages }`. Any address; suppression still applies |
@@ -233,12 +233,12 @@ A domain is **verified** when DKIM (`TXT {selector}._domainkey.{domain}`) and th
 | POST | `/campaigns/{id}/withdraw` | campaigns.write | In review → draft |
 | POST | `/campaigns/{id}/launch` | campaigns.send | `{ confirm_count?, version? }`. `422` with the blocking items when not ready, or `confirm_count` required (`Type N to confirm`) from the threshold. Scheduled, or sending at once |
 | POST | `/campaigns/{id}/unschedule`, `/pause`, `/resume`, `/cancel` | campaigns.send | `409 invalid_state_transition` when the status does not allow it |
-| GET | `/campaigns/{id}/recipients` | campaigns.read | `?status=pending\|queued\|excluded\|skipped`, `?cursor=` (contact id), `limit` ≤ 100. Excluded and skipped rows have a `reason` |
+| GET | `/campaigns/{id}/recipients` | campaigns.read | `?status=pending\|held\|queued\|excluded\|skipped` (held: waiting for the A/B winner); each row has `variant` (a, b, rest or null), `?cursor=` (contact id), `limit` ≤ 100. Excluded and skipped rows have a `reason` |
 | GET / PUT | `/campaign-settings` | campaigns.read / campaigns.approve, all brands | `{ approval_required, confirm_threshold }` (default false, 10000) |
 | POST | `/public/unsubscribe/view` | none (signed token) | `{ token }` → `{ organization, brand, email (masked), unsubscribed, preferences_url }` |
 | POST | `/public/unsubscribe` | none (signed token) | `{ token }`: the person confirms on the unsubscribe page |
 | POST | `/public/unsubscribe/one-click?token=` | none (signed token) | RFC 8058: mail clients post `List-Unsubscribe=One-Click` (any body accepted) |
-| GET | `/campaigns/{id}/report` | campaigns.read | 3d: `{ campaign, counts (recipients, excluded, queued, sent, delivered, deferred, bounced_hard, bounced_soft, complained, rejected, failed, unsubscribed, opened?, clicked?, clicks?), rates (delivery, bounce, complaint, unsubscribe, open?, click?, click_to_open?), exclusions, by_day[], by_domain[], by_link[], computed_at, metrics }`. `metrics` is the metric catalogue (label, formula, caveat). Engagement metrics are null when that tracking was off; rates are null when the denominator is 0 |
+| GET | `/campaigns/{id}/report` | campaigns.read | 3d: `{ campaign, counts (recipients, excluded, queued, sent, delivered, deferred, bounced_hard, bounced_soft, complained, rejected, failed, unsubscribed, opened?, clicked?, clicks?), rates (delivery, bounce, complaint, unsubscribe, open?, click?, click_to_open?), exclusions, by_day[], by_domain[], by_link[], ab, computed_at, metrics }`. `ab` (null without a test): `{ test, subject_a, decide_at, winner, decided_at, result: { a, b, reason }, live }`, where `live` has each group's sent, delivered, opened, clicked and rate until the winner is chosen. `metrics` is the metric catalogue (label, formula, caveat). Engagement metrics are null when that tracking was off; rates are null when the denominator is 0 |
 | GET | `/campaigns/{id}/report.csv` | campaigns.read | The same as CSV (attachment) |
 | GET, HEAD | `/public/r/{token}` | none (signed token) | Tracked link (part 2): `302` to the link's stored address (`Cache-Control: no-store`, `Referrer-Policy: no-referrer`); `404` text page for a token that is not valid. 300 a minute per IP |
 | GET | `/public/o/{token}` | none (signed token) | Open pixel (part 2): always a 1×1 GIF; records the first open when the token is valid |
@@ -338,6 +338,19 @@ Permissions: `forms.read` to read, `forms.write` to change and publish. Pages be
 | POST | `/assets/{file id}/register` | `{ folder_id? }`. Adds an uploaded file to the library (name from the file name, image size read from the file's header). Safe to repeat; the web app calls it after every asset upload |
 | PATCH | `/assets/{file id}` | `{ name?, alt_text?, tags?, folder_id? }`. Tags are lower-cased and de-duplicated |
 | DELETE | `/assets/{file id}` | `409` with one detail per place that uses the file; otherwise the file is deleted |
+
+### Analytics (Phase 7; `analytics.read`)
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/analytics/overview` | `?days=7\|30\|90 (default 30)&brand_id`. `email.current` and `email.previous` { sent, delivered, opened, clicked, unsubscribed, bounced, complained }, `by_day` (organization time zone), `campaigns` and `journeys` (top 25 by volume, with the same counts), `definitions`. Marketing emails of the caller's brands only |
+| GET | `/analytics/health` | The last 30 days: `signs` [{ key, label, value, status (good\|watch\|poor\|not_enough_data), target, advice }] and `score` (0–100, or null without enough data) |
+
+### Conversions (Phase 7; record `conversions.write`, read `analytics.read`)
+| Method | Path | Notes |
+|---|---|---|
+| POST | `/conversions` | `{ source (e.g. veyra-sales, shop), external_id, name (e.g. deal.won, purchase), value?, currency? (ISO 4217, with value), occurred_at? (within the last year), contact? { id?, email?, external_id? } }` → 201, or 200 with the first record when `source` + `external_id` was already recorded. Returns `first_touch` and `last_touch` ({ type, id } or null). 600 a minute |
+| GET | `/conversions` | Newest first, cursor paginated |
+| GET | `/analytics/revenue` | `?days=7\|30\|90`. `conversions`, `attributed`, `values` per currency, `last_touch` and `first_touch` (campaigns and journeys credited, with conversions and value per currency), `window_days` |
 
 ### Writing assist (Phase 6, AI-01; status `content.read`, suggestions `content.write`)
 | Method | Path | Notes |

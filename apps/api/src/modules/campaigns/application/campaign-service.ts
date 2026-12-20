@@ -10,7 +10,9 @@ import {
   requirePermission,
   type TenantContext,
 } from "../../../shared/context.js";
-import type { CampaignAudience, CampaignStatus, CampaignUtm } from "../../../shared/db-schema.js";
+import type { AbTest, CampaignAudience, CampaignStatus, CampaignUtm } from "../../../shared/db-schema.js";
+import { AB_LIMITS, AB_MIN_RECIPIENTS } from "../domain/ab-test.js";
+import { abVariantStats } from "./ab-stats.js";
 import { sql } from "kysely";
 import { withTenant, type Db, type Tx } from "../../../shared/db.js";
 import { AppError, conflict, notFound, validation, type ErrorDetail } from "../../../shared/errors.js";
@@ -58,6 +60,7 @@ export interface CampaignInput {
   track_opens?: boolean;
   send_time?: "organization" | "contact_local";
   scheduled_at?: string | null;
+  ab_test?: AbTest | null;
   version?: number;
 }
 
@@ -215,6 +218,7 @@ export class CampaignService {
       const errors: ErrorDetail[] = [];
       if (input.audience) errors.push(...this.checkAudience(input.audience));
       if (input.utm) errors.push(...this.checkUtm(input.utm));
+      if (input.ab_test) errors.push(...this.checkAbTest(input.ab_test));
       let scheduledAt: Date | null | undefined = undefined;
       if (input.scheduled_at !== undefined) {
         scheduledAt = input.scheduled_at === null ? null : new Date(input.scheduled_at);
@@ -246,7 +250,8 @@ export class CampaignService {
         input.sender_identity_id !== undefined ||
         input.utm !== undefined ||
         input.track_clicks !== undefined ||
-        input.track_opens !== undefined;
+        input.track_opens !== undefined ||
+        input.ab_test !== undefined;
       await tx
         .updateTable("campaigns")
         .set({
@@ -273,6 +278,21 @@ export class CampaignService {
           ...(input.track_clicks !== undefined ? { track_clicks: input.track_clicks } : {}),
           ...(input.track_opens !== undefined ? { track_opens: input.track_opens } : {}),
           ...(input.send_time !== undefined ? { send_time: input.send_time } : {}),
+          ...(input.ab_test !== undefined
+            ? {
+                ab_test: input.ab_test
+                  ? JSON.stringify({
+                      subject_b: input.ab_test.subject_b,
+                      ...(input.ab_test.preheader_b !== undefined
+                        ? { preheader_b: input.ab_test.preheader_b }
+                        : {}),
+                      test_percent: input.ab_test.test_percent,
+                      metric: input.ab_test.metric,
+                      wait_hours: input.ab_test.wait_hours,
+                    })
+                  : null,
+              }
+            : {}),
           ...(scheduledAt !== undefined ? { scheduled_at: scheduledAt } : {}),
           ...(contentChanged ? { content_version: c.content_version + 1 } : {}),
           status: "draft",
@@ -312,6 +332,7 @@ export class CampaignService {
       track_clicks: c.track_clicks,
       track_opens: c.track_opens,
       send_time: c.send_time,
+      ab_test: c.ab_test,
     });
   }
 
@@ -644,7 +665,7 @@ export class CampaignService {
         .updateTable("campaign_recipients")
         .set({ status: "skipped", reason: "cancelled" })
         .where("campaign_id", "=", id)
-        .where("status", "=", "pending")
+        .where("status", "in", ["pending", "held"])
         .execute();
       await this.setStatus(tx, c, { status: "cancelled", finished_at: this.clock.now() });
     });
@@ -704,6 +725,17 @@ export class CampaignService {
         by_day: m.by_day,
         by_domain: m.by_domain,
         by_link: c.track_clicks ? m.by_link : [],
+        ab: c.ab_test
+          ? {
+              test: c.ab_test,
+              subject_a: c.subject,
+              decide_at: c.ab_decide_at,
+              winner: c.ab_winner,
+              decided_at: c.ab_decided_at,
+              result: c.ab_result,
+              live: c.ab_winner ? null : await abVariantStats(tx, c.id, c.ab_test.metric),
+            }
+          : null,
         computed_at: m.computed_at,
         metrics: METRIC_CATALOGUE,
       };
@@ -741,7 +773,7 @@ export class CampaignService {
   async recipients(
     ctx: TenantContext,
     id: string,
-    q: { status?: "pending" | "queued" | "excluded" | "skipped"; cursor?: string; limit: number },
+    q: { status?: "pending" | "held" | "queued" | "excluded" | "skipped"; cursor?: string; limit: number },
   ) {
     requirePermission(ctx, "campaigns.read");
     return withTenant(this.db, ctx.orgId, async (tx) => {
@@ -755,6 +787,7 @@ export class CampaignService {
           "r.status",
           "r.reason",
           "r.message_id",
+          "r.variant",
           "c.first_name",
           "c.last_name",
         ])
@@ -963,6 +996,40 @@ export class CampaignService {
         step: "review",
       });
 
+    if (c.ab_test) {
+      if (!c.ab_test.subject_b.trim() || c.ab_test.subject_b.trim() === c.subject.trim())
+        blocking.push({
+          code: "ab_subject_b",
+          message: "Write a subject B that differs from subject A, or turn off the A/B test",
+          step: "content",
+        });
+      if (c.ab_test.metric === "opens" && !c.track_opens)
+        blocking.push({
+          code: "ab_needs_tracking",
+          message: "Turn on open tracking to pick the winning subject by opens",
+          step: "content",
+        });
+      if (c.ab_test.metric === "clicks" && !c.track_clicks)
+        blocking.push({
+          code: "ab_needs_tracking",
+          message: "Turn on click tracking to pick the winning subject by clicks",
+          step: "content",
+        });
+      if (c.send_time === "contact_local")
+        blocking.push({
+          code: "ab_local_time",
+          message:
+            "An A/B test needs one sending time: send at the organization's time, or turn off the test",
+          step: "schedule",
+        });
+      if (audience && audience.eligible < AB_MIN_RECIPIENTS)
+        warnings.push({
+          code: "ab_small_audience",
+          message: `The audience is under ${AB_MIN_RECIPIENTS}: everyone gets subject A and no test runs`,
+          step: "audience",
+        });
+    }
+
     if (c.tested_version !== c.content_version)
       warnings.push({
         code: "no_test_send",
@@ -1097,6 +1164,25 @@ export class CampaignService {
         field: "audience",
         code: "conflict",
         message: "A list or segment cannot be both included and excluded",
+      });
+    return errors;
+  }
+
+  private checkAbTest(t: AbTest): ErrorDetail[] {
+    const errors: ErrorDetail[] = [];
+    const [minP, maxP] = AB_LIMITS.testPercent;
+    const [minW, maxW] = AB_LIMITS.waitHours;
+    if (!Number.isInteger(t.test_percent) || t.test_percent < minP || t.test_percent > maxP)
+      errors.push({
+        field: "ab_test.test_percent",
+        code: "out_of_range",
+        message: `Test with ${minP}% to ${maxP}% of the audience`,
+      });
+    if (!Number.isInteger(t.wait_hours) || t.wait_hours < minW || t.wait_hours > maxW)
+      errors.push({
+        field: "ab_test.wait_hours",
+        code: "out_of_range",
+        message: `Wait ${minW} to ${maxW} hours before choosing the winner`,
       });
     return errors;
   }

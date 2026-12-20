@@ -399,6 +399,25 @@ What the platform foundation actually does, where it refines the design above:
 - **Team notification step (JRN-03).** "Notify the team" emails up to 10 organization members about the contact: a subject and a plain-text message with fixed placeholders (`{{ contact.email }}`, first and last name, company, job title, `{{ journey.name }}`; anything else is left as written and nothing is evaluated), followed by a link to the contact. It is a system email (`journey_notification`, sent by the worker like invitations), not marketing, and goes only to members who are active, can see the journey's brand and whose role has `contacts.read`; this is checked when the step runs and when the journey is validated (organization module, `MemberService.recipientsInTx`, through `JourneyPorts.recipients`). If nobody qualifies the step is skipped with the reason.
 - **Screens.** The Trigger and rules tab has the event name and the date settings (which date, each year or once, days before or after, time); the step panel has the people to notify, subject and message, and a wait for a tracked event.
 
+## 44. Phase 7 implementation notes (A/B subject-line tests)
+
+- **Groups at snapshot time.** `variantFor` hashes campaign id and contact id (SHA-256, 10,000 buckets): the same contact always lands in the same group, and each test group is half of `test_percent`. The rest are stored as `held`. Under 100 recipients no test runs and the reason is stored.
+- **One dispatch job drives it.** After both test groups are queued, the job sets `ab_decide_at` (sending start + `wait_hours`) and is scheduled for that time. Then `decideAbTest` compares the groups' open or click rate over delivered emails (`ab-stats.ts`, from the messages each recipient became), stores the winner and the counts, releases the held recipients and writes the audit event `campaign.ab_decided`. A tie or no delivered emails keeps A.
+- **Readiness** blocks a subject B equal to A and a test by opens or clicks when that tracking is off; it warns when the audience is under 100. Cancelling also skips held recipients.
+
+## 43. Phase 7 implementation notes (Analytics part 2: conversions and attribution)
+
+- **Generic inbound API, not a Sales dependency.** `POST /conversions` takes outcomes from any system with an API key holding `conversions.write`. VEYRA Sales' `deal.won` (contract flow S5) maps onto it with `source = veyra-sales`; Marketing reads nothing from Sales and Sales' relay is a Sales-side change (D-11).
+- **Idempotency** by (`organization`, `source`, `external_id`): a retry returns the first record, including under a concurrent race (`ON CONFLICT DO NOTHING`, then read).
+- **Attribution at record time** (`domain/attribution.ts`): the contact's marketing emails clicked by a person in the 30 days before the conversion; the earliest is first touch and the latest last touch. Stored on the row, so reports are simple sums and do not change when messages are cleaned up. Opens are not used (they are unreliable).
+- **Values per currency**: never converted or summed across currencies.
+
+## 42. Phase 7 implementation notes (Analytics part 1)
+
+- **New `analytics` module** that owns no tables yet: it reads messages, their unsubscribe events, campaign and journey names, contacts, sending domains and the organization's time zone (declared in `check-boundaries.mjs`), and gets marketable contacts from consent through a port.
+- **Counted on request** from `messages` (indexed by organization and time) rather than from the per-campaign rollups, so a period can cut across campaigns and brands. Brand-limited members see only their brands' messages. Days are grouped in the organization's time zone.
+- **Health** (`domain/health.ts`) rates six signs over 30 days against common thresholds (for example hard bounces under 2%, complaints under 0.1%), leaves signs without enough data out of the score, and gives the action that helps. Thresholds are in one pure function with tests, so they can be tuned in one place.
+
 ## 41. Phase 6 implementation notes (AI writing assist)
 
 - **Port and adapter.** `content/application/assist-service.ts` depends on a `WritingModel` port; `infrastructure/claude-writer.ts` implements it with the official Anthropic SDK (`messages.parse` with a Zod output format, low effort, a fixed cached system prompt). Tests use a stand-in model; no test calls a provider.

@@ -105,6 +105,9 @@ beforeAll(async () => {
     }),
   ).id;
   await b.client.post(`/text-templates/${ids.textTemplate}/test-send`, { to_phone: "+4915112345678" });
+  ids.conversion = data(
+    await b.client.post("/conversions", { source: "shop", external_id: "b-order", name: "purchase" }),
+  ).id;
   ids.pageDomain = data(await b.client.post("/page-domains", { hostname: "pages.b-org.example" })).id;
   ids.site = data(
     await b.client.post("/tracking-sites", { name: "B site", allowed_origins: ["https://b.example.com"] }),
@@ -346,6 +349,7 @@ describe("every route", () => {
       "/social-posts",
       "/text-templates",
       "/captured-texts",
+      "/conversions",
       "/saved-sections",
       "/sending-domains",
       "/sender-identities",
