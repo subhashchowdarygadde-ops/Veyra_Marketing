@@ -56,6 +56,15 @@ Delivered as four pull requests, each merged when CI passes:
 Canvas builder, definition validator, versions, triggers index, run engine, waits/event waits, conditions, actions, goals/exits/re-entry, retries + dead-letter, trace, monitoring + Home integration, test mode, 5 playbooks (welcome, lead nurture, e-book follow-up, re-engagement, webinar).
 **Exit:** J4 passes (the brief's e-book journey) including version-change and failure scenarios.
 
+Delivered as four pull requests, each merged when CI passes:
+
+| Slice | Scope | Status |
+|---|---|---|
+| 4a | Journey engine and API: definition model and validator, drafts, publishing immutable versions, triggers from domain events (contact created, form submitted, list joined, tag added, segment entered or exited, message clicked, lifecycle stage changed), entry rules, runs and an append-only step log, waits (duration, until a time of day), wait for an event with a timeout, if/else and multi-split conditions, actions (send email, tags, lists, field, lifecycle stage), goal and exit, retries and failed runs | Implemented (PR #22) |
+| 4b | Canvas builder: nodes and edges, zoom and pan, validation on nodes, keyboard-accessible node list, publish with a diff, versions | Planned |
+| 4c | Per-contact trace, monitoring per node, pause and resume, version migration at compatible nodes, failure alerts on Home, test mode | Planned |
+| 4d | Five playbooks, date-based and custom-event triggers, internal notifications, journey report; J4 end to end | Planned |
+
 ## MVP launch hardening slice (2 weeks)
 Staging on AWS Mumbai `ap-south-1` (after cost approval), backups + restore drill, alarms, runbooks for sending incidents, pen-test of auth and tenant isolation, legal pages (ToS, AUP, DPA — legal input required), production readiness review.
 

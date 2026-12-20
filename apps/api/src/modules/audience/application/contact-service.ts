@@ -584,6 +584,11 @@ export class ContactService {
     return null;
   }
 
+  /** Changes fields of one contact in the caller's transaction (journey steps), by the same rules as update. */
+  async updateInTxById(tx: Tx, ctx: TenantContext, id: string, input: ContactInput) {
+    await this.updateInTx(tx, ctx, await this.row(tx, id), input);
+  }
+
   async addTagsInTx(
     tx: Tx,
     ctx: TenantContext,
@@ -603,8 +608,16 @@ export class ContactService {
         ),
       )
       .onConflict((oc) => oc.doNothing())
-      .executeTakeFirst();
-    const added = Number(res.numInsertedOrUpdatedRows ?? 0);
+      .returning(["contact_id", "tag_id"])
+      .execute();
+    const added = res.length;
+    await enqueueEvents(
+      tx,
+      ctx,
+      "contact.tag_added",
+      "contact",
+      res.map((t) => ({ subjectId: t.contact_id, data: { contact_id: t.contact_id, tag_id: t.tag_id } })),
+    );
     if (added)
       await audit(tx, ctx, {
         action: "contact.tags_added",
@@ -654,7 +667,7 @@ export class ContactService {
 
   // ------------------------------------------------------------------ internals
 
-  private async removeTagsInTx(tx: Tx, ctx: TenantContext, contactIds: string[], tagIds: string[]) {
+  async removeTagsInTx(tx: Tx, ctx: TenantContext, contactIds: string[], tagIds: string[]) {
     if (!tagIds.length || !contactIds.length) return 0;
     const res = await tx
       .deleteFrom("contact_tags")
@@ -672,7 +685,7 @@ export class ContactService {
     return removed;
   }
 
-  private async removeFromListsInTx(tx: Tx, ctx: TenantContext, contactIds: string[], listIds: string[]) {
+  async removeFromListsInTx(tx: Tx, ctx: TenantContext, contactIds: string[], listIds: string[]) {
     const lists = [...new Set(listIds)];
     if (!lists.length || !contactIds.length) return 0;
     for (const l of lists) await this.assertListVisible(tx, ctx, l);

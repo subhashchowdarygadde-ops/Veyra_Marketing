@@ -4,6 +4,12 @@ All notable changes to VEYRA Marketing. Format: [Keep a Changelog](https://keepa
 
 ## [Unreleased]
 
+### Added (Phase 4, slice 4a: journey engine and API)
+- Migration `0017_journeys`: journeys, their published versions, runs, the step log and event waits, with forced row-level security.
+- New `journeys` module: drafts checked against the definition schema, validation of structure and references, publishing immutable versions with the emails' content copied in, pause, resume, archive, runs and their step-by-step trace, cancel.
+- Journey engine in the worker: `journeys:route` (every minute) starts runs from domain events by the entry rule and resolves event waits; `journeys:step` runs the steps (send email, tags, lists, lifecycle stage, fields, waits, wait until, wait for event, conditions, splits, exit), checks the goal and exit condition before each step, retries failures and stops a run as failed after 5 attempts.
+- New domain events: `contact.tag_added`, `journey.published`, `journey.entered`, `journey.exited`, `journey.goal_reached`, `journey.step_failed`.
+
 ### Added (Phase 3, slice 3d part 5: link reachability)
 - Migration `0016_link_checks`.
 - Link checks for campaigns: `POST /campaigns/{id}/check-links` checks each link of the content (redirects followed, results kept for 24 hours); broken links show as a readiness warning.

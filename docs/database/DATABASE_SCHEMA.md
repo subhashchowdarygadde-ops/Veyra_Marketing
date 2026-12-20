@@ -205,6 +205,18 @@ Function `app_find_message_by_provider_id(provider, id)` (SECURITY DEFINER) find
 | `campaigns.track_clicks` (default true), `track_opens` (default false), `send_time` (organization, contact_local) | campaigns | |
 | `campaign_recipients.send_at` | campaigns | When the email is due (contact-local sending); partial index (campaign_id, send_at) on pending rows |
 
+### Journeys as built — `database/migrations/0017_journeys.up.sql` (Phase 4, slice 4a)
+
+| Table | Owner module | Notes |
+|---|---|---|
+| `journeys` | journeys | brand_id, name, description, status (draft, active, paused, archived), draft jsonb (the definition being edited), published_version_id (deferrable FK), trigger_type (of the published version, for the router; partial index on active journeys), version (optimistic lock), archived_at |
+| `journey_versions` | journeys | journey_id, number (unique per journey), definition jsonb (as published, with each email's content copied in; never changed), published_by, published_at |
+| `journey_runs` | journeys | One contact on one version: status (active, waiting, completed, exited, goal_reached, failed, cancelled), current_node, step_seq, wake_at, trigger_event_id (unique per journey), end_reason, entered_at, ended_at. Partial unique index (journey_id, contact_id) on active and waiting runs: at most one run in progress per contact. Deleted with the contact |
+| `journey_run_steps` | journeys | Append-only trace: seq (unique per run), node_id, node_type, outcome (done, skipped, waiting, failed, goal, exited), reason, next_node, message_id, attempt, occurred_at |
+| `journey_waits` | journeys | A run waiting for an event: run_id (PK), contact_id, node_id, event_type, timeout_at; index (org, event_type, contact_id) for the router |
+
+All five have forced row-level security. Not partitioned yet: the step log is the candidate when volumes need it (Phase 8).
+
 ### Link checks as built — `database/migrations/0016_link_checks.up.sql` (Phase 3, slice 3d part 5)
 
 | Table | Owner module | Notes |

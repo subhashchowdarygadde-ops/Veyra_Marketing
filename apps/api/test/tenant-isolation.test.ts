@@ -111,6 +111,19 @@ beforeAll(async () => {
       event_types: ["*"],
     }),
   ).id;
+  ids.journey = data(await b.client.post("/journeys", { name: "B journey", brand_id: b.defaultBrandId })).id;
+  const journeyVersion = randomUUID();
+  ids.journeyRun = randomUUID();
+  await env.owner.query(
+    `INSERT INTO journey_versions (id, organization_id, journey_id, number, definition)
+     VALUES ($1, $2, $3, 1, '{}'::jsonb)`,
+    [journeyVersion, b.orgId, ids.journey],
+  );
+  await env.owner.query(
+    `INSERT INTO journey_runs (id, organization_id, journey_id, version_id, contact_id)
+     VALUES ($1, $2, $3, $4, $5)`,
+    [ids.journeyRun, b.orgId, ids.journey, journeyVersion, ids.contact],
+  );
   ids.webhookDelivery = randomUUID();
   await env.owner.query(
     `INSERT INTO webhook_deliveries (id, organization_id, endpoint_id, event_type, test_body)
@@ -207,6 +220,8 @@ describe("every route", () => {
       "/api/v1/campaigns/": ids.campaign!,
       "/api/v1/webhook-endpoints/": ids.webhook!,
       "/api/v1/webhook-deliveries/": ids.webhookDelivery!,
+      "/api/v1/journeys/": ids.journey!,
+      "/api/v1/journey-runs/": ids.journeyRun!,
     };
     // Bodies that pass validation, so the answer shows what the route does with a foreign id.
     const bodies: Record<string, unknown> = {
@@ -226,6 +241,7 @@ describe("every route", () => {
       "PATCH /api/v1/campaigns/:id": { name: "x" },
       "POST /api/v1/campaigns/:id/test-send": { to: ["x@example.test"] },
       "POST /api/v1/campaigns/:id/reject": { comment: "x" },
+      "PATCH /api/v1/journeys/:id": { name: "x" },
     };
     const idRoutes = env.routes.filter((r) => r.url.includes(":id"));
     expect(idRoutes.length).toBeGreaterThan(15);
@@ -279,6 +295,7 @@ describe("every route", () => {
       "/messages",
       "/captured-emails",
       "/campaigns",
+      "/journeys",
     ]) {
       const body = JSON.stringify(data(await a.client.get(path)));
       for (const id of Object.values(ids)) expect.soft(body.includes(id), `${path} leaks ${id}`).toBe(false);

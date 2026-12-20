@@ -61,6 +61,7 @@ const OWNERSHIP = {
   ],
   campaigns: ["campaign_settings", "campaigns", "campaign_recipients", "campaign_reviews", "link_checks"],
   integrations: ["webhook_endpoints", "webhook_deliveries"],
+  journeys: ["journeys", "journey_versions", "journey_runs", "journey_run_steps", "journey_waits"],
 };
 /** Reads of another module's tables that are allowed, with the reason. */
 const ALLOWED_READS = {
@@ -110,6 +111,22 @@ const ALLOWED_READS = {
     contacts: "recipients' addresses, and their names and fields to personalize each email",
     users: "the review trail shows reviewers' names",
     organizations: "contact-local sending reads the chosen time in the organization's time zone",
+  },
+  journeys: {
+    brands: "journeys belong to a brand; archived brands take no new journeys",
+    contacts: "entry checks, conditions, personalization, and the contact's time zone for wait until",
+    contact_tags: "has-tag conditions",
+    list_memberships: "in-list conditions",
+    segment_memberships: "in-segment conditions",
+    tags: "a journey may only name existing tags",
+    lists: "a journey may only name lists of its brand or shared ones",
+    segments: "a journey may only name segments of its brand or shared ones",
+    forms: "form triggers and waits may only name forms of the journey's brand",
+    campaigns: "an email-clicked trigger may only name a campaign of the journey's brand",
+    email_templates: "send steps name a template of the brand, whose content is copied in when publishing",
+    messages: "clicked and opened conditions read the engagement of the emails the run sent",
+    organizations: "wait until uses the organization's time zone when the contact has none",
+    users: "the version list shows who published",
   },
   integrations: {
     outbox_events: "webhooks deliver the organization's domain events from the outbox",
