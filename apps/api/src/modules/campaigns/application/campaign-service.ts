@@ -1,4 +1,5 @@
-import { EmailDocument } from "@veyra-marketing/content-model";
+import { createHash } from "node:crypto";
+import { EmailDocument, VARIABLES } from "@veyra-marketing/content-model";
 import { sampleContext } from "@veyra-marketing/content-model/render";
 import { audit } from "../../../shared/audit.js";
 import { scopeToBrands } from "../../../shared/brand-scope.js";
@@ -24,10 +25,12 @@ import {
   type CampaignAction,
   type ReadinessItem,
 } from "../domain/campaign.js";
+import { CHECK_TTL_MS, MAX_LINKS, contentLinks, describe, type LinkCheck } from "../domain/links.js";
 import { earliestStart, wallTime } from "../domain/local-time.js";
 import { METRIC_CATALOGUE, csvField, reportRates } from "../domain/report.js";
 import { checkSources, organizationTimeZone, resolveAudience } from "./audience.js";
 import type { CampaignPorts } from "./ports.js";
+import { createLinkChecker, type LinkChecker } from "../infrastructure/link-checker.js";
 
 export const CAMPAIGN_DISPATCH_TASK = "campaigns:dispatch";
 
@@ -88,6 +91,7 @@ export class CampaignService {
     private readonly db: Db,
     private readonly clock: Clock,
     private readonly ports: CampaignPorts,
+    private readonly checkLink: LinkChecker = createLinkChecker({ allowPrivate: false }),
   ) {}
 
   async list(
@@ -324,6 +328,81 @@ export class CampaignService {
   async readiness(ctx: TenantContext, id: string) {
     requirePermission(ctx, "campaigns.read");
     return withTenant(this.db, ctx.orgId, async (tx) => this.check(tx, ctx, await this.find(tx, ctx, id)));
+  }
+
+  /**
+   * Checks whether the links of the campaign's content can be reached (CMP-04): up to 50 links, five
+   * at a time, each reused for 24 hours unless `fresh`. Broken links then show as readiness warnings.
+   */
+  async checkLinks(ctx: TenantContext, id: string, opts: { fresh?: boolean } = {}) {
+    requirePermission(ctx, "campaigns.read");
+    const now = this.clock.now();
+    const { links, known } = await withTenant(this.db, ctx.orgId, async (tx) => {
+      const c = await this.find(tx, ctx, id);
+      const links = await this.links(tx, c);
+      const known = opts.fresh ? [] : await this.storedChecks(tx, links, now);
+      return { links, known };
+    });
+    const have = new Map(known.map((k) => [k.url, k]));
+    const todo = links.filter((l) => !have.has(l));
+    const checked: LinkCheck[] = [];
+    for (let i = 0; i < todo.length; i += 5)
+      checked.push(...(await Promise.all(todo.slice(i, i + 5).map((u) => this.checkLink(u)))));
+    if (checked.length)
+      await withTenant(this.db, ctx.orgId, async (tx) => {
+        for (const c of checked)
+          await tx
+            .insertInto("link_checks")
+            .values({
+              organization_id: ctx.orgId,
+              url_hash: hashUrl(c.url),
+              url: c.url,
+              result: c.result,
+              status: c.status,
+              final_url: c.final_url?.slice(0, 2048) ?? null,
+              error: c.error?.slice(0, 300) ?? null,
+              checked_at: now,
+            })
+            .onConflict((oc) =>
+              oc.columns(["organization_id", "url_hash"]).doUpdateSet((eb) => ({
+                result: eb.ref("excluded.result"),
+                status: eb.ref("excluded.status"),
+                final_url: eb.ref("excluded.final_url"),
+                error: eb.ref("excluded.error"),
+                checked_at: eb.ref("excluded.checked_at"),
+              })),
+            )
+            .execute();
+      });
+    for (const c of checked) have.set(c.url, { ...c, checked_at: now });
+    return links.map((url) => {
+      const c = have.get(url)!;
+      return { ...c, message: describe(c) };
+    });
+  }
+
+  /** The distinct web links of the campaign's content, rendered with sample values (at most 50). */
+  private async links(tx: Tx, c: CampaignRow): Promise<string[]> {
+    const p = await this.ports.prepare(tx, c.brand_id, this.source(c));
+    if (!p.render) return [];
+    const rendered = await p.render(sampleContext(p.names));
+    // Link variables (unsubscribe, preferences) render as sample addresses here and as our own
+    // addresses in real emails: they are not the campaign's links.
+    const samples = new Set(VARIABLES.filter((v) => v.kind === "url").map((v) => v.sample));
+    return contentLinks(rendered.html, ownHosts(this.ports.ownUrls))
+      .filter((u) => !samples.has(u))
+      .slice(0, MAX_LINKS);
+  }
+
+  private async storedChecks(tx: Tx, links: string[], now: Date) {
+    if (!links.length) return [];
+    const rows = await tx
+      .selectFrom("link_checks")
+      .select(["url", "result", "status", "final_url", "error", "checked_at"])
+      .where("url_hash", "in", links.map(hashUrl))
+      .where("checked_at", ">", new Date(now.getTime() - CHECK_TTL_MS))
+      .execute();
+    return rows.filter((r) => links.includes(r.url));
   }
 
   /**
@@ -819,6 +898,20 @@ export class CampaignService {
         message: "Add the brand's postal address (Settings → Brands): marketing emails must show it",
         step: "content",
       });
+    if (prepared.render) {
+      const broken = (await this.storedChecks(tx, await this.links(tx, c), this.clock.now())).filter(
+        (l) => l.result === "broken",
+      );
+      if (broken.length)
+        warnings.push({
+          code: "broken_links",
+          message: `${broken.length === 1 ? "A link" : `${broken.length} links`} could not be reached: ${broken
+            .slice(0, 3)
+            .map((l) => l.url)
+            .join(", ")}${broken.length > 3 ? "…" : ""}`,
+          step: "content",
+        });
+    }
 
     const startAt = await this.startAt(tx, ctx.orgId, c);
     if (c.send_time === "contact_local" && !c.scheduled_at)
@@ -1042,4 +1135,8 @@ export class CampaignService {
     assertBrandAccess(ctx, c.brand_id, "Campaign");
     return c;
   }
+}
+
+function hashUrl(url: string): Buffer {
+  return createHash("sha256").update(url).digest();
 }

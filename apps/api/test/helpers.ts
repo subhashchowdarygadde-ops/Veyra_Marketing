@@ -24,7 +24,7 @@ export interface TestEnv {
 
 export async function createTestEnv(
   overrides: Record<string, string> = {},
-  deps: Pick<AppDeps, "dns" | "emailProvider" | "snsVerifier"> = {},
+  deps: Pick<AppDeps, "dns" | "emailProvider" | "snsVerifier" | "linkChecker"> = {},
 ): Promise<TestEnv> {
   const config = loadConfig({
     NODE_ENV: "test",

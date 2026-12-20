@@ -4,6 +4,14 @@ All notable changes to VEYRA Marketing. Format: [Keep a Changelog](https://keepa
 
 ## [Unreleased]
 
+### Added (Phase 3, slice 3d part 5: link reachability)
+- Migration `0016_link_checks`.
+- Link checks for campaigns: `POST /campaigns/{id}/check-links` checks each link of the content (redirects followed, results kept for 24 hours); broken links show as a readiness warning.
+- Web: a Links panel on the campaign checklist (Check links, Check again now, the result of each link).
+
+### Changed
+- Webhooks and link checks share one SSRF-safe HTTP client (`shared/safe-http.ts`); `WEBHOOKS_ALLOW_PRIVATE` covers both.
+
 ### Added (Phase 3, slice 3d part 4: reputation protection)
 - Migration `0015_send_tiers`: send tiers on the sending policy.
 - Daily sending limits: 500 marketing emails in any 24 hours for a new organization, raised by itself after a clean week at volume (up to 200,000) and lowered after warning-level bounces or complaints; operators set any tier with `ops:set-send-tier`. Campaigns over the limit wait and carry on as it frees up; readiness warns about it and Home shows when it is reached.

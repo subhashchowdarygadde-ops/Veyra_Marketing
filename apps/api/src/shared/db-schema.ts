@@ -1001,6 +1001,17 @@ export interface CampaignReviewsTable {
   created_at: Generated<Date>;
 }
 
+export interface LinkChecksTable {
+  organization_id: string;
+  url_hash: Buffer;
+  url: string;
+  result: "ok" | "broken" | "unverified";
+  status: number | null;
+  final_url: string | null;
+  error: string | null;
+  checked_at: Generated<Date>;
+}
+
 export interface Database {
   users: UsersTable;
   user_tokens: UserTokensTable;
@@ -1070,4 +1081,5 @@ export interface Database {
   campaigns: CampaignsTable;
   campaign_recipients: CampaignRecipientsTable;
   campaign_reviews: CampaignReviewsTable;
+  link_checks: LinkChecksTable;
 }

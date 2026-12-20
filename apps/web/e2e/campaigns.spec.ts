@@ -101,6 +101,14 @@ test("campaign: checklist, readiness, test, launch, unsubscribe", async ({ page 
   await expect(test_.getByText(`Test sent to ${email}.`)).toBeVisible();
   await expect(readiness).toContainText("Everything is in place.");
 
+  // Link check: the .example address can never be reached, so it is a warning, not a block.
+  const links = page.getByRole("region", { name: "Links" });
+  await links.getByRole("button", { name: "Check links" }).click();
+  const row = links.getByRole("row", { name: /kerala-spices\.example\/onam/ });
+  await expect(row).toContainText("Broken");
+  await expect(row).toContainText("The site was not found");
+  await expect(readiness).toContainText("A link could not be reached: https://kerala-spices.example/onam");
+
   // Launch: the confirmation names the recipients.
   await page.getByRole("button", { name: "Send campaign" }).click();
   const dialog = page.getByRole("dialog", { name: "Confirm launch" });

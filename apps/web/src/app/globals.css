@@ -924,3 +924,9 @@ ol.events {
   gap: var(--s-4);
   flex-wrap: wrap;
 }
+
+/* Long addresses in tables (link checks). */
+td.break {
+  word-break: break-all;
+  max-width: 480px;
+}

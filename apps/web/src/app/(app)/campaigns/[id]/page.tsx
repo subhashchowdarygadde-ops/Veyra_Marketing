@@ -16,6 +16,7 @@ import {
   type CampaignReadiness,
   type CampaignRecipient,
   type ContactList,
+  type LinkCheckResult,
   type Segment,
   type SenderIdentity,
   type TestSendResult,
@@ -431,6 +432,7 @@ export default function CampaignPage() {
       {editable && (
         <>
           <ReadinessPanel readiness={readiness.data} error={readiness.error} dirty={dirty} />
+          <LinksPanel campaignId={c.id} disabled={dirty} onChecked={() => void readiness.reload()} />
           <TestPanel campaign={c} defaultTo={me.email} disabled={dirty} onSent={() => void reloadAll()} />
           {c.settings.approval_required && (
             <ReviewPanel campaign={c} myId={me.id} onAction={run} pending={action.pending} />
@@ -507,6 +509,78 @@ function Exclusions({ counts, labels }: { counts: Record<string, number>; labels
         </li>
       ))}
     </ul>
+  );
+}
+
+const LINK_RESULT: Record<LinkCheckResult["result"], { label: string; kind: string }> = {
+  ok: { label: "Works", kind: "badge-success" },
+  broken: { label: "Broken", kind: "badge-danger" },
+  unverified: { label: "Not confirmed", kind: "badge-warning" },
+};
+
+/** Link reachability (CMP-04): checks every link in the content; broken ones become warnings. */
+function LinksPanel({
+  campaignId,
+  disabled,
+  onChecked,
+}: {
+  campaignId: string;
+  disabled: boolean;
+  onChecked: () => void;
+}) {
+  const [links, setLinks] = useState<LinkCheckResult[] | null>(null);
+  const check = useAction();
+  const run = (fresh: boolean) =>
+    void check.run(async () => {
+      setLinks(await post<LinkCheckResult[]>(`/campaigns/${campaignId}/check-links`, { fresh }));
+      onChecked();
+    });
+  return (
+    <section className="section" aria-label="Links">
+      <h2>Links</h2>
+      <p className="small muted">
+        Checks that every link in the email opens a page. Results are kept for 24 hours. A broken link is a
+        warning, not a block.
+      </p>
+      <ErrorAlert error={check.error} />
+      <div className="row">
+        <button type="button" className="btn" disabled={disabled || check.pending} onClick={() => run(false)}>
+          {check.pending ? "Checking…" : "Check links"}
+        </button>
+        {links && links.length > 0 && (
+          <button
+            type="button"
+            className="btn"
+            disabled={disabled || check.pending}
+            onClick={() => run(true)}
+          >
+            Check again now
+          </button>
+        )}
+      </div>
+      {links && links.length === 0 && <p className="muted">This email has no links to other sites.</p>}
+      {links && links.length > 0 && (
+        <table aria-label="Link checks">
+          <thead>
+            <tr>
+              <th>Link</th>
+              <th>Result</th>
+            </tr>
+          </thead>
+          <tbody>
+            {links.map((l) => (
+              <tr key={l.url}>
+                <td className="break">{l.url}</td>
+                <td>
+                  <span className={`badge ${LINK_RESULT[l.result].kind}`}>{LINK_RESULT[l.result].label}</span>{" "}
+                  <span className="small">{l.message}</span>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </section>
   );
 }
 

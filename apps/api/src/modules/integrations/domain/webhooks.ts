@@ -61,46 +61,4 @@ export function checkUrl(raw: string, opts: { allowHttp: boolean }): string | nu
   return null;
 }
 
-function ipv4Parts(ip: string): number[] | null {
-  const m = /^(\d+)\.(\d+)\.(\d+)\.(\d+)$/.exec(ip);
-  return m ? m.slice(1).map(Number) : null;
-}
-
-/**
- * Whether an address is private, loopback, link-local (cloud metadata), shared, multicast or
- * reserved: webhooks never go there (SSRF protection).
- */
-export function isPrivateAddress(ip: string): boolean {
-  const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/i.exec(ip);
-  if (mapped) return isPrivateAddress(mapped[1]!);
-  const v4 = ipv4Parts(ip);
-  if (v4) {
-    const [a, b] = v4 as [number, number, number, number];
-    return (
-      a === 0 ||
-      a === 10 ||
-      a === 127 ||
-      (a === 100 && b >= 64 && b <= 127) ||
-      (a === 169 && b === 254) ||
-      (a === 172 && b >= 16 && b <= 31) ||
-      (a === 192 && b === 0) ||
-      (a === 192 && b === 168) ||
-      (a === 198 && (b === 18 || b === 19)) ||
-      a >= 224
-    );
-  }
-  const v6 = ip.toLowerCase();
-  return (
-    v6 === "::" ||
-    v6 === "::1" ||
-    v6.startsWith("fc") ||
-    v6.startsWith("fd") ||
-    v6.startsWith("fe8") ||
-    v6.startsWith("fe9") ||
-    v6.startsWith("fea") ||
-    v6.startsWith("feb") ||
-    v6.startsWith("ff") ||
-    v6.startsWith("64:ff9b:") ||
-    v6.startsWith("2001:db8")
-  );
-}
+export { isPrivateAddress } from "../../../shared/safe-http.js";

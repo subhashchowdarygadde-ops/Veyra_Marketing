@@ -916,3 +916,14 @@ export interface HomeUpcoming {
   scheduled: UpcomingCampaign[];
   in_review: UpcomingCampaign[];
 }
+
+/** One link of a campaign's content and whether it could be reached (CMP-04). */
+export interface LinkCheckResult {
+  url: string;
+  result: "ok" | "broken" | "unverified";
+  status: number | null;
+  final_url: string | null;
+  error: string | null;
+  checked_at: string;
+  message: string;
+}
