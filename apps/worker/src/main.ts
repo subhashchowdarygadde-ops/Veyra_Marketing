@@ -10,6 +10,7 @@ import { loadConfig } from "./config.js";
 import { logMailer, smtpMailer } from "./mailer.js";
 import { AUDIENCE_CLEANUP_TASK, audienceTasks } from "./tasks/audience.js";
 import { MAINTENANCE_TASK, maintenanceTask } from "./tasks/maintenance.js";
+import { OPS_HEALTH_TASK, opsHealthTask } from "./tasks/health.js";
 import { campaignTasks } from "./tasks/campaigns.js";
 import { JOURNEY_DATES_TASK, JOURNEY_ROUTE_TASK, journeyTasks } from "./tasks/journeys.js";
 import { WEBHOOK_FANOUT_TASK, WEBHOOKS_MAINTENANCE_TASK, integrationTasks } from "./tasks/integrations.js";
@@ -55,6 +56,7 @@ const options = {
   taskList: {
     [SYSTEM_EMAIL_TASK]: systemEmailTask(mailer, config.EMAIL_FROM),
     [MAINTENANCE_TASK]: maintenanceTask,
+    [OPS_HEALTH_TASK]: opsHealthTask(),
     ...audienceTasks(handlers),
     ...segmentTasks(handlers),
     ...trackingTasks(handlers),
@@ -76,6 +78,7 @@ const options = {
     `* * * * * ${JOURNEY_ROUTE_TASK}`,
     `*/5 * * * * ${JOURNEY_DATES_TASK}`,
     `47 * * * * ${WEBHOOKS_MAINTENANCE_TASK}`,
+    `* * * * * ${OPS_HEALTH_TASK}`,
   ].join("\n"),
 };
 

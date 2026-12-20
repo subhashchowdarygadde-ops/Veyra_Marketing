@@ -138,6 +138,24 @@ describe("password reset", () => {
     expectStatus(await login(new Client(env.app), email, newPassword), 200);
   });
 
+  it("a completed reset cancels every other reset link of the account", async () => {
+    const { email } = await signUp(env);
+    const anon = new Client(env.app);
+    await anon.post("/auth/password/forgot", { email });
+    const first = tokenFrom(await lastEmail(env, email, "password_reset"));
+    await anon.post("/auth/password/forgot", { email });
+    const second = tokenFrom(await lastEmail(env, email, "password_reset"));
+    expect(second).not.toBe(first);
+    expectStatus(
+      await anon.post("/auth/password/reset", { token: second, password: "a brand new passphrase 98" }),
+      200,
+    );
+    expectStatus(
+      await anon.post("/auth/password/reset", { token: first, password: "yet another passphrase 97" }),
+      422,
+    );
+  });
+
   it("refuses expired reset tokens", async () => {
     const { email } = await signUp(env);
     const anon = new Client(env.app);
@@ -192,6 +210,46 @@ describe("two-step verification (TOTP)", () => {
     expectStatus(await client.post("/me/mfa/disable", { password: PASSWORD }), 200);
     const c4 = new Client(env.app);
     expect(data(await login(c4, email)).mfa_required).toBe(false);
+  });
+});
+
+describe("two-step verification hardening", () => {
+  async function enrolled() {
+    const { client, email } = await signUp(env);
+    const setup = data(await client.post("/me/mfa/setup"));
+    const step = () => env.services.identity.currentStep();
+    expectStatus(await client.post("/me/mfa/enable", { code: codeForStep(setup.secret, step()) }), 200);
+    env.clock.advance(60_000);
+    return { email, secret: setup.secret as string, step };
+  }
+  const wrong = (good: string) => (good === "000000" ? "111111" : "000000");
+
+  it("gives the session a new token once the second factor is done", async () => {
+    const { email, secret, step } = await enrolled();
+    const c = new Client(env.app);
+    await login(c, email);
+    const before = new Map(c.cookies);
+    expectStatus(await c.post("/auth/mfa/verify", { code: codeForStep(secret, step()) }), 200);
+    expect(c.cookies.get("vm_session")).not.toBe(before.get("vm_session"));
+    expectStatus(await c.get("/me"), 200);
+    // The cookie from before the second factor no longer signs anyone in.
+    const stale = new Client(env.app);
+    stale.cookies = before;
+    expectStatus(await stale.get("/me"), 401);
+  });
+
+  it("signs the session out after five wrong codes", async () => {
+    const { email, secret, step } = await enrolled();
+    const c = new Client(env.app);
+    await login(c, email);
+    const good = codeForStep(secret, step());
+    for (let i = 0; i < 4; i++) expectStatus(await c.post("/auth/mfa/verify", { code: wrong(good) }), 422);
+    expectStatus(await c.post("/auth/mfa/verify", { code: wrong(good) }), 401);
+    // Even the right code is refused now: the password has to be entered again.
+    expectStatus(await c.post("/auth/mfa/verify", { code: good }), 401);
+    const again = new Client(env.app);
+    await login(again, email);
+    expectStatus(await again.post("/auth/mfa/verify", { code: good }), 200);
   });
 });
 

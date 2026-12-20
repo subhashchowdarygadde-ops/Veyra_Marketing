@@ -10,6 +10,7 @@ import { join } from "node:path";
 import { createDb, createJobHandlers, createStorage, systemClock } from "@veyra-marketing/api/jobs";
 import { AUDIENCE_CLEANUP_TASK, IMPORT_TASK, audienceTasks } from "../src/tasks/audience.js";
 import { MAINTENANCE_TASK, maintenanceTask } from "../src/tasks/maintenance.js";
+import { OPS_HEALTH_TASK, opsHealthTask, toOpsHealth } from "../src/tasks/health.js";
 import { SEGMENT_REFRESH_TASK, SEGMENTS_SCHEDULE_TASK, segmentTasks } from "../src/tasks/segments.js";
 import { TIMELINE_PROJECT_TASK, TRACKING_MAINTENANCE_TASK, trackingTasks } from "../src/tasks/tracking.js";
 import {
@@ -117,6 +118,36 @@ describe("maintenance:cleanup", () => {
     expect(sessions.rows.map((r) => r.id)).toEqual([live]);
     const tokens = await owner.query("SELECT purpose FROM user_tokens WHERE user_id = $1", [user]);
     expect(tokens.rows.map((r) => r.purpose)).toEqual(["email_verification"]);
+  });
+});
+
+describe("ops:health", () => {
+  it("logs platform health as one JSON line, as the application role, with aggregates only", async () => {
+    const lines: string[] = [];
+    await quickAddJob({ connectionString: appUrl() }, OPS_HEALTH_TASK, {});
+    await runOnce({
+      connectionString: appUrl(),
+      taskList: { [OPS_HEALTH_TASK]: opsHealthTask((l) => lines.push(l)) },
+    });
+    expect(lines).toHaveLength(1);
+    const health = JSON.parse(lines[0]!);
+    expect(health.msg).toBe("ops_health");
+    for (const k of [
+      "jobs_due",
+      "jobs_oldest_due_secs",
+      "jobs_failed",
+      "webhooks_unprocessed",
+      "orgs_sending_paused",
+    ])
+      expect(typeof health[k], k).toBe("number");
+    expect(Object.keys(health).some((k) => k.includes("org_id") || k.includes("email"))).toBe(false);
+  });
+
+  it("computes rates only above the minimum volume", () => {
+    expect(toOpsHealth({ accepted_today: 100, bounced_hard_today: 50 }).bounce_rate_pct).toBeNull();
+    const h = toOpsHealth({ accepted_today: 1000, bounced_hard_today: 25, complained_today: 2 });
+    expect(h.bounce_rate_pct).toBe(2.5);
+    expect(h.complaint_rate_pct).toBe(0.2);
   });
 });
 

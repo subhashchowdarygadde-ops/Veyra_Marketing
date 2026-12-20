@@ -97,4 +97,7 @@ See [GLOBAL_READINESS.md](GLOBAL_READINESS.md). The product provides mechanisms 
 
 ## 6. Security testing (see TESTING.md)
 
+Latest internal review of sign-in and tenant isolation, with its fixes and accepted risks (including the moderate `pnpm audit` findings inside `mjml`): [SECURITY_REVIEW_2026-12.md](SECURITY_REVIEW_2026-12.md). Operations: [runbooks](../operations/RUNBOOKS.md), [alarms](../operations/ALARMS.md), [backup and restore](../operations/BACKUP_RESTORE.md), [production readiness](../operations/PRODUCTION_READINESS.md).
+
+
 Route-table tenant isolation suite, RLS catalogue test, authz matrix tests per role, ZAP baseline scan in CI against staging, dependency audit, secret scanning, template-injection and XSS payload corpus against renderers, SSRF tests for egress client, annual third-party penetration test.

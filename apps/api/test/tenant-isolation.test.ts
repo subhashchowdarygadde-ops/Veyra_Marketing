@@ -350,6 +350,18 @@ describe("database row-level security", () => {
         .toMatchObject({ relrowsecurity: true, relforcerowsecurity: true, has_policy: true });
   });
 
+  it("locks down every SECURITY DEFINER function (fixed search_path, no PUBLIC execute)", async () => {
+    const { rows } = await env.owner.query(`
+      SELECT p.proname, p.proconfig, has_function_privilege('public', p.oid, 'EXECUTE') AS public_exec
+      FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+      WHERE n.nspname = 'public' AND p.prosecdef`);
+    expect(rows.length).toBeGreaterThanOrEqual(20);
+    for (const r of rows) {
+      expect.soft(r.proconfig ?? [], r.proname).toContain("search_path=public");
+      expect.soft(r.public_exec, r.proname).toBe(false);
+    }
+  });
+
   it("the application role cannot bypass RLS", async () => {
     const { rows } = await env.owner.query(
       "SELECT rolbypassrls, rolsuper FROM pg_roles WHERE rolname = 'veyra_marketing_app'",

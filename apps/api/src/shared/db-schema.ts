@@ -78,6 +78,7 @@ export interface SessionsTable {
   token_hash: Buffer;
   active_org_id: string | null;
   mfa_pending: Generated<boolean>;
+  mfa_failures: Generated<number>;
   ip: string | null;
   user_agent: string | null;
   created_at: Generated<Date>;

@@ -4,6 +4,11 @@ All notable changes to VEYRA Marketing. Format: [Keep a Changelog](https://keepa
 
 ## [Unreleased]
 
+### Added (hardening slice, part 2)
+- Sign-in: a session waiting on its two-step code is signed out after 5 wrong codes; finishing the second factor issues a new session token; a completed password reset cancels the account's other reset links. Migration `0020_auth_hardening`.
+- Worker job `ops:health` (every minute): one JSON line of platform health numbers for alarms, with no customer data.
+- `infrastructure/aws/alarms.yaml` (prepared, not deployed), `scripts/backup-restore-drill.sh`, and docs: security review, runbooks, alarms, backup and restore, production readiness review.
+
 ### Changed (hardening slice, part 1)
 - Web app: Content-Security-Policy and, in production, HSTS.
 - Local setup: one command for the packages the apps need (`pnpm build:deps`) and one to start web, API and worker (`pnpm dev`); ports set in `.env` (`WEB_PORT`, `POSTGRES_PORT`, Mailpit ports) so VEYRA Marketing can run next to other apps; README quick start rewritten.

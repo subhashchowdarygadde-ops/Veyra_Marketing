@@ -57,11 +57,12 @@ export function identityRoutes(
   r.post(
     "/auth/mfa/verify",
     { ...authLimit, schema: { body: z.object({ code: z.string().min(6).max(20) }) } },
-    async (req) => {
+    async (req, reply) => {
       const p = req.principal;
       if (!p || p.principalType !== "user") throw new AppError("unauthenticated", "Sign in to continue");
       if (!p.mfaPending) throw new AppError("invalid_state_transition", "This session does not need a code");
-      await identity.completeMfa(p.sessionId, p.userId, req.body.code);
+      const s = await identity.completeMfa(p.sessionId, p.userId, req.body.code, clientInfo(req));
+      setSessionCookies(reply, s.token, s.csrfToken, cookies);
       return ok(req, { mfa_required: false });
     },
   );

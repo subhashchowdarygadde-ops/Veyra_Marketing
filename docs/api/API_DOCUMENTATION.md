@@ -34,7 +34,7 @@ Authentication: browser session cookie (`vm_session`, HTTP-only, signed) with th
 |---|---|---|---|
 | POST | `/auth/signup`, `/auth/login`, `/auth/email/verify`, `/auth/password/forgot`, `/auth/password/reset` | public, rate-limited | Login answers the same for unknown accounts and wrong passwords; forgot-password always answers `200` |
 | POST | `/auth/logout` | public | |
-| POST | `/auth/mfa/verify` | session waiting for its second factor | TOTP or recovery code |
+| POST | `/auth/mfa/verify` | session waiting for its second factor | TOTP or recovery code. Success replaces the session cookie with a new one; after 5 wrong codes the session is revoked (401) and the password is needed again |
 | POST | `/auth/email/resend` | user | |
 | GET/PATCH | `/me` | user | |
 | GET, DELETE | `/me/sessions`, `/me/sessions/{id}` | user | |

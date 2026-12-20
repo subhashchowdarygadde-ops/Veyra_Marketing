@@ -1,0 +1,417 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  VEYRA Marketing alarms for one environment (docs/operations/ALARMS.md). PREPARED, NOT APPLIED:
+  nothing in this repository deploys it, and it must not be deployed without approval
+  (docs/deployment/DEPLOYMENT.md). It assumes the topology there: an ALB, ECS services for web, api
+  and worker, RDS PostgreSQL and SES, with the worker's stdout in a CloudWatch log group.
+  Every alarm notifies one SNS topic; subscribe the on-call email or a chat integration to it.
+
+Parameters:
+  Environment:
+    Type: String
+    AllowedValues: [staging, production]
+  OnCallEmail:
+    Type: String
+    Description: Address subscribed to the alarm topic (confirm the subscription email).
+  LoadBalancerFullName:
+    Type: String
+    Description: The ALB's full name (app/<name>/<id>), as CloudWatch dimensions use it.
+  ApiTargetGroupFullName:
+    Type: String
+    Description: The api target group's full name (targetgroup/<name>/<id>).
+  EcsClusterName:
+    Type: String
+  ApiServiceName:
+    Type: String
+  WorkerServiceName:
+    Type: String
+  DbInstanceIdentifier:
+    Type: String
+  DbFreeStorageAlarmBytes:
+    Type: Number
+    Default: 3221225472
+    Description: Alarm when free storage falls below this (about 15% of allocated; 3 GiB for 20 GiB).
+  WorkerLogGroupName:
+    Type: String
+    Description: CloudWatch log group of the worker task (receives the ops_health lines).
+
+Conditions:
+  IsProduction: !Equals [!Ref Environment, production]
+
+Resources:
+  AlarmTopic:
+    Type: AWS::SNS::Topic
+    Properties:
+      TopicName: !Sub veyra-marketing-${Environment}-alarms
+      KmsMasterKeyId: alias/aws/sns
+
+  OnCallSubscription:
+    Type: AWS::SNS::Subscription
+    Properties:
+      TopicArn: !Ref AlarmTopic
+      Protocol: email
+      Endpoint: !Ref OnCallEmail
+
+  # ------------------------------------------------------------------ metrics from ops:health lines
+  # The worker logs {"msg":"ops_health", ...} once a minute (apps/worker/src/tasks/health.ts).
+  JobsOldestDueFilter:
+    Type: AWS::Logs::MetricFilter
+    Properties:
+      LogGroupName: !Ref WorkerLogGroupName
+      FilterPattern: '{ $.msg = "ops_health" }'
+      MetricTransformations:
+        - MetricNamespace: !Sub VeyraMarketing/${Environment}
+          MetricName: JobsOldestDueSeconds
+          MetricValue: $.jobs_oldest_due_secs
+  JobsFailedFilter:
+    Type: AWS::Logs::MetricFilter
+    Properties:
+      LogGroupName: !Ref WorkerLogGroupName
+      FilterPattern: '{ $.msg = "ops_health" }'
+      MetricTransformations:
+        - MetricNamespace: !Sub VeyraMarketing/${Environment}
+          MetricName: JobsFailed
+          MetricValue: $.jobs_failed
+  WebhooksOldestFilter:
+    Type: AWS::Logs::MetricFilter
+    Properties:
+      LogGroupName: !Ref WorkerLogGroupName
+      FilterPattern: '{ $.msg = "ops_health" }'
+      MetricTransformations:
+        - MetricNamespace: !Sub VeyraMarketing/${Environment}
+          MetricName: WebhooksOldestUnprocessedSeconds
+          MetricValue: $.webhooks_oldest_secs
+  PausedOrgsFilter:
+    Type: AWS::Logs::MetricFilter
+    Properties:
+      LogGroupName: !Ref WorkerLogGroupName
+      FilterPattern: '{ $.msg = "ops_health" }'
+      MetricTransformations:
+        - MetricNamespace: !Sub VeyraMarketing/${Environment}
+          MetricName: OrganizationsSendingPaused
+          MetricValue: $.orgs_sending_paused
+  BounceRateFilter:
+    Type: AWS::Logs::MetricFilter
+    Properties:
+      LogGroupName: !Ref WorkerLogGroupName
+      FilterPattern: '{ $.msg = "ops_health" && $.bounce_rate_pct >= 0 }'
+      MetricTransformations:
+        - MetricNamespace: !Sub VeyraMarketing/${Environment}
+          MetricName: PlatformBounceRatePct
+          MetricValue: $.bounce_rate_pct
+  ComplaintRateFilter:
+    Type: AWS::Logs::MetricFilter
+    Properties:
+      LogGroupName: !Ref WorkerLogGroupName
+      FilterPattern: '{ $.msg = "ops_health" && $.complaint_rate_pct >= 0 }'
+      MetricTransformations:
+        - MetricNamespace: !Sub VeyraMarketing/${Environment}
+          MetricName: PlatformComplaintRatePct
+          MetricValue: $.complaint_rate_pct
+
+  # ------------------------------------------------------------------ alarms: application
+  WorkerHeartbeatMissing:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub vm-${Environment}-worker-heartbeat-missing
+      AlarmDescription: No ops_health line for 5 minutes. The worker or its cron is down. Runbook W1.
+      Namespace: !Sub VeyraMarketing/${Environment}
+      MetricName: JobsOldestDueSeconds
+      Statistic: SampleCount
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: LessThanThreshold
+      TreatMissingData: breaching
+      AlarmActions: [!Ref AlarmTopic]
+      OKActions: [!Ref AlarmTopic]
+  QueueLag:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub vm-${Environment}-queue-lag
+      AlarmDescription: A due job has waited more than 5 minutes for 10 minutes. Runbook W2.
+      Namespace: !Sub VeyraMarketing/${Environment}
+      MetricName: JobsOldestDueSeconds
+      Statistic: Minimum
+      Period: 60
+      EvaluationPeriods: 10
+      Threshold: 300
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref AlarmTopic]
+      OKActions: [!Ref AlarmTopic]
+  JobsFailedRising:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub vm-${Environment}-jobs-failed
+      AlarmDescription: Jobs that used all their attempts. Runbook W3.
+      Namespace: !Sub VeyraMarketing/${Environment}
+      MetricName: JobsFailed
+      Statistic: Maximum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 0
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref AlarmTopic]
+  ProviderWebhooksStuck:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub vm-${Environment}-delivery-webhooks-stuck
+      AlarmDescription: A provider delivery webhook has waited more than 15 minutes. Runbook S5.
+      Namespace: !Sub VeyraMarketing/${Environment}
+      MetricName: WebhooksOldestUnprocessedSeconds
+      Statistic: Minimum
+      Period: 300
+      EvaluationPeriods: 3
+      Threshold: 900
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref AlarmTopic]
+  OrganizationPaused:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub vm-${Environment}-sending-paused
+      AlarmDescription: At least one organization's sending is paused automatically. Runbook S1.
+      Namespace: !Sub VeyraMarketing/${Environment}
+      MetricName: OrganizationsSendingPaused
+      Statistic: Maximum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 0
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref AlarmTopic]
+  PlatformBounceRate:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub vm-${Environment}-platform-bounce-rate
+      AlarmDescription: Platform hard-bounce rate today above 3% (SES reviews accounts at 5%). Runbook S2.
+      Namespace: !Sub VeyraMarketing/${Environment}
+      MetricName: PlatformBounceRatePct
+      Statistic: Maximum
+      Period: 300
+      EvaluationPeriods: 2
+      Threshold: 3
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref AlarmTopic]
+  PlatformComplaintRate:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub vm-${Environment}-platform-complaint-rate
+      AlarmDescription: Platform complaint rate today above 0.08% (SES reviews accounts at 0.1%). Runbook S3.
+      Namespace: !Sub VeyraMarketing/${Environment}
+      MetricName: PlatformComplaintRatePct
+      Statistic: Maximum
+      Period: 300
+      EvaluationPeriods: 2
+      Threshold: 0.08
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref AlarmTopic]
+
+  # ------------------------------------------------------------------ alarms: SES account reputation
+  SesBounceRate:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub vm-${Environment}-ses-reputation-bounce
+      AlarmDescription: SES account bounce rate above 4%. Runbook S2.
+      Namespace: AWS/SES
+      MetricName: Reputation.BounceRate
+      Statistic: Maximum
+      Period: 900
+      EvaluationPeriods: 1
+      Threshold: 0.04
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref AlarmTopic]
+  SesComplaintRate:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub vm-${Environment}-ses-reputation-complaint
+      AlarmDescription: SES account complaint rate above 0.08%. Runbook S3.
+      Namespace: AWS/SES
+      MetricName: Reputation.ComplaintRate
+      Statistic: Maximum
+      Period: 900
+      EvaluationPeriods: 1
+      Threshold: 0.0008
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref AlarmTopic]
+
+  # ------------------------------------------------------------------ alarms: edge and api
+  Api5xxRate:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub vm-${Environment}-api-5xx
+      AlarmDescription: More than 2% of api responses are 5xx for 10 minutes. Runbook A1.
+      Metrics:
+        - Id: errors
+          ReturnData: false
+          MetricStat:
+            Metric:
+              Namespace: AWS/ApplicationELB
+              MetricName: HTTPCode_Target_5XX_Count
+              Dimensions:
+                - { Name: LoadBalancer, Value: !Ref LoadBalancerFullName }
+                - { Name: TargetGroup, Value: !Ref ApiTargetGroupFullName }
+            Period: 300
+            Stat: Sum
+        - Id: requests
+          ReturnData: false
+          MetricStat:
+            Metric:
+              Namespace: AWS/ApplicationELB
+              MetricName: RequestCount
+              Dimensions:
+                - { Name: LoadBalancer, Value: !Ref LoadBalancerFullName }
+                - { Name: TargetGroup, Value: !Ref ApiTargetGroupFullName }
+            Period: 300
+            Stat: Sum
+        - Id: rate
+          Expression: IF(requests > 50, 100 * errors / requests, 0)
+          Label: Api5xxPercent
+          ReturnData: true
+      EvaluationPeriods: 2
+      Threshold: 2
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref AlarmTopic]
+      OKActions: [!Ref AlarmTopic]
+  ApiLatencyP95:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub vm-${Environment}-api-latency-p95
+      AlarmDescription: api p95 response time above 1.5 s for 15 minutes. Runbook A2.
+      Namespace: AWS/ApplicationELB
+      MetricName: TargetResponseTime
+      Dimensions:
+        - { Name: LoadBalancer, Value: !Ref LoadBalancerFullName }
+        - { Name: TargetGroup, Value: !Ref ApiTargetGroupFullName }
+      ExtendedStatistic: p95
+      Period: 300
+      EvaluationPeriods: 3
+      Threshold: 1.5
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref AlarmTopic]
+  ApiUnhealthyTargets:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub vm-${Environment}-api-unhealthy
+      AlarmDescription: An api task fails its readiness check. Runbook A1.
+      Namespace: AWS/ApplicationELB
+      MetricName: UnHealthyHostCount
+      Dimensions:
+        - { Name: LoadBalancer, Value: !Ref LoadBalancerFullName }
+        - { Name: TargetGroup, Value: !Ref ApiTargetGroupFullName }
+      Statistic: Maximum
+      Period: 60
+      EvaluationPeriods: 5
+      Threshold: 0
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref AlarmTopic]
+
+  # ------------------------------------------------------------------ alarms: compute
+  ApiMemoryHigh:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub vm-${Environment}-api-memory
+      AlarmDescription: api memory above 85% for 15 minutes.
+      Namespace: AWS/ECS
+      MetricName: MemoryUtilization
+      Dimensions:
+        - { Name: ClusterName, Value: !Ref EcsClusterName }
+        - { Name: ServiceName, Value: !Ref ApiServiceName }
+      Statistic: Average
+      Period: 300
+      EvaluationPeriods: 3
+      Threshold: 85
+      ComparisonOperator: GreaterThanThreshold
+      AlarmActions: [!Ref AlarmTopic]
+  WorkerMemoryHigh:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub vm-${Environment}-worker-memory
+      AlarmDescription: worker memory above 85% for 15 minutes. Runbook W2.
+      Namespace: AWS/ECS
+      MetricName: MemoryUtilization
+      Dimensions:
+        - { Name: ClusterName, Value: !Ref EcsClusterName }
+        - { Name: ServiceName, Value: !Ref WorkerServiceName }
+      Statistic: Average
+      Period: 300
+      EvaluationPeriods: 3
+      Threshold: 85
+      ComparisonOperator: GreaterThanThreshold
+      AlarmActions: [!Ref AlarmTopic]
+
+  # ------------------------------------------------------------------ alarms: database
+  DbCpuHigh:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub vm-${Environment}-db-cpu
+      AlarmDescription: Database CPU above 80% for 15 minutes. Runbook D1.
+      Namespace: AWS/RDS
+      MetricName: CPUUtilization
+      Dimensions:
+        - { Name: DBInstanceIdentifier, Value: !Ref DbInstanceIdentifier }
+      Statistic: Average
+      Period: 300
+      EvaluationPeriods: 3
+      Threshold: 80
+      ComparisonOperator: GreaterThanThreshold
+      AlarmActions: [!Ref AlarmTopic]
+  DbFreeStorageLow:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub vm-${Environment}-db-storage
+      AlarmDescription: Database free storage below about 15%. Runbook D2.
+      Namespace: AWS/RDS
+      MetricName: FreeStorageSpace
+      Dimensions:
+        - { Name: DBInstanceIdentifier, Value: !Ref DbInstanceIdentifier }
+      Statistic: Minimum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: !Ref DbFreeStorageAlarmBytes
+      ComparisonOperator: LessThanThreshold
+      AlarmActions: [!Ref AlarmTopic]
+  DbConnectionsHigh:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub vm-${Environment}-db-connections
+      AlarmDescription: More than 80 database connections for 10 minutes (pool sizes add up to ~60). Runbook D1.
+      Namespace: AWS/RDS
+      MetricName: DatabaseConnections
+      Dimensions:
+        - { Name: DBInstanceIdentifier, Value: !Ref DbInstanceIdentifier }
+      Statistic: Maximum
+      Period: 300
+      EvaluationPeriods: 2
+      Threshold: 80
+      ComparisonOperator: GreaterThanThreshold
+      AlarmActions: [!Ref AlarmTopic]
+  DbWriteLatency:
+    Type: AWS::CloudWatch::Alarm
+    Condition: IsProduction
+    Properties:
+      AlarmName: !Sub vm-${Environment}-db-write-latency
+      AlarmDescription: Database write latency above 50 ms for 10 minutes (storage pressure or failover). Runbook D3.
+      Namespace: AWS/RDS
+      MetricName: WriteLatency
+      Dimensions:
+        - { Name: DBInstanceIdentifier, Value: !Ref DbInstanceIdentifier }
+      Statistic: Average
+      Period: 300
+      EvaluationPeriods: 2
+      Threshold: 0.05
+      ComparisonOperator: GreaterThanThreshold
+      AlarmActions: [!Ref AlarmTopic]
+
+Outputs:
+  AlarmTopicArn:
+    Value: !Ref AlarmTopic
