@@ -39,6 +39,8 @@ An org admin connects Marketing to Sales (Settings → Apps & developers → VEY
 | S5 | Opportunity / revenue | S → M | Sales `deal.won` (amount, currency, contact/company ids), `invoice.paid` | Marketing records `conversion` with value and links `attribution_touchpoints` |
 | S6 | Lifecycle | S → M | `lead.converted`, `deal.lost` | Marketing updates lifecycle stage per mapping table |
 
+**S5 in Marketing (built, Phase 7).** `POST /api/v1/conversions` with an API key holding `conversions.write`: `{ "source": "veyra-sales", "external_id": "<deal id>", "name": "deal.won", "value": <amount>, "currency": "<ISO 4217>", "occurred_at": "<won at>", "contact": { "id": "<Marketing contact id from external_refs>", "email": "<lead email>" } }`. Idempotent on `source` + `external_id`. Marketing credits first and last touch and shows revenue by campaign. Sales sending it needs the Sales outbound relay (a Sales-side request under D-11).
+
 ### 3.3 Field mapping (initial)
 
 | Marketing | Sales |

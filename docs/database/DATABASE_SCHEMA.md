@@ -205,6 +205,20 @@ Function `app_find_message_by_provider_id(provider, id)` (SECURITY DEFINER) find
 | `campaigns.track_clicks` (default true), `track_opens` (default false), `send_time` (organization, contact_local) | campaigns | |
 | `campaign_recipients.send_at` | campaigns | When the email is due (contact-local sending); partial index (campaign_id, send_at) on pending rows |
 
+### A/B subject-line tests — `database/migrations/0029_ab_tests.up.sql` (Phase 7, CMP-09)
+
+| Column | Owner | Notes |
+|---|---|---|
+| `campaigns.ab_test` jsonb | campaigns | `{ subject_b, preheader_b?, test_percent, metric, wait_hours }` or null |
+| `campaigns.ab_decide_at`, `ab_winner` (a, b), `ab_decided_at`, `ab_result` jsonb | campaigns | When the winner is chosen, which one, and both groups' counts with the reason |
+| `campaign_recipients.variant` (a, b, rest) and status `held` | campaigns | A stable hash of campaign and contact picks the group; the rest are held until the winner is known, then pending |
+
+### Conversions — `database/migrations/0028_conversions.up.sql` (Phase 7, ANL-05)
+
+| Table | Owner | Notes |
+|---|---|---|
+| `conversions` | analytics | `contact_id` (set null when the contact is deleted), `brand_id` (of the last-touch email), `name`, `value` numeric(14,2) and `currency` (both or neither), `occurred_at`, `source` + `external_id` (unique per organization: retries return the first record), `first_touch_type/id` and `last_touch_type/id` (campaign or journey), `recorded_by_api_key` |
+
 ### SMS and WhatsApp templates — `database/migrations/0027_text_templates.up.sql` (Phase 6)
 
 | Table | Owner | Notes |

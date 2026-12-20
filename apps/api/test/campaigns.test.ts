@@ -985,3 +985,146 @@ describe("engagement and send time (3c part 2)", () => {
     expect(done.rows[0].status).toBe("completed");
   });
 });
+
+describe("A/B subject-line test (Phase 7, CMP-09)", () => {
+  const abTest = { subject_b: "Last chance this week", test_percent: 20, metric: "opens", wait_hours: 4 };
+
+  it("checks the settings and what the test needs before launch", async () => {
+    const o = await sendingOrg("Ab Rules Co");
+    const { listId } = await seedList(o, 20);
+    const c = await readyCampaign(o, listId);
+    expectStatus(
+      await o.client.patch(`/campaigns/${c.id}`, { ab_test: { ...abTest, test_percent: 5 } }),
+      422,
+    );
+    expectStatus(
+      await o.client.patch(`/campaigns/${c.id}`, { ab_test: { ...abTest, wait_hours: 100 } }),
+      422,
+    );
+    expectStatus(
+      await o.client.patch(`/campaigns/${c.id}`, {
+        ab_test: { ...abTest, subject_b: "Hello {{ contact.first_name | default: 'there' }}" },
+        track_opens: false,
+      }),
+      200,
+    );
+    const r = data(await o.client.get(`/campaigns/${c.id}/readiness`));
+    const codes = r.blocking.map((b: any) => b.code);
+    expect(codes).toContain("ab_subject_b");
+    expect(codes).toContain("ab_needs_tracking");
+    expect(r.warnings.map((w: any) => w.code)).toContain("ab_small_audience");
+
+    // Under 100 recipients no test runs: everyone gets subject A and the report says why.
+    expectStatus(await o.client.patch(`/campaigns/${c.id}`, { ab_test: abTest, track_opens: true }), 200);
+    expectStatus(await o.client.post(`/campaigns/${c.id}/launch`, {}), 200);
+    await runDispatch(o.orgId, c.id);
+    const report = data(await o.client.get(`/campaigns/${c.id}/report`));
+    expect(report.ab.result.reason).toContain("Fewer than 100");
+    const { rows } = await env.owner.query("SELECT DISTINCT subject FROM messages WHERE source_id = $1", [
+      c.id,
+    ]);
+    expect(rows.some((x) => x.subject === abTest.subject_b)).toBe(false);
+  });
+
+  it("sends A and B to test groups, waits, then sends the winning subject to everyone else", async () => {
+    const o = await sendingOrg("Ab Test Co");
+    const { listId } = await seedList(o, 300);
+    const c = await readyCampaign(o, listId, { track_opens: true, ab_test: abTest });
+    expect(c.ab_test).toMatchObject(abTest);
+    expectStatus(await o.client.post(`/campaigns/${c.id}/launch`, {}), 200);
+    expect(await dispatcher.dispatch(o.orgId, c.id)).toBe("snapshot: 300 recipients, 0 excluded");
+
+    const groups = async () =>
+      Object.fromEntries(
+        (
+          await env.owner.query<{ variant: string; status: string; n: number }>(
+            "SELECT variant, status, count(*)::int AS n FROM campaign_recipients WHERE campaign_id = $1 GROUP BY 1, 2",
+            [c.id],
+          )
+        ).rows.map((x) => [`${x.variant}:${x.status}`, x.n]),
+      );
+    const g = await groups();
+    const tested = (g["a:pending"] ?? 0) + (g["b:pending"] ?? 0);
+    // About 20% of 300 in the two test groups, the rest held.
+    expect(tested).toBeGreaterThan(30);
+    expect(tested).toBeLessThan(90);
+    expect(g["rest:held"]).toBe(300 - tested);
+
+    const first = await dispatcher.dispatch(o.orgId, c.id);
+    expect(first).toMatch(new RegExp(`^queued ${tested}, testing until `));
+    // Waiting: nothing more goes out before the decision time.
+    expect(await dispatcher.dispatch(o.orgId, c.id)).toMatch(/^testing until /);
+    const waiting = data(await o.client.get(`/campaigns/${c.id}`));
+    expect(waiting.status).toBe("sending");
+    expect(waiting.status_reason).toContain("Testing subject lines");
+
+    // The emails of each group carry their own subject.
+    const subjects = (
+      await env.owner.query<{ variant: string; subject: string; id: string }>(
+        `SELECT r.variant, m.subject, m.id FROM campaign_recipients r JOIN messages m ON m.id = r.message_id
+         WHERE r.campaign_id = $1`,
+        [c.id],
+      )
+    ).rows;
+    expect(subjects.filter((x) => x.variant === "b").every((x) => x.subject === abTest.subject_b)).toBe(true);
+    expect(subjects.filter((x) => x.variant === "a").every((x) => x.subject.startsWith("Hello "))).toBe(true);
+
+    // Every test email is delivered; B's are all opened, A's are not.
+    await env.owner.query("UPDATE messages SET status = 'delivered' WHERE id = ANY($1::uuid[])", [
+      subjects.map((x) => x.id),
+    ]);
+    await env.owner.query("UPDATE messages SET first_opened_at = now() WHERE id = ANY($1::uuid[])", [
+      subjects.filter((x) => x.variant === "b").map((x) => x.id),
+    ]);
+    const live = data(await o.client.get(`/campaigns/${c.id}/report`)).ab;
+    expect(live.winner).toBeNull();
+    expect(live.live.b.rate).toBe(1);
+    expect(live.live.a.rate).toBe(0);
+
+    // Four hours pass (the user stays signed in: sessions end after 30 idle minutes).
+    const decideAt = new Date(waiting.ab_decide_at).getTime();
+    let result = "";
+    for (let i = 0; i < 13 && !result.startsWith("queued"); i++) {
+      env.clock.advance(20 * 60_000);
+      result = await dispatcher.dispatch(o.orgId, c.id);
+      expect(result.startsWith("queued")).toBe(env.clock.now().getTime() >= decideAt);
+      expectStatus(await o.client.get(`/campaigns/${c.id}`), 200);
+    }
+    expect(result).toBe(`queued ${300 - tested}, 0 left`);
+    const after = await groups();
+    expect(after["rest:held"]).toBeUndefined();
+    const rest = (
+      await env.owner.query<{ subject: string }>(
+        `SELECT DISTINCT m.subject FROM campaign_recipients r JOIN messages m ON m.id = r.message_id
+         WHERE r.campaign_id = $1 AND r.variant = 'rest'`,
+        [c.id],
+      )
+    ).rows;
+    expect(rest).toEqual([{ subject: abTest.subject_b }]);
+
+    const report = data(await o.client.get(`/campaigns/${c.id}/report`));
+    expect(report.ab).toMatchObject({ winner: "b", live: null });
+    expect(report.ab.result.reason).toBe("Subject B had the higher open rate");
+    expect(data(await o.client.get(`/campaigns/${c.id}`)).status).toBe("completed");
+    const audit = await env.owner.query(
+      "SELECT changes FROM audit_logs WHERE subject_id = $1 AND action = 'campaign.ab_decided'",
+      [c.id],
+    );
+    expect(audit.rows[0].changes.winner).toBe("b");
+  });
+
+  it("cancelling skips the held recipients too", async () => {
+    const o = await sendingOrg("Ab Cancel Co");
+    const { listId } = await seedList(o, 150);
+    const c = await readyCampaign(o, listId, { track_opens: true, ab_test: abTest });
+    expectStatus(await o.client.post(`/campaigns/${c.id}/launch`, {}), 200);
+    await dispatcher.dispatch(o.orgId, c.id);
+    await dispatcher.dispatch(o.orgId, c.id);
+    expectStatus(await o.client.post(`/campaigns/${c.id}/cancel`), 200);
+    const { rows } = await env.owner.query(
+      "SELECT count(*)::int AS n FROM campaign_recipients WHERE campaign_id = $1 AND status IN ('held', 'pending')",
+      [c.id],
+    );
+    expect(rows[0].n).toBe(0);
+  });
+});

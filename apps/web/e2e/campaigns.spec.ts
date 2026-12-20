@@ -69,13 +69,27 @@ test("campaign: checklist, readiness, test, launch, unsubscribe", async ({ page 
     .getByLabel(/Spice club/)
     .check();
   await checklist.getByLabel("From").selectOption({ label: "Kerala Spices <hello@kerala-spices.test>" });
-  await checklist.getByLabel("Subject").fill("Onam offer for {{ contact.first_name }}");
+  await checklist.getByLabel("Subject", { exact: true }).fill("Onam offer for {{ contact.first_name }}");
   await expect(checklist.getByRole("checkbox", { name: /^Track clicks/ })).toBeChecked();
   await checklist.getByRole("checkbox", { name: /^Track opens/ }).check();
   await checklist.getByRole("button", { name: "Save" }).click();
   await expect(page.getByText("Saved.", { exact: true })).toBeVisible();
   await expect(page.getByTestId("eligible-count")).toHaveText("1");
   await expect(readiness).toContainText("Content:");
+
+  // A subject line test (Phase 7) needs a different subject B and at least 100 recipients.
+  const abBox = checklist.getByRole("checkbox", { name: /^Test two subject lines/ });
+  await abBox.check();
+  await checklist.getByLabel("Subject B").fill("Onam offer for {{ contact.first_name }}");
+  await checklist.getByRole("button", { name: "Save" }).click();
+  await expect(readiness).toContainText("Write a subject B that differs from subject A");
+  await expect(readiness).toContainText("The audience is under 100");
+  await checklist.getByLabel("Subject B").fill("Last days of the Onam offer");
+  await checklist.getByRole("button", { name: "Save" }).click();
+  await expect(readiness).not.toContainText("Write a subject B");
+  await abBox.uncheck();
+  await checklist.getByRole("button", { name: "Save" }).click();
+  await expect(readiness).not.toContainText("The audience is under 100");
 
   // Fix the starter email: no logo in the brand kit, and a real link on the button.
   await page.getByRole("link", { name: "Edit content" }).click();

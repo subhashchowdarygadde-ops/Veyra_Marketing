@@ -4,6 +4,16 @@ All notable changes to VEYRA Marketing. Format: [Keep a Changelog](https://keepa
 
 ## [Unreleased]
 
+### Added (Phase 7, A/B subject-line tests)
+- Campaigns can test two subject lines (and optionally two preview texts): 10–50% of the audience is split evenly between them, and after 1–72 hours the one with the higher open or click rate goes to everyone else. A tie, or too little data, keeps subject A. The campaign report shows both groups and why the winner won. Needs at least 100 recipients. Migration `0029_ab_tests`.
+
+### Added (Phase 7, Analytics part 2: conversions and attribution)
+- `POST /api/v1/conversions`: another system (VEYRA Sales on a won deal, a shop on an order, a CRM) records an outcome with an optional value and currency, matched to a contact by id, email or external id. Safe to retry with the same `source` and `external_id`. A new `conversions.write` permission for API keys.
+- Each conversion is credited to the campaign or journey email the contact clicked first and last in the 30 days before. Analytics shows conversions, value per currency, the share credited to email, and the campaigns and journeys credited under both models. Migration `0028_conversions`.
+
+### Added (Phase 7, Analytics part 1: email performance and marketing health)
+- Analytics: marketing email for the last 7, 30 or 90 days against the period before (sent, delivered, opened, clicked, unsubscribed, bounced, complaints, with rates and what each counts), by campaign and by journey, for all brands or one. Marketing health: six signs over the last 30 days (hard bounces, spam complaints, unsubscribes, engaged recipients, contacts you may email, verified sending domains) rated against targets, with a score and what helps. Analytics is no longer a planned module; `analytics.read` can be given to custom roles and API keys.
+
 ### Added (Phase 6, AI writing assist)
 - "Suggest" in the SMS, WhatsApp and social post editors: three alternatives (rewrite, shorten, fit in one SMS, social post) in an optional tone, which the author can use or ignore. Only the draft text, the brand name and the task are sent to the AI provider, never contacts. Suggestions that add personalization variables or Liquid tags are dropped. Off by default (`AI_PROVIDER=off`): nothing about it is shown until an installation switches on a provider (`AI_PROVIDER=anthropic`, `ANTHROPIC_API_KEY`, `AI_MODEL`, default `claude-opus-5-5`), which needs the product owner's approval of the provider and its cost.
 

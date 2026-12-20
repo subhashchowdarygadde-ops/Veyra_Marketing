@@ -839,12 +839,29 @@ export interface Campaign extends CampaignSummary {
   tested_version: number | null;
   exclusions: Record<string, number> | null;
   sending_started_at: string | null;
+  ab_test: CampaignAbTest | null;
+  ab_decide_at: string | null;
+  ab_winner: "a" | "b" | null;
   version: number;
   issues: ContentIssue[];
   audience_names: Record<string, string>;
   reviews: { action: string; comment: string | null; created_at: string; user_name: string | null }[];
   exclusion_labels: Record<string, string>;
   settings: CampaignSettings;
+}
+export interface CampaignAbTest {
+  subject_b: string;
+  preheader_b?: string;
+  test_percent: number;
+  metric: "opens" | "clicks";
+  wait_hours: number;
+}
+export interface AbVariantResult {
+  sent: number;
+  delivered: number;
+  opened: number;
+  clicked: number;
+  rate: number | null;
 }
 export interface CampaignSettings {
   approval_required: boolean;
@@ -873,9 +890,10 @@ export interface CampaignReadiness {
 export interface CampaignRecipient {
   contact_id: string;
   email: string | null;
-  status: "pending" | "queued" | "excluded" | "skipped";
+  status: "pending" | "held" | "queued" | "excluded" | "skipped";
   reason: string | null;
   message_id: string | null;
+  variant: "a" | "b" | "rest" | null;
   first_name: string | null;
   last_name: string | null;
 }
@@ -912,6 +930,15 @@ export interface CampaignReport {
     clicked: number;
   }[];
   by_link: { link_id: string; url: string; clicked: number; clicks: number }[];
+  ab: {
+    test: CampaignAbTest;
+    subject_a: string;
+    decide_at: string | null;
+    winner: "a" | "b" | null;
+    decided_at: string | null;
+    result: { a?: AbVariantResult; b?: AbVariantResult; reason: string } | null;
+    live: { a: AbVariantResult; b: AbVariantResult } | null;
+  } | null;
   computed_at: string;
   metrics: Record<string, MetricDefinition>;
 }
@@ -1334,4 +1361,61 @@ export interface CapturedText {
   encoding: "gsm7" | "ucs2" | null;
   parts: number | null;
   captured_at: string;
+}
+
+// ----- analytics -----
+export interface EmailTotals {
+  sent: number;
+  delivered: number;
+  opened: number;
+  clicked: number;
+  unsubscribed: number;
+  bounced: number;
+  complained: number;
+}
+export interface SourcePerformance {
+  id: string;
+  name: string;
+  sent: number;
+  delivered: number;
+  opened: number;
+  clicked: number;
+  unsubscribed: number;
+}
+export interface AnalyticsOverview {
+  period: { days: number; from: string; to: string; time_zone: string };
+  email: { current: EmailTotals; previous: EmailTotals };
+  by_day: { day: string; sent: number; opened: number; clicked: number }[];
+  campaigns: SourcePerformance[];
+  journeys: SourcePerformance[];
+  definitions: Record<keyof EmailTotals, string>;
+}
+export type HealthStatus = "good" | "watch" | "poor" | "not_enough_data";
+export interface MarketingHealth {
+  period: { days: number; from: string; to: string };
+  score: number | null;
+  signs: {
+    key: string;
+    label: string;
+    value: number | null;
+    status: HealthStatus;
+    target: string;
+    advice: string;
+  }[];
+}
+export interface CreditedSource {
+  source_type: "campaign" | "journey";
+  id: string;
+  name: string;
+  conversions: number;
+  values: { currency: string; value: string }[];
+}
+export interface RevenueReport {
+  period: { days: number; from: string; to: string };
+  window_days: number;
+  conversions: number;
+  attributed: number;
+  values: { currency: string; value: string }[];
+  last_touch: CreditedSource[];
+  first_touch: CreditedSource[];
 }

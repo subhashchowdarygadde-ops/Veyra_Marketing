@@ -112,6 +112,7 @@ import {
 import { HomeService, homeRoutes } from "./modules/home/index.js";
 import { JourneyEngine, JourneyService, journeyRoutes } from "./modules/journeys/index.js";
 import { PostService, socialRoutes } from "./modules/social/index.js";
+import { AnalyticsService, ConversionService, analyticsRoutes } from "./modules/analytics/index.js";
 import { createJourneyPorts } from "./journey-ports.js";
 
 export interface AppDeps {
@@ -375,6 +376,9 @@ export async function buildApp({
   });
   const journeys = new JourneyService(db, clock, journeyPorts);
   const socialPosts = new PostService(db, clock);
+  const analytics = new AnalyticsService(db, clock, {
+    marketable: (tx, orgId) => consent.countMarketable(tx, orgId),
+  });
   // The worker runs journeys; tests drive the same engine directly.
   const journeyEngine = new JourneyEngine(db, clock, journeyPorts);
   const home = new HomeService(db, clock, {
@@ -536,6 +540,7 @@ export async function buildApp({
       campaignRoutes(v1, { campaigns });
       journeyRoutes(v1, { journeys });
       socialRoutes(v1, { posts: socialPosts });
+      analyticsRoutes(v1, { analytics, conversions: new ConversionService(db, clock) });
       textRoutes(v1, texts);
       assistRoutes(v1, assist);
       integrationRoutes(v1, { webhooks });
