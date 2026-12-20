@@ -4,7 +4,7 @@
 
 | Layer | Files |
 |---|---|
-| Domain | `domain/definition.ts` (field types, settings, `validateForm`, `parseSubmission`, `needsDoubleOptIn`, `originOf`) |
+| Domain | `domain/definition.ts` (field types, settings, `validateForm`, `parseSubmission`, `needsDoubleOptIn`, `originOf`, `isShown` for steps and conditional fields) |
 | Application | `application/form-service.ts` (members: list, create, update, publish, status, submissions, CSV export), `application/public-form-service.ts` (anonymous: definition, submit, confirm, origin check) |
 | Presentation | `presentation/routes.ts` (`/forms…`, `/contacts/{id}/preference-link`, `/public/forms…`, `/public/double-opt-in`, `/public/preferences…`) |
 | Web | `apps/web/src/app/(app)/forms-pages`, `components/form-builder.tsx`, hosted `app/f/[key]`, `app/confirm`, `app/preferences`, `public/embed.js` |

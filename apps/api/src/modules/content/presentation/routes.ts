@@ -3,12 +3,14 @@ import type { FastifyInstance } from "fastify";
 import type { ZodTypeProvider } from "fastify-type-provider-zod";
 import { z } from "zod";
 import { ok } from "../../../shared/http.js";
+import type { PageDomainService } from "../application/page-domain-service.js";
 import type { PageService } from "../application/page-service.js";
 import type { TemplateService } from "../application/template-service.js";
 
 export interface ContentServices {
   templates: TemplateService;
   pages: PageService;
+  pageDomains: PageDomainService;
 }
 
 const IdParam = z.object({ id: z.uuid() });
@@ -233,12 +235,34 @@ export function contentRoutes(app: FastifyInstance, s: ContentServices) {
             noindex: z.boolean().optional(),
             document: PageDoc.optional(),
             version: z.number().int().positive().optional(),
+            domain_id: z.uuid().nullable().optional(),
           })
           .strict(),
       },
     },
     async (req) => ok(req, await s.pages.update(await req.tenant(), req.params.id, req.body)),
   );
+
+  // ----- custom domains for landing pages (5c)
+  r.get("/page-domains", async (req) => ok(req, await s.pageDomains.list(await req.tenant())));
+  r.post(
+    "/page-domains",
+    { schema: { body: z.object({ hostname: z.string().max(300) }).strict() } },
+    async (req, reply) => {
+      reply.code(201);
+      return ok(req, await s.pageDomains.create(await req.tenant(), req.body));
+    },
+  );
+  r.get("/page-domains/:id", { schema: { params: IdParam } }, async (req) =>
+    ok(req, await s.pageDomains.get(await req.tenant(), req.params.id)),
+  );
+  r.post("/page-domains/:id/verify", { schema: { params: IdParam } }, async (req) =>
+    ok(req, await s.pageDomains.verify(await req.tenant(), req.params.id)),
+  );
+  r.delete("/page-domains/:id", { schema: { params: IdParam } }, async (req, reply) => {
+    await s.pageDomains.remove(await req.tenant(), req.params.id);
+    reply.code(204);
+  });
 
   r.post("/landing-pages/:id/publish", { schema: { params: IdParam } }, async (req) =>
     ok(req, await s.pages.publish(await req.tenant(), req.params.id)),
@@ -291,6 +315,15 @@ export function publicPageRoutes(app: FastifyInstance, pages: PageService, rateL
       schema: { params: z.object({ org: z.string().max(64), slug: z.string().max(64) }) },
     },
     async (req) => ok(req, await pages.publicPage(req.params.org, req.params.slug)),
+  );
+  // A page on a verified custom domain, by the host the visitor asked for (the web app passes it).
+  r.get(
+    "/public/hosts/:host/pages/:slug",
+    {
+      config: { public: true, anonymous: true, rateLimit: { max: rateLimit, timeWindow: "1 minute" } },
+      schema: { params: z.object({ host: z.string().max(260), slug: z.string().max(64) }) },
+    },
+    async (req) => ok(req, await pages.publicPageOnHost(req.params.host, req.params.slug)),
   );
   // Sent by the page in the visitor's browser once it has loaded (cookieless analytics).
   r.post(

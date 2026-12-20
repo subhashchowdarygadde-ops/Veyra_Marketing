@@ -328,6 +328,18 @@ Permissions: `forms.read` to read, `forms.write` to change and publish. Pages be
 | GET | `/public/pages/{organization slug}/{page slug}` | Public, no credentials. The live version: `title`, `description`, `og_image_url`, `canonical_url`, `noindex`, `html` (rendered and sanitised), `forms` (public keys), `brand_name`, `url`, `id`. `404` when there is no live page |
 | POST | `/public/pages/{organization slug}/{page slug}/view` | Public. `{ referrer?, utm_source? }` → 204. Sent by the live page in the visitor's browser; counted without cookies; crawlers and link previews are ignored |
 
+### Custom page domains (Phase 5c; read `forms.read`, change `channels.manage`)
+| Method | Path | Notes |
+|---|---|---|
+| GET / POST | `/page-domains` | POST `{ hostname }` → 201 with `records` (a TXT at `_veyra-pages.<host>` and a CNAME to the pages host). A subdomain is required; the app's and pages' own hosts are refused; `409` when already added |
+| GET / DELETE | `/page-domains/{id}` | DELETE moves the domain's pages back to the platform address |
+| POST | `/page-domains/{id}/verify` | Looks up the TXT record: `status: verified`, or `last_error` saying what was found. `409` when another organization has verified the host |
+| GET | `/public/hosts/{host}/pages/{page slug}` | Public. Like `/public/pages/…`, for a page on a verified custom domain (used by the web app's proxy) |
+
+`PATCH /landing-pages/{id}` also takes `domain_id` (a verified domain, or null). Page responses include `domain_id`, and `public_url` is on the domain when one is set. Public page responses include `org` (the organization's slug). Forms accept submissions from the organization's verified page domains and from the pages host without listing them as embed sites.
+
+Forms (5c): fields take `step` (0-based, in order, no gaps, at most 10 steps) and `show_if: { field, values }` (an earlier choice field that is always shown; for a single checkbox, `"true"` or `"false"`); email, phone and hidden fields cannot be conditional. `definition.step_titles` gives one title per step (empty for none). A field whose condition is not met is ignored on submit.
+
 ### Website tracking (Phase 5b; permission `developers.manage`)
 | Method | Path | Notes |
 |---|---|---|

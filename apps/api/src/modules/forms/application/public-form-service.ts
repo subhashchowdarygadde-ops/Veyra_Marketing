@@ -69,6 +69,10 @@ export class PublicFormService {
     private readonly preferences: PreferenceService,
     private readonly opts: {
       webPublicUrl: string;
+      /** Origin of the landing pages service (PAGES_PUBLIC_URL): its pages may use any form. */
+      pagesOrigin?: string;
+      /** Content module port: whether a host is a verified landing page domain of the organization. */
+      isPageDomain?: (orgId: string, host: string) => Promise<boolean>;
       /** Tracking module port: links a website visitor to the contact a submission found or created. */
       linkVisitor?: (tx: Tx, orgId: string, anonymousId: string, contactId: string) => Promise<void>;
     },
@@ -77,9 +81,18 @@ export class PublicFormService {
   /** Whether a browser at `origin` may use the form (the hosted page always may). */
   async originAllowed(key: string, origin: string | undefined): Promise<boolean> {
     if (!origin) return true;
-    if (origin === new URL(this.opts.webPublicUrl).origin) return true;
+    if (origin === new URL(this.opts.webPublicUrl).origin || origin === this.opts.pagesOrigin) return true;
     const form = await this.published(key).catch(() => null);
-    return Boolean(form?.settings.allowed_origins.includes(originOf(origin) ?? ""));
+    if (!form) return false;
+    if (form.settings.allowed_origins.includes(originOf(origin) ?? "")) return true;
+    // Landing pages on the organization's own verified domains (5c).
+    let host: string;
+    try {
+      host = new URL(origin).hostname;
+    } catch {
+      return false;
+    }
+    return this.opts.isPageDomain ? this.opts.isPageDomain(form.organization_id, host) : false;
   }
 
   /** What a page needs to render the form. Counts a view. */
@@ -98,6 +111,7 @@ export class PublicFormService {
       title: f.definition.title ?? null,
       description: f.definition.description ?? null,
       submit_label: f.definition.submit_label,
+      step_titles: f.definition.step_titles ?? null,
       // Hidden fields are filled in on the server; what saves where is not shown.
       fields: f.definition.fields
         .filter((x) => x.type !== "hidden")
@@ -110,6 +124,8 @@ export class PublicFormService {
           help: x.help ?? null,
           options: x.options ?? null,
           consent_text: x.consent?.text ?? null,
+          step: x.step ?? 0,
+          show_if: x.show_if ?? null,
         })),
     };
   }

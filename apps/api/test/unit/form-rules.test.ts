@@ -189,3 +189,80 @@ describe("double opt-in and origins", () => {
     expect(originOf("null")).toBeNull();
   });
 });
+
+describe("multi-step and conditional forms", () => {
+  const steps: FormDefinition = {
+    submit_label: "Send",
+    step_titles: ["You", "Your company"],
+    fields: [
+      { id: "email", type: "email", label: "Email", required: true, maps_to: "email" },
+      {
+        id: "kind",
+        type: "radio",
+        label: "You are",
+        required: true,
+        options: [
+          { value: "person", label: "A person" },
+          { value: "business", label: "A business" },
+        ],
+      },
+      {
+        id: "company",
+        type: "text",
+        label: "Company",
+        required: true,
+        maps_to: "company_name",
+        step: 1,
+        show_if: { field: "kind", values: ["business"] },
+      },
+      { id: "note", type: "textarea", label: "Anything else", step: 1 },
+    ],
+  };
+  const check = (d: FormDefinition) =>
+    validateForm(d, DEFAULT_SETTINGS, new Map()).errors.map((e) => e.field);
+
+  it("accepts steps in order with titles and conditions on earlier choice fields", () => {
+    expect(check(steps)).toEqual([]);
+  });
+
+  it("refuses gaps, steps out of order, wrong titles and bad conditions", () => {
+    const f = steps.fields;
+    expect(check({ ...steps, fields: [f[0]!, f[1]!, { ...f[3]!, step: 2 }] })).toContain(
+      "definition.fields.2.step",
+    );
+    expect(
+      check({ ...steps, fields: [f[0]!, { ...f[1]!, step: 1 }, f[3]!, { ...f[3]!, id: "n2", step: 0 }] }),
+    ).toContain("definition.fields.3.step");
+    expect(check({ ...steps, step_titles: ["Only one"] })).toContain("definition.step_titles");
+    expect(
+      check({
+        ...steps,
+        fields: [f[0]!, f[1]!, { ...f[2]!, show_if: { field: "note", values: ["x"] } }, f[3]!],
+      }),
+    ).toContain("definition.fields.2.show_if.field");
+    expect(
+      check({
+        ...steps,
+        fields: [f[0]!, f[1]!, { ...f[2]!, show_if: { field: "kind", values: ["robot"] } }, f[3]!],
+      }),
+    ).toContain("definition.fields.2.show_if.values");
+    expect(
+      check({
+        ...steps,
+        fields: [{ ...f[0]!, show_if: { field: "kind", values: ["person"] } }, f[1]!, f[2]!, f[3]!],
+      }),
+    ).toEqual(expect.arrayContaining(["definition.fields.0.show_if.field", "definition.fields.0.show_if"]));
+  });
+
+  it("ignores fields whose condition is not met, and checks them when it is", () => {
+    const person = parseSubmission(steps, { email: "a@b.test", kind: "person", company: "Ignored" });
+    expect(person.errors).toEqual([]);
+    expect(person.data).not.toHaveProperty("company");
+    expect(person.contact).not.toHaveProperty("company_name");
+
+    const business = parseSubmission(steps, { email: "a@b.test", kind: "business" });
+    expect(business.errors.map((e) => e.field)).toEqual(["company"]);
+    const ok = parseSubmission(steps, { email: "a@b.test", kind: "business", company: "Acme" });
+    expect(ok.contact.company_name).toBe("Acme");
+  });
+});

@@ -8,14 +8,18 @@ import type { ReactNode } from "react";
 export default function FormsPagesLayout({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const onPages = pathname.startsWith("/forms-pages/pages");
+  const onDomains = pathname.startsWith("/forms-pages/domains");
   return (
     <>
       <nav className="tabs" aria-label="Forms and pages">
-        <Link className="tab" href="/forms-pages" aria-current={!onPages ? "page" : undefined}>
+        <Link className="tab" href="/forms-pages" aria-current={!onPages && !onDomains ? "page" : undefined}>
           Forms
         </Link>
         <Link className="tab" href="/forms-pages/pages" aria-current={onPages ? "page" : undefined}>
           Landing pages
+        </Link>
+        <Link className="tab" href="/forms-pages/domains" aria-current={onDomains ? "page" : undefined}>
+          Domains
         </Link>
       </nav>
       {children}

@@ -205,6 +205,15 @@ Function `app_find_message_by_provider_id(provider, id)` (SECURITY DEFINER) find
 | `campaigns.track_clicks` (default true), `track_opens` (default false), `send_time` (organization, contact_local) | campaigns | |
 | `campaign_recipients.send_at` | campaigns | When the email is due (contact-local sending); partial index (campaign_id, send_at) on pending rows |
 
+### Custom page domains — `database/migrations/0024_page_domains.up.sql` (Phase 5, slice 5c)
+
+| Table | Owner | Notes |
+|---|---|---|
+| `page_domains` | content | `hostname` (a subdomain, lower case), `verification_token`, `status` pending or verified (`verified_at` set exactly when verified), `last_checked_at`, `last_error`. Unique per organization; a verified host is unique across all organizations (partial unique index). At most 10 per organization |
+| `landing_pages.domain_id` | content | A verified domain of the organization, or null for the platform address; `ON DELETE SET NULL (domain_id)` |
+
+`app_find_domain_page(host, slug)` (SECURITY DEFINER, ids only) returns the organization, its slug, the page and its live version for a verified host.
+
 ### Website tracking — `database/migrations/0023_browser_tracking.up.sql` (Phase 5, slice 5b)
 
 | Table | Owner | Notes |

@@ -87,7 +87,13 @@ export default defineConfig({
       url: "http://localhost:3100/login",
       reuseExistingServer: false,
       timeout: 60_000,
-      env: { API_INTERNAL_URL: "http://127.0.0.1:4100", PORT: "3100", HOSTNAME: "127.0.0.1" },
+      // localhost is the app itself; any other host with a dot is a landing page domain (src/proxy.ts).
+      env: {
+        API_INTERNAL_URL: "http://127.0.0.1:4100",
+        PORT: "3100",
+        HOSTNAME: "127.0.0.1",
+        APP_HOSTS: "localhost",
+      },
     },
   ],
 });

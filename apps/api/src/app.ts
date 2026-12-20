@@ -66,6 +66,7 @@ import { SiteService, TrackingService, siteRoutes, trackingRoutes } from "./modu
 import { FormService, PublicFormService, formsRoutes } from "./modules/forms/index.js";
 import {
   EmailRendering,
+  PageDomainService,
   PageService,
   TemplateService,
   contentRoutes,
@@ -235,13 +236,25 @@ export async function buildApp({
   const publicForms = new PublicFormService(db, clock, contacts, consent, preferences, {
     webPublicUrl: config.WEB_PUBLIC_URL,
     linkVisitor: (tx, orgId, anonymousId, contactId) => sites.linkVisitor(tx, orgId, anonymousId, contactId),
+    pagesOrigin: new URL(config.PAGES_PUBLIC_URL || config.WEB_PUBLIC_URL).origin,
+    // pageDomains is created below with the other content services; called only at request time.
+    isPageDomain: (orgId, host) => pageDomains.isVerifiedHost(orgId, host),
   });
   const rendering = new EmailRendering((id) => files.publicImageUrl(id));
   const templates = new TemplateService(db, rendering, (ctx, id) => contacts.get(ctx, id));
   const pagesBase = (config.PAGES_PUBLIC_URL || `${config.WEB_PUBLIC_URL}/p`).replace(/\/+$/, "");
+  const pagesScheme = new URL(pagesBase).protocol;
   const pages = new PageService(db, rendering, {
     pageUrl: (org, slug) => `${pagesBase}/${org}/${slug}`,
+    domainUrl: (host, slug) => `${pagesScheme}//${host}/${slug}`,
     visitorKey: deriveKey(config.SESSION_SECRET, "page-visitors"),
+  });
+
+  const pageDns = dns ?? nodeDns();
+  const pageDomains = new PageDomainService(db, clock, (name) => pageDns.txt(name), {
+    cnameTarget: new URL(pagesBase).hostname,
+    reservedHosts: [new URL(config.WEB_PUBLIC_URL).hostname, new URL(pagesBase).hostname],
+    testDomains: config.DNS_TEST_DOMAINS,
   });
 
   const sending = sendingSettingsFrom(config);
@@ -477,7 +490,7 @@ export async function buildApp({
         webPublicUrl: config.WEB_PUBLIC_URL,
         publicRateLimit: config.PUBLIC_RATE_LIMIT_PER_MINUTE,
       });
-      contentRoutes(v1, { templates, pages });
+      contentRoutes(v1, { templates, pages, pageDomains });
       publicPageRoutes(v1, pages, config.PUBLIC_RATE_LIMIT_PER_MINUTE * 10);
       messagingRoutes(v1, { domains, senders, messaging, policies, delivery, engagement });
       campaignRoutes(v1, { campaigns });
@@ -522,6 +535,7 @@ export async function buildApp({
       exports: exportsService,
       templates,
       pages,
+      pageDomains,
       domains,
       senders,
       messaging,

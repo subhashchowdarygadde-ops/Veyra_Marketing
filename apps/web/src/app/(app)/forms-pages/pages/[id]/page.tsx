@@ -18,6 +18,7 @@ import {
   type LandingPage,
   type LandingPageReport,
   type LandingPageVersion,
+  type PageDomain,
 } from "@/lib/api";
 import { useSession } from "@/lib/session";
 import { useAction, useLoad } from "@/lib/use-async";
@@ -30,6 +31,7 @@ interface Seo {
   og_image_file_id: string | null;
   canonical_url: string;
   noindex: boolean;
+  domain_id: string | null;
 }
 
 const seoOf = (p: LandingPage): Seo => ({
@@ -40,6 +42,7 @@ const seoOf = (p: LandingPage): Seo => ({
   og_image_file_id: p.og_image_file_id,
   canonical_url: p.canonical_url ?? "",
   noindex: p.noindex,
+  domain_id: p.domain_id,
 });
 
 export default function LandingPageEditor() {
@@ -52,6 +55,7 @@ export default function LandingPageEditor() {
   const [dirty, setDirty] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [tab, setTab] = useState<"content" | "settings" | "versions" | "analytics">("content");
+  const domains = useLoad(() => get<PageDomain[]>("/page-domains"));
   const brand = useLoad(async () => (page ? get<Brand>(`/brands/${page.brand_id}`) : null), [page?.brand_id]);
   const save = useAction();
   const action = useAction();
@@ -95,6 +99,7 @@ export default function LandingPageEditor() {
         og_image_file_id: seo.og_image_file_id,
         canonical_url: seo.canonical_url.trim() || null,
         noindex: seo.noindex,
+        domain_id: seo.domain_id,
         document: value.document,
         version: page.version,
       }),
@@ -251,6 +256,28 @@ export default function LandingPageEditor() {
               disabled={readOnly}
               onChange={(e) => setSeoField("name", e.target.value)}
             />
+          </Field>
+          <Field
+            label="Domain"
+            name="page-domain"
+            error={fieldErrors.domain_id}
+            hint="Add your own domains under Forms & Pages › Domains."
+          >
+            <select
+              id="page-domain"
+              value={seo.domain_id ?? ""}
+              disabled={readOnly}
+              onChange={(e) => setSeoField("domain_id", e.target.value || null)}
+            >
+              <option value="">VEYRA pages address</option>
+              {domains.data
+                ?.filter((d) => d.status === "verified" || d.id === seo.domain_id)
+                .map((d) => (
+                  <option key={d.id} value={d.id}>
+                    {d.hostname}
+                  </option>
+                ))}
+            </select>
           </Field>
           <Field
             label="Address"

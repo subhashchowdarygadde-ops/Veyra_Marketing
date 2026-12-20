@@ -4,6 +4,10 @@ All notable changes to VEYRA Marketing. Format: [Keep a Changelog](https://keepa
 
 ## [Unreleased]
 
+### Added (Phase 5, slice 5c: custom domains and multi-step forms)
+- Forms & Pages › Domains: add your own domain, publish a TXT record to verify it and a CNAME to point it at VEYRA, then choose it for a landing page. Pages are served at `https://<your domain>/<page address>`; the app's own screens are never served on a customer's domain. Migration `0024_page_domains`; web `APP_HOSTS`.
+- Forms can have several steps (with optional titles) and fields shown only for certain answers to an earlier choice. Hidden fields are neither required nor saved. Works on hosted forms, landing pages and the embed script.
+
 ### Added (Phase 5, slice 5b part 2: website tracking)
 - Settings › Website tracking: add your websites and get a snippet (`/t.js`) that records page views and custom events (`veyra("track", …)`) on contacts' timelines. Opt-in consent by default (nothing is sent and no cookie is set until your banner calls `veyra("consent", "granted")`), opt-out where allowed; Global Privacy Control and Do Not Track are always respected; only page paths are kept, never query strings.
 - VEYRA forms on the same site link the anonymous visitor to the contact, so earlier page views join the contact's activity.

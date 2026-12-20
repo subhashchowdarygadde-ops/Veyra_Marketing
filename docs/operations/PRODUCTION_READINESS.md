@@ -34,6 +34,7 @@ The MVP launches after Phase 4 (decision D-04). This review lists what must be t
 | R-09 | Public status page and support contact | Not started | A choice of status page service (free tiers exist). |
 | R-10 | On-call: who receives alarms, and the escalation order | Not started | Names and phone numbers; with one engineer, the founder is the backup. |
 | R-11 | Error tracking (Sentry, decision D-07) connected | Not started | A Sentry account (free tier first). The adapter is planned; no DSN is configured. |
+| R-12 | Certificates for customers' landing page domains (on-demand TLS at the pages edge, issued only for hosts verified in `page_domains`) | **Blocked** | Pages hosting in AWS (approval and budget). Domain verification and serving by host work and are tested; without certificates, customer domains serve only over plain http in tests. |
 
 ## How this review is updated
 

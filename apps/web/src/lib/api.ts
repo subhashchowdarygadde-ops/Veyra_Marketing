@@ -525,12 +525,17 @@ export interface FormField {
   options?: { value: string; label: string }[];
   default_value?: string | null;
   consent?: { channel: Channel; topic_id?: string | null; text: string };
+  /** Multi-step forms: the step (0-based) the field is on. */
+  step?: number;
+  /** Shown only when an earlier choice field has one of these values. */
+  show_if?: { field: string; values: string[] } | null;
 }
 export interface FormDefinition {
   title?: string | null;
   description?: string | null;
   submit_label: string;
   fields: FormField[];
+  step_titles?: string[] | null;
 }
 export interface FormSettings {
   success_message: string;
@@ -585,7 +590,10 @@ export interface PublicForm {
     help: string | null;
     options: { value: string; label: string }[] | null;
     consent_text: string | null;
+    step: number;
+    show_if: { field: string; values: string[] } | null;
   }[];
+  step_titles: string[] | null;
 }
 
 // ----- content -----
@@ -627,6 +635,7 @@ export interface LandingPageSummary {
   version: number;
   updated_at: string;
   public_url: string;
+  domain_id: string | null;
 }
 export interface LandingPage extends LandingPageSummary {
   description: string;
@@ -655,6 +664,8 @@ export interface LandingPageVersion {
 }
 export interface PublicLandingPage {
   id: string;
+  /** The organization's slug (for the view beacon). */
+  org: string;
   title: string;
   description: string;
   og_image_url: string | null;
@@ -1202,4 +1213,15 @@ export interface TrackingSite {
   last_event_at: string | null;
   created_at: string;
   updated_at: string;
+}
+
+export interface PageDomain {
+  id: string;
+  hostname: string;
+  status: "pending" | "verified";
+  verified_at: string | null;
+  last_checked_at: string | null;
+  last_error: string | null;
+  created_at: string;
+  records: { type: "TXT" | "CNAME"; name: string; value: string }[];
 }
