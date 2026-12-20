@@ -129,7 +129,7 @@ Part 3 (1M-contact load test) imported 1,000,000 contacts and refreshed four seg
 | Custom-event and date triggers, wait for a tracked event, team notification step | JRN-02, JRN-03 | Verified (PR #25, CI passed: journeys 16 / 16, E2E journey-triggers spec) | journeys, tracking, organization, apps/web, worker | journeys suite (4d), migrations test (0019), E2E `journey-triggers.spec.ts` | ARCHITECTURE §35, EVENT_CATALOG, API, DATABASE_SCHEMA 0019 | Date triggers read the organization's contacts each run (no expression index yet); notifications are email only |
 | Five playbooks (welcome, lead nurture, e-book, re-engagement, webinar), journey report, J4 end to end in the browser | J4 | Verified (PR #26, CI passed: journeys 18 / 18, E2E journey-playbook spec) | journeys, content, apps/web | journeys suite (4d), E2E `journey-playbook.spec.ts` | ARCHITECTURE §36, API | Report tables only (no charts); playbook templates are created before the journey and stay if it fails |
 
-## MVP launch hardening slice — In Progress
+## MVP launch hardening slice — Complete (in-repo work; staging, pen test and legal items wait for approval)
 | Feature | Req | Status | Modules | Tests (written / executed / passed) | Docs | Known limitations |
 |---|---|---|---|---|---|---|
 | Web security headers (CSP, HSTS in production), local ports and setup fixes | — | Verified (PR #27, CI passed: full E2E with the CSP) | apps/web, config | E2E suite | SECURITY, README, DEVELOPER_GUIDE | `script-src` keeps `'unsafe-inline'` (Next.js inline bootstrap) |
@@ -138,5 +138,12 @@ Part 3 (1M-contact load test) imported 1,000,000 contacts and refreshed four seg
 | Backup and restore drill script, first drills | — | Verified (PR #28; drills run locally, see BACKUP_RESTORE) | scripts | drill passed on the e2e and load-test databases (13.2 M rows, restore 76 s) | BACKUP_RESTORE | RDS drill waits for staging (R-08) |
 | Runbooks and production readiness review | — | Done (documents) | docs | — | RUNBOOKS, PRODUCTION_READINESS | Readiness verdict: not ready; blocked items need approval, budget or legal input |
 
-## Phases 5–8 — Not Started
-Landing pages (LP-01), web tracking, Content Studio (CNT-01 P1), Social (SOC-01), AI (AI-01), A/B (CMP-09), attribution (ANL-05), Sales integration (INT-04), hardening. Rows are added when each phase is planned.
+## Phase 5: Landing pages and web tracking — In Progress
+| Feature | Req | Status | Modules | Tests (written / executed / passed) | Docs | Known limitations |
+|---|---|---|---|---|---|---|
+| Landing pages: block editor with a Form block, address and search fields, publish to frozen versions, offline, archive, edit from a version, server-rendered public page with search and sharing tags and a working form | LP-01 | Verified (PR #29, CI passed) | content-model, content, apps/web | content-model page 6 / 6 / 6; API pages 8 / 8 / 8, isolation (new routes) passed; E2E `landing-pages.spec.ts` passed locally | ARCHITECTURE §37, API, DATABASE_SCHEMA 0021, content README | Pages on the platform address only (custom domains in 5c); no page analytics yet (5b); no page templates beyond the starter page |
+| Landing page analytics without cookies: views, visitors, sources, submissions on the page, conversion | LP-01, ANL-03 | Verified (PR #29, CI passed) | content, forms, worker, apps/web | API pages (analytics) 9 / 9 / 9; E2E `landing-pages.spec.ts` (analytics tab) passed locally | ARCHITECTURE §37, API, DATABASE_SCHEMA 0022 | Day-level counts only; a visitor on two days counts twice by design |
+| Website tracking snippet with consent mode (opt-in default, opt-out, GPC/DNT), tracking sites in Settings, page views and custom events on the timeline, visitors linked by VEYRA forms | LP-01, ANL-03 | Verified (PR #29, CI passed) | tracking, forms, apps/web | API tracking-sites 6 / 6 / 6, isolation (new routes) passed; E2E `website-tracking.spec.ts` passed locally | ARCHITECTURE §37, API, DATABASE_SCHEMA 0023, tracking README | Browser events do not start journeys yet; no consent banner is provided (the customer's own banner calls the snippet) |
+
+## Phases 6–8 — Not Started
+Content Studio (CNT-01 P1), Social (SOC-01), AI (AI-01), A/B (CMP-09), attribution (ANL-05), Sales integration (INT-04), hardening. Rows are added when each phase is planned.

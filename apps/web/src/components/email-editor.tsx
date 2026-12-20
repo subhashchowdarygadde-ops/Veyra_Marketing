@@ -22,6 +22,7 @@ import {
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import {
+  BLOCK_TARGETS,
   FONT_STACKS,
   VARIABLES,
   customFieldPath,
@@ -31,6 +32,7 @@ import {
   type Block,
   type BlockType,
   type BrandKit,
+  type ContentTarget,
   type EmailDocument,
   type FontKey,
   type Section,
@@ -46,6 +48,7 @@ import {
   type ContentIssue,
   type CustomField,
   type EmailPreview,
+  type Form,
   type SavedSection,
 } from "@/lib/api";
 import { useAction } from "@/lib/use-async";
@@ -74,6 +77,7 @@ const BLOCK_LABELS: Record<BlockType, string> = {
   spacer: "Spacer",
   html: "Custom HTML",
   footer: "Footer",
+  form: "Form",
 };
 const PALETTE: BlockType[] = [
   "heading",
@@ -84,6 +88,7 @@ const PALETTE: BlockType[] = [
   "divider",
   "spacer",
   "footer",
+  "form",
   "html",
 ];
 const FONT_LABELS: Record<FontKey, string> = {
@@ -149,6 +154,8 @@ export function EmailEditor({
   kit,
   issues,
   readOnly,
+  target = "email",
+  preview,
 }: {
   value: EditorValue;
   onChange: (v: EditorValue) => void;
@@ -156,7 +163,13 @@ export function EmailEditor({
   kit: BrandKit;
   issues: ContentIssue[];
   readOnly: boolean;
+  /** Emails (subject, preview text, footer) or landing pages (forms, wider layouts, no personalization). */
+  target?: ContentTarget;
+  /** Replaces the email preview (landing pages show their own). */
+  preview?: ReactNode;
 }) {
+  const noun = target === "email" ? "email" : "page";
+  const palette = PALETTE.filter((t) => BLOCK_TARGETS[t].includes(target));
   const [selection, setSelection] = useState<Selection | null>(null);
   const [tab, setTab] = useState<"design" | "preview">("design");
   const doc = value.document;
@@ -249,39 +262,41 @@ export function EmailEditor({
 
   return (
     <div className="email-editor">
-      <div className="grid-2">
-        <Field
-          label="Subject line"
-          name="subject"
-          hint="Up to 200 characters. Personalise with Insert variable."
-        >
-          <div className="row">
+      {target === "email" && (
+        <div className="grid-2">
+          <Field
+            label="Subject line"
+            name="subject"
+            hint="Up to 200 characters. Personalise with Insert variable."
+          >
+            <div className="row">
+              <input
+                id="subject"
+                value={value.subject}
+                maxLength={200}
+                disabled={readOnly}
+                onChange={(e) => onChange({ ...value, subject: e.target.value })}
+              />
+              {!readOnly && (
+                <VariablePicker
+                  label="Insert variable into subject"
+                  variables={variables}
+                  onPick={(v) => onChange({ ...value, subject: `${value.subject}${v}` })}
+                />
+              )}
+            </div>
+          </Field>
+          <Field label="Preview text" name="preheader" hint="Shown after the subject in most inboxes.">
             <input
-              id="subject"
-              value={value.subject}
+              id="preheader"
+              value={value.preheader}
               maxLength={200}
               disabled={readOnly}
-              onChange={(e) => onChange({ ...value, subject: e.target.value })}
+              onChange={(e) => onChange({ ...value, preheader: e.target.value })}
             />
-            {!readOnly && (
-              <VariablePicker
-                label="Insert variable into subject"
-                variables={variables}
-                onPick={(v) => onChange({ ...value, subject: `${value.subject}${v}` })}
-              />
-            )}
-          </div>
-        </Field>
-        <Field label="Preview text" name="preheader" hint="Shown after the subject in most inboxes.">
-          <input
-            id="preheader"
-            value={value.preheader}
-            maxLength={200}
-            disabled={readOnly}
-            onChange={(e) => onChange({ ...value, preheader: e.target.value })}
-          />
-        </Field>
-      </div>
+          </Field>
+        </div>
+      )}
 
       <IssueList issues={issues} onGo={(path) => setSelection(selectionForPath(doc, path))} />
 
@@ -300,16 +315,16 @@ export function EmailEditor({
       </div>
 
       {tab === "preview" ? (
-        <PreviewPanel value={value} brandId={brandId} />
+        (preview ?? <PreviewPanel value={value} brandId={brandId} />)
       ) : (
         <DndContext sensors={sensors} collisionDetection={collision} onDragEnd={onDragEnd}>
           <div className="editor-grid">
             {!readOnly && (
               <aside className="editor-palette" aria-label="Add content">
                 <h2>Blocks</h2>
-                <p className="small muted">Drag into the email, or click to add after the selected block.</p>
+                <p className="small muted">Drag into the {noun}, or click to add after the selected block.</p>
                 <div className="palette-items">
-                  {PALETTE.map((t) => (
+                  {palette.map((t) => (
                     <PaletteItem key={t} type={t} onAdd={() => insertBlock(t)} />
                   ))}
                 </div>
@@ -323,7 +338,7 @@ export function EmailEditor({
                 </div>
                 <SavedSections brandId={brandId} onInsert={(s) => addSection(1, s)} />
                 <button className="btn btn-ghost btn-sm" onClick={() => setSelection({ kind: "settings" })}>
-                  Email settings
+                  {target === "email" ? "Email settings" : "Page settings"}
                 </button>
               </aside>
             )}
@@ -477,13 +492,15 @@ export function EmailEditor({
                 />
               ) : selection?.kind === "settings" ? (
                 <SettingsPanel
+                  target={target}
                   settings={doc.settings}
                   readOnly={readOnly}
                   onChange={(settings) => setDoc((d) => void (d.settings = settings))}
                 />
               ) : (
                 <p className="small muted">
-                  Select a block or a section to edit it, or open Email settings for width, colours and font.
+                  Select a block or a section to edit it, or open {target === "email" ? "Email" : "Page"}{" "}
+                  settings for width, colours and font.
                 </p>
               )}
             </aside>
@@ -663,6 +680,12 @@ function BlockSummary({ block: b, kit }: { block: Block; kit: BrandKit }) {
       return (
         <div className="small muted" style={{ textAlign: b.align }}>
           {b.text ? `${b.text} · ` : ""}Brand footer and address · Unsubscribe · Manage preferences
+        </div>
+      );
+    case "form":
+      return (
+        <div className="canvas-form" style={{ textAlign: b.align }}>
+          <span className="small muted">{b.form_id ? "Form: shown here on the page" : "No form chosen"}</span>
         </div>
       );
   }
@@ -930,6 +953,15 @@ function BlockPanel({
           />
         </Field>
       )}
+      {block.type === "form" && (
+        <FormChooser
+          brandId={brandId}
+          value={block.form_id}
+          readOnly={readOnly}
+          onChange={(form_id) => onChange({ ...block, form_id })}
+          align={align}
+        />
+      )}
       {block.type === "footer" && (
         <>
           <p className="small muted">
@@ -949,6 +981,58 @@ function BlockPanel({
         </>
       )}
     </div>
+  );
+}
+
+/** Published forms of the page's brand; visitors fill in the chosen one on the page. */
+function FormChooser({
+  brandId,
+  value,
+  readOnly,
+  onChange,
+  align,
+}: {
+  brandId: string;
+  value: string | null;
+  readOnly: boolean;
+  onChange: (id: string | null) => void;
+  align: ReactNode;
+}) {
+  const [forms, setForms] = useState<Form[] | null>(null);
+  useEffect(() => {
+    void get<Form[]>("/forms").then(
+      (all) => setForms(all.filter((f) => f.brand_id === brandId && f.status === "published")),
+      () => setForms([]),
+    );
+  }, [brandId]);
+  return (
+    <>
+      <Field
+        label="Form"
+        name="block-form"
+        hint="Published forms of this page's brand. Visitors fill it in on the page."
+      >
+        <select
+          id="block-form"
+          value={value ?? ""}
+          disabled={readOnly || forms === null}
+          onChange={(e) => onChange(e.target.value || null)}
+        >
+          <option value="">{forms === null ? "Loading…" : "Choose a form"}</option>
+          {forms?.map((f) => (
+            <option key={f.id} value={f.id}>
+              {f.name}
+            </option>
+          ))}
+        </select>
+      </Field>
+      {forms?.length === 0 && (
+        <p className="small muted">
+          This brand has no published forms yet. Create and publish one under Forms first.
+        </p>
+      )}
+      {align}
+    </>
   );
 }
 
@@ -1050,27 +1134,40 @@ function SectionPanel({
 }
 
 function SettingsPanel({
+  target,
   settings,
   readOnly,
   onChange,
 }: {
+  target: ContentTarget;
   settings: EmailDocument["settings"];
   readOnly: boolean;
   onChange: (s: EmailDocument["settings"]) => void;
 }) {
+  const max = target === "email" ? 800 : 1200;
+  const fallback = target === "email" ? 600 : 960;
   return (
     <div className="stack">
-      <h2>Email settings</h2>
-      <Field label="Width in pixels" name="settings-width" hint="480 to 800; 600 suits most inboxes.">
+      <h2>{target === "email" ? "Email settings" : "Page settings"}</h2>
+      <Field
+        label={target === "email" ? "Width in pixels" : "Content width in pixels"}
+        name="settings-width"
+        hint={
+          target === "email" ? "480 to 800; 600 suits most inboxes." : "480 to 1200; 960 suits most pages."
+        }
+      >
         <input
           id="settings-width"
           type="number"
           min={480}
-          max={800}
+          max={max}
           value={settings.width}
           disabled={readOnly}
           onChange={(e) =>
-            onChange({ ...settings, width: Math.max(480, Math.min(800, Number(e.target.value) || 600)) })
+            onChange({
+              ...settings,
+              width: Math.max(480, Math.min(max, Number(e.target.value) || fallback)),
+            })
           }
         />
       </Field>

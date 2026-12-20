@@ -310,6 +310,33 @@ All need `developers.manage` on all brands.
 | GET | `/home/kpis?days=7\|30\|90` | KPI strip (default 30 days): each `key`, `label`, `value`, `previous` (the period before), `format` (count, rate), `definition`, `available` |
 | GET | `/home/upcoming` | `scheduled` (next 10) and `in_review` campaigns of the caller's brands, with brand names |
 
+### Landing pages (Phase 5 slice 5a, built)
+
+Permissions: `forms.read` to read, `forms.write` to change and publish. Pages belong to a brand; members without access to it get 404.
+
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/landing-pages` | `?brand_id=`, `?include_archived=true`; each with `status` (draft, published, unpublished, archived), `has_changes`, `issue_count` and `public_url` |
+| POST | `/landing-pages` | `{ name, brand_id, slug?, title? }` → 201. Starts from the brand's starter page; the address (`slug`) comes from the name unless given; `409` (field `slug`) when another live page of the organization uses it. At most 500 pages |
+| GET / PATCH | `/landing-pages/{id}` | GET includes `document`, `issues: [{ path, message }]` and `published_version`. PATCH `{ name?, slug?, title? (≤ 70), description? (≤ 300), og_image_file_id?, canonical_url? (https), noindex?, document?, version? }`; `409` on a stale `version`. Saving with issues is allowed |
+| POST | `/landing-pages/{id}/publish` | Renders the working copy and makes it live as a new version; `422` with the issues as `details` while there are any |
+| POST | `/landing-pages/{id}/unpublish`, `/archive`, `/restore` | Offline (versions kept), archived (frees the address), back as offline |
+| GET | `/landing-pages/{id}/versions` | Published versions, newest first, with `live` |
+| POST | `/landing-pages/{id}/versions/{versionId}/restore` | Copies the version's content and search fields into the working copy (not published) |
+| GET | `/landing-pages/{id}/report?days=7\|30\|90` | `totals` { views, visitors, submissions, conversion_rate }, `by_day`, top 10 `sources` and the `definitions` of each number; days in the organization's time zone |
+| POST | `/landing-page-preview` | `{ brand_id, document }` → `{ html, issues }`; nothing is stored |
+| GET | `/public/pages/{organization slug}/{page slug}` | Public, no credentials. The live version: `title`, `description`, `og_image_url`, `canonical_url`, `noindex`, `html` (rendered and sanitised), `forms` (public keys), `brand_name`, `url`, `id`. `404` when there is no live page |
+| POST | `/public/pages/{organization slug}/{page slug}/view` | Public. `{ referrer?, utm_source? }` → 204. Sent by the live page in the visitor's browser; counted without cookies; crawlers and link previews are ignored |
+
+### Website tracking (Phase 5b; permission `developers.manage`)
+| Method | Path | Notes |
+|---|---|---|
+| GET / POST | `/tracking-sites` | POST `{ name, allowed_origins: ["https://www.example.com"], consent_mode?: opt_in \| opt_out }` → 201 with `public_key`. Addresses are reduced to scheme and host; `422` per address otherwise; `409` on a taken name |
+| GET / PATCH / DELETE | `/tracking-sites/{id}` | PATCH `{ name?, allowed_origins?, consent_mode?, status?: active \| disabled }` |
+| POST (and OPTIONS) | `/public/collect/{public key}` | Public, used by `/t.js`. `{ anonymous_id, consent?: "granted", events: [{ type: "page_view", url, title?, referrer? } \| { type: "event", name, properties? }] }` (1–20) → 204. Only from the site's own addresses (CORS and a server check, `403` otherwise); opt-in sites need `consent: "granted"`; nothing is recorded when the browser sends `Sec-GPC: 1`. Page views become `web.page_viewed` with `path`, `title`, the referring host and UTM tags (never the query string); custom names follow the `/track` rules |
+
+`POST /public/forms/{key}/submit` also takes `anonymous_id` (the snippet's visitor id, sent by `embed.js`): the visitor's events are attributed to the contact.
+
 ### Analytics, Home, integrations
 | Method | Path |
 |---|---|

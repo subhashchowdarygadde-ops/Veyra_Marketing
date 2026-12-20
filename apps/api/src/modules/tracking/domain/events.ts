@@ -19,6 +19,7 @@ export const RESERVED_PREFIXES = [
   "campaign.",
   "import.",
   "veyra.",
+  "web.",
 ];
 
 export const LIMITS = {

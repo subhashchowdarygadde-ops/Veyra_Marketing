@@ -14,3 +14,4 @@ export {
 } from "./compile.js";
 export { checkLiquid, isLinkVariable } from "./liquid.js";
 export { sanitizeText, sanitizeCustomHtml } from "./sanitize.js";
+export { validatePage, renderPage, type PageOptions, type PageSeo, type RenderedPage } from "./page.js";

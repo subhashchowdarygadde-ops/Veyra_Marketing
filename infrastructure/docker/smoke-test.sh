@@ -27,10 +27,11 @@ docker run -d --name vm-api --network vm-smoke -p 4000:4000 \
   -e DATABASE_URL="$APP_DB" -e AWS_REGION=ap-south-1 -e CELL_ID=smoke \
   -e SESSION_SECRET="$SESSION_SECRET" -e MFA_ENCRYPTION_KEY="$(openssl rand -base64 32)" \
   -e API_PUBLIC_URL=https://marketing.example.test -e WEB_PUBLIC_URL=https://marketing.example.test \
+  -e PAGES_PUBLIC_URL=https://pages.example.test \
   -e STORAGE_DRIVER=s3 -e S3_BUCKET=smoke-test-bucket veyra-marketing-api >/dev/null
 docker run -d --name vm-worker --network vm-smoke -e DATABASE_URL="$APP_DB" -e EMAIL_TRANSPORT=smtp -e SMTP_URL=smtp://localhost:1025 \
   -e STORAGE_DRIVER=s3 -e S3_BUCKET=smoke-test-bucket -e AWS_REGION=ap-south-1 -e SESSION_SECRET="$SESSION_SECRET" \
-  -e API_PUBLIC_URL=https://marketing.example.test -e WEB_PUBLIC_URL=https://marketing.example.test veyra-marketing-worker >/dev/null
+  -e API_PUBLIC_URL=https://marketing.example.test -e WEB_PUBLIC_URL=https://marketing.example.test -e PAGES_PUBLIC_URL=https://pages.example.test veyra-marketing-worker >/dev/null
 docker run -d --name vm-web --network vm-smoke -p 3000:3000 -e API_INTERNAL_URL=http://vm-api:4000 veyra-marketing-web >/dev/null
 
 for _ in $(seq 1 30); do curl -fs http://localhost:4000/health/ready >/dev/null && break; sleep 2; done

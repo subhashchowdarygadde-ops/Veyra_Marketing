@@ -150,7 +150,12 @@ export async function ownerWithOrg(env: TestEnv, name = "Acme GmbH") {
   const res = await u.client.post("/organizations", { display_name: name, ...ORG });
   expectStatus(res, 201);
   const org = data(res);
-  return { ...u, orgId: org.id as string, defaultBrandId: org.default_brand_id as string };
+  return {
+    ...u,
+    orgId: org.id as string,
+    orgSlug: org.slug as string,
+    defaultBrandId: org.default_brand_id as string,
+  };
 }
 
 /** Invites a new user with a role (by system key) and brand access, and has them accept. */

@@ -87,6 +87,10 @@ beforeAll(async () => {
     await b.client.post("/email-templates", { name: "B template", brand_id: b.defaultBrandId }),
   ).id;
   const template = data(await b.client.get(`/email-templates/${ids.template}`));
+  ids.page = data(await b.client.post("/landing-pages", { name: "B page", brand_id: b.defaultBrandId })).id;
+  ids.site = data(
+    await b.client.post("/tracking-sites", { name: "B site", allowed_origins: ["https://b.example.com"] }),
+  ).id;
   ids.savedSection = data(
     await b.client.post("/saved-sections", {
       name: "B section",
@@ -156,6 +160,12 @@ describe("every route", () => {
     "GET /api/v1/invitations/preview/:token",
     // Public forms and the preference centre: anonymous by design (forms module).
     "GET /api/v1/public/forms/:key",
+    "GET /api/v1/public/pages/:org/:slug",
+    "HEAD /api/v1/public/pages/:org/:slug",
+    "POST /api/v1/public/pages/:org/:slug/view",
+    // Website tracking snippet: a public key and the site's allowed origins (tracking module).
+    "POST /api/v1/public/collect/:key",
+    "OPTIONS /api/v1/public/collect/:key",
     "OPTIONS /api/v1/public/forms/:key",
     "POST /api/v1/public/forms/:key/submit",
     "OPTIONS /api/v1/public/forms/:key/submit",
@@ -213,6 +223,8 @@ describe("every route", () => {
       "/api/v1/forms/": ids.form!,
       "/api/v1/email-templates/": ids.template!,
       "/api/v1/saved-sections/": ids.savedSection!,
+      "/api/v1/landing-pages/": ids.page!,
+      "/api/v1/tracking-sites/": ids.site!,
       "/api/v1/sending-domains/": ids.sendingDomain!,
       "/api/v1/sender-identities/": ids.sender!,
       "/api/v1/messages/": ids.message!,
@@ -231,6 +243,8 @@ describe("every route", () => {
       "PATCH /api/v1/webhook-endpoints/:id": { description: "x" },
       "PATCH /api/v1/forms/:id": { name: "x" },
       "PATCH /api/v1/email-templates/:id": { name: "x" },
+      "PATCH /api/v1/landing-pages/:id": { name: "x" },
+      "PATCH /api/v1/tracking-sites/:id": { name: "x" },
       "PATCH /api/v1/sender-identities/:id": { from_name: "x" },
       "POST /api/v1/captured-emails/:id/simulate": { type: "delivered" },
       "POST /api/v1/email-templates/:id/test-send": {
@@ -251,7 +265,10 @@ describe("every route", () => {
       if (PUBLIC.has(`${r.method} ${r.url}`)) continue;
       const prefix = Object.keys(byPrefix).find((p) => r.url.startsWith(p));
       expect(prefix, `no fixture for ${r.url}`).toBeDefined();
-      const url = r.url.replace("/api/v1", "").replace(":id", byPrefix[prefix!]!);
+      const url = r.url
+        .replace("/api/v1", "")
+        .replace(":id", byPrefix[prefix!]!)
+        .replace(":versionId", "00000000-0000-7000-8000-000000000000");
       const body =
         bodies[`${r.method} ${r.url}`] ??
         (r.method === "PATCH"
@@ -290,6 +307,8 @@ describe("every route", () => {
       "/segments",
       "/event-definitions",
       "/email-templates",
+      "/landing-pages",
+      "/tracking-sites",
       "/saved-sections",
       "/sending-domains",
       "/sender-identities",

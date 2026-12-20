@@ -1026,3 +1026,24 @@ td.break {
 .journey-test {
   max-width: 720px;
 }
+
+/* Landing pages (LP-01): the published page brings its own scoped styles (.vp-*). */
+.canvas-form {
+  border: 2px dashed var(--accent-500);
+  border-radius: var(--radius-lg);
+  padding: 16px;
+}
+.landing-page {
+  margin: 0;
+}
+.landing-form {
+  background: var(--n-0);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  padding: 24px;
+  color: var(--n-900, #111827);
+  font-size: 16px;
+}
+.landing-form h2 {
+  margin-top: 0;
+}

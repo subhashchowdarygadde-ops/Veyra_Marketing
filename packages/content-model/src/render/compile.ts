@@ -130,6 +130,9 @@ export function validateEmail(src: EmailSource, opts: CompileOptions): Issue[] {
       case "footer":
         liquid(path, b.text);
         break;
+      case "form":
+        issues.push({ path, message: "Forms can be used on landing pages only" });
+        break;
       case "divider":
       case "spacer":
         break;
@@ -200,6 +203,8 @@ export async function compileEmail(src: EmailSource, opts: CompileOptions): Prom
         ].filter(Boolean);
         return `<mj-text align="${b.align}" font-size="12px" color="#6b7280">${lines.join("<br />")}</mj-text>`;
       }
+      case "form":
+        return "";
     }
   };
 

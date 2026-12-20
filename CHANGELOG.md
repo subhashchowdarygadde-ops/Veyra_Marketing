@@ -4,6 +4,20 @@ All notable changes to VEYRA Marketing. Format: [Keep a Changelog](https://keepa
 
 ## [Unreleased]
 
+### Added (Phase 5, slice 5b part 2: website tracking)
+- Settings › Website tracking: add your websites and get a snippet (`/t.js`) that records page views and custom events (`veyra("track", …)`) on contacts' timelines. Opt-in consent by default (nothing is sent and no cookie is set until your banner calls `veyra("consent", "granted")`), opt-out where allowed; Global Privacy Control and Do Not Track are always respected; only page paths are kept, never query strings.
+- VEYRA forms on the same site link the anonymous visitor to the contact, so earlier page views join the contact's activity.
+- Migration `0023_browser_tracking`.
+
+### Added (Phase 5, slice 5b part 1: landing page analytics)
+- Analytics tab on each landing page: views, visitors, form submissions sent on the page, conversion rate, by day and by source, counted without cookies. Migration `0022_page_analytics`.
+
+### Added (Phase 5, slice 5a: landing pages)
+- Landing pages under Forms & Pages: built with the email block editor (a Form block, layouts up to 1200 px, no footer or personalization), with address, page title, description, sharing image, canonical address and "don't list in search engines".
+- Publish renders the page once and keeps each publish as a version; edits stay private until the next publish; take a page offline, archive it, or edit from an earlier version.
+- Visitors see the page at `/p/<organization>/<page>`, rendered on the server with search and sharing tags, and sign up on its form.
+- Migration `0021_landing_pages`; `PAGES_PUBLIC_URL` (its own host in production).
+
 ### Added (hardening slice, part 2)
 - Sign-in: a session waiting on its two-step code is signed out after 5 wrong codes; finishing the second factor issues a new session token; a completed password reset cancels the account's other reset links. Migration `0020_auth_hardening`.
 - Worker job `ops:health` (every minute): one JSON line of platform health numbers for alarms, with no customer data.

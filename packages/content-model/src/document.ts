@@ -120,6 +120,11 @@ export const FooterBlock = z
   .object({ ...base, type: z.literal("footer"), text: Short.nullable().optional(), align: Align })
   .strict();
 
+/** A published form, shown in place (landing pages only; emails cannot hold forms). */
+export const FormBlock = z
+  .object({ ...base, type: z.literal("form"), form_id: z.uuid().nullable(), align: Align })
+  .strict();
+
 export const Block = z.discriminatedUnion("type", [
   HeadingBlock,
   TextBlock,
@@ -130,10 +135,30 @@ export const Block = z.discriminatedUnion("type", [
   SpacerBlock,
   HtmlBlock,
   FooterBlock,
+  FormBlock,
 ]);
 export type Block = z.infer<typeof Block>;
 export type BlockType = Block["type"];
 export const BLOCK_TYPES = Block.options.map((o) => o.shape.type.value) as BlockType[];
+
+/** What a document is for. The same blocks serve both, except where BLOCK_TARGETS says otherwise. */
+export type ContentTarget = "email" | "page";
+/**
+ * Where each block can be used: the unsubscribe footer belongs to emails, forms to landing pages.
+ * Validation reports a block used in the wrong place as an issue.
+ */
+export const BLOCK_TARGETS: Record<BlockType, readonly ContentTarget[]> = {
+  heading: ["email", "page"],
+  text: ["email", "page"],
+  button: ["email", "page"],
+  image: ["email", "page"],
+  logo: ["email", "page"],
+  divider: ["email", "page"],
+  spacer: ["email", "page"],
+  html: ["email", "page"],
+  footer: ["email"],
+  form: ["page"],
+};
 
 export const Column = z.object({ id: Id, blocks: z.array(Block).max(LIMITS.blocksPerColumn) }).strict();
 export type Column = z.infer<typeof Column>;
@@ -169,6 +194,12 @@ export const EmailDocument = z
   })
   .strict();
 export type EmailDocument = z.infer<typeof EmailDocument>;
+
+/** Landing pages: the same document with a wider content area (up to 1200 px). */
+export const PageDocument = EmailDocument.extend({
+  settings: DocumentSettings.extend({ width: z.number().int().min(480).max(1200) }),
+}).strict();
+export type PageDocument = z.infer<typeof PageDocument>;
 
 /** Brand kit basics (brands.kit): used for the logo block, footer and default colours. */
 export const BrandKit = z
@@ -241,6 +272,8 @@ export function defaultBlock(type: BlockType, kit: BrandKit = DEFAULT_BRAND_KIT)
       return { id, type, html: "<p>Custom HTML</p>" };
     case "footer":
       return { id, type, text: null, align: "center" };
+    case "form":
+      return { id, type, form_id: null, align: "center" };
   }
 }
 
@@ -275,8 +308,35 @@ export function starterDocument(kit: BrandKit = DEFAULT_BRAND_KIT): EmailDocumen
   };
 }
 
+/** A starting landing page: the logo, a headline with text, and a form. */
+export function starterPage(kit: BrandKit = DEFAULT_BRAND_KIT): PageDocument {
+  return {
+    schema_version: SCHEMA_VERSION,
+    settings: {
+      width: 960,
+      background_color: "#ffffff",
+      content_background_color: "#ffffff",
+      text_color: kit.text_color,
+      link_color: kit.primary_color,
+      font: kit.font,
+    },
+    sections: [
+      // The logo only when the brand has one, so a new page has nothing to fix but its form.
+      ...(kit.logo_file_id ? [newSection(1, [defaultBlock("logo", kit)])] : []),
+      newSection(1, [
+        { ...defaultBlock("heading", kit), text: "A clear promise in one line" } as Block,
+        {
+          ...defaultBlock("text", kit),
+          html: "<p>Say who this is for and what they get. Keep it short: two or three sentences.</p>",
+        } as Block,
+      ]),
+      newSection(1, [defaultBlock("form", kit)]),
+    ],
+  };
+}
+
 /** Every block of a document, with where it is. */
-export function* blocksOf(doc: EmailDocument): Generator<{ block: Block; path: string }> {
+export function* blocksOf(doc: EmailDocument | PageDocument): Generator<{ block: Block; path: string }> {
   for (const [si, s] of doc.sections.entries())
     for (const [ci, c] of s.columns.entries())
       for (const [bi, b] of c.blocks.entries())

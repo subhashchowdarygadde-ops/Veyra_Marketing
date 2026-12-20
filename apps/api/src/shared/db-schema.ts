@@ -570,7 +570,7 @@ export interface ContactEventsTable {
   contact_id: string | null;
   anonymous_id: string | null;
   type: string;
-  source: "api" | "outbox";
+  source: "api" | "outbox" | "browser";
   source_module: string | null;
   properties: Json;
   dedupe_key: string | null;
@@ -587,10 +587,25 @@ export interface AnonymousProfilesTable {
   linked_at: Date | null;
 }
 
+export interface TrackingSitesTable {
+  id: string;
+  organization_id: string;
+  name: string;
+  public_key: string;
+  allowed_origins: string[];
+  consent_mode: Generated<"opt_in" | "opt_out">;
+  status: Generated<"active" | "disabled">;
+  event_count: Generated<string>;
+  last_event_at: Date | null;
+  created_by: string | null;
+  created_at: Generated<Date>;
+  updated_at: Generated<Date>;
+}
+
 export interface EventDefinitionsTable {
   organization_id: string;
   name: string;
-  source: "api" | "outbox";
+  source: "api" | "outbox" | "browser";
   event_count: Generated<string>;
   first_seen_at: Generated<Date>;
   last_seen_at: Generated<Date>;
@@ -632,6 +647,70 @@ export interface EmailTemplatesTable {
   updated_at: Generated<Date>;
 }
 
+export interface LandingPagesTable {
+  id: string;
+  organization_id: string;
+  brand_id: string;
+  name: string;
+  slug: string;
+  status: Generated<"draft" | "published" | "unpublished" | "archived">;
+  title: Generated<string>;
+  description: Generated<string>;
+  og_image_file_id: string | null;
+  canonical_url: string | null;
+  noindex: Generated<boolean>;
+  document: Json;
+  issue_count: Generated<number>;
+  version: Generated<number>;
+  published_version_id: string | null;
+  published_at: NullableTimestamp;
+  has_changes: Generated<boolean>;
+  created_by: string | null;
+  updated_by: string | null;
+  created_at: Generated<Date>;
+  updated_at: Generated<Date>;
+}
+
+export interface LandingPageVersionsTable {
+  id: string;
+  organization_id: string;
+  page_id: string;
+  number: number;
+  document: Json;
+  title: string;
+  description: string;
+  og_image_url: string | null;
+  canonical_url: string | null;
+  noindex: boolean;
+  html: string;
+  form_keys: Generated<string[]>;
+  published_by: string | null;
+  published_at: Generated<Date>;
+}
+
+export interface LandingPageStatsDailyTable {
+  organization_id: string;
+  page_id: string;
+  day: string;
+  views: Generated<number>;
+  visitors: Generated<number>;
+}
+
+export interface LandingPageSourcesDailyTable {
+  organization_id: string;
+  page_id: string;
+  day: string;
+  source: string;
+  views: Generated<number>;
+}
+
+export interface LandingPageVisitorsTable {
+  organization_id: string;
+  page_id: string;
+  day: string;
+  visitor_hash: Buffer;
+}
+
 export interface SavedSectionsTable {
   id: string;
   organization_id: string;
@@ -663,6 +742,7 @@ export interface FormSubmissionsTable {
   data: Json | null;
   utm: Json;
   page_url: string | null;
+  landing_page_id: string | null;
   ip_hash: Buffer | null;
   user_agent: string | null;
   spam_reason: string | null;
@@ -1133,11 +1213,17 @@ export interface Database {
   contact_events: ContactEventsTable;
   anonymous_profiles: AnonymousProfilesTable;
   event_definitions: EventDefinitionsTable;
+  tracking_sites: TrackingSitesTable;
   forms: FormsTable;
   form_versions: FormVersionsTable;
   form_submissions: FormSubmissionsTable;
   double_opt_in_tokens: DoubleOptInTokensTable;
   email_templates: EmailTemplatesTable;
+  landing_pages: LandingPagesTable;
+  landing_page_versions: LandingPageVersionsTable;
+  landing_page_stats_daily: LandingPageStatsDailyTable;
+  landing_page_sources_daily: LandingPageSourcesDailyTable;
+  landing_page_visitors: LandingPageVisitorsTable;
   saved_sections: SavedSectionsTable;
   sending_domains: SendingDomainsTable;
   sender_identities: SenderIdentitiesTable;

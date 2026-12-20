@@ -7,8 +7,11 @@ import { useAction } from "@/lib/use-async";
 
 const UTM = ["utm_source", "utm_medium", "utm_campaign", "utm_term", "utm_content"];
 
-/** Renders a published form for visitors and submits it. Used by the hosted page. */
-export function PublicFormView({ form }: { form: PublicForm }) {
+/**
+ * Renders a published form for visitors and submits it. Used by the hosted page and by landing
+ * pages, which pass their id so their analytics count the submission.
+ */
+export function PublicFormView({ form, landingPageId }: { form: PublicForm; landingPageId?: string }) {
   const [values, setValues] = useState<Record<string, unknown>>({});
   const [done, setDone] = useState<string | null>(null);
   const hp = useRef<HTMLInputElement>(null);
@@ -32,7 +35,8 @@ export function PublicFormView({ form }: { form: PublicForm }) {
         {
           values,
           utm,
-          page_url: document.referrer || window.location.href,
+          page_url: landingPageId ? window.location.href : document.referrer || window.location.href,
+          ...(landingPageId ? { landing_page_id: landingPageId } : {}),
           _hp: hp.current?.value || undefined,
           elapsed_ms: Date.now() - shownAt.current,
         },

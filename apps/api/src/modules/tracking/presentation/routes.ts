@@ -88,7 +88,7 @@ export function trackingRoutes(app: FastifyInstance, s: TrackingServices) {
         params: z.object({ id: z.uuid() }),
         querystring: PageQuery.extend({
           // api: events sent with the tracking API; outbox: activity recorded by VEYRA Marketing.
-          source: z.enum(["api", "outbox"]).optional(),
+          source: z.enum(["api", "outbox", "browser"]).optional(),
           // Comma separated event types.
           types: z
             .string()
