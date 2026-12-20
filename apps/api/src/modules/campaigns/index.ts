@@ -12,3 +12,5 @@ export { DispatchService, DISPATCH_BATCH } from "./application/dispatch-service.
 export type { CampaignPorts, EmailLinks, UsableSender } from "./application/ports.js";
 export { addUtm, canTransition, EXCLUSION_REASONS } from "./domain/campaign.js";
 export { campaignRoutes, type CampaignServices } from "./presentation/routes.js";
+export { createLinkChecker, type LinkChecker } from "./infrastructure/link-checker.js";
+export { classify, contentLinks, type LinkCheck } from "./domain/links.js";

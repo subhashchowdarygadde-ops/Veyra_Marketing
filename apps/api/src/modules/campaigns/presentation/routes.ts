@@ -127,6 +127,17 @@ export function campaignRoutes(app: FastifyInstance, s: CampaignServices) {
     ok(req, await s.campaigns.readiness(await req.tenant(), req.params.id)),
   );
   r.post(
+    "/campaigns/:id/check-links",
+    {
+      schema: {
+        params: IdParam,
+        body: z.object({ fresh: z.boolean().optional() }).strict().optional(),
+      },
+    },
+    async (req) =>
+      ok(req, await s.campaigns.checkLinks(await req.tenant(), req.params.id, { fresh: req.body?.fresh })),
+  );
+  r.post(
     "/campaigns/:id/test-send",
     {
       schema: {

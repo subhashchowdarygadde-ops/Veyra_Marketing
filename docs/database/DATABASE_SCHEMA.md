@@ -165,7 +165,7 @@ Both tables have forced row-level security on `organization_id`. `app_find_file(
 |---|---|---|---|
 | `sending_domains` | messaging | domain (citext), status, dkim_selector, dkim_public_key, dkim_private_key (sealed, AES-256-GCM), mail_from_domain, dkim/mail_from/dmarc_status, check_details, provider_status, last_checked_at, verified_at | Unique per organization |
 | `sender_identities` | messaging | brand_id (null = shared), sending_domain_id, from_name, from_email, reply_to, archived_at | One active address per brand (or shared) |
-| `messages` | messaging | category (marketing, transactional, test), source_type, source_id, contact_id, to_address, sender_identity_id, subject, provider, provider_message_id, status, status_reason, idempotency_key | Unique `(org, idempotency_key)`; unique `(provider, provider_message_id)`. Not partitioned yet: slice 3c partitions it by month before campaign volume |
+| `messages` | messaging | category (marketing, transactional, test), source_type, source_id, contact_id, to_address, sender_identity_id, subject, provider, provider_message_id, status, status_reason, idempotency_key | Unique `(org, idempotency_key)`; unique `(provider, provider_message_id)`. Not partitioned yet: moved to Phase 8 (ARCHITECTURE §31) |
 | `message_payloads` | messaging | message_id, from_header, reply_to, subject, html, text, headers | Rendered content of a queued message; deleted when it is sent (or after 7 days) |
 | `message_events` | messaging | message_id, type, data, occurred_at | queued, accepted, rejected, failed now; delivery events in part 2 |
 | `captured_emails` | messaging | message_id, from_header, to_address, subject, html, text, headers, captured_at | The test inbox; kept 7 days |
@@ -204,6 +204,12 @@ Function `app_find_message_by_provider_id(provider, id)` (SECURITY DEFINER) find
 | `sending_policies.max_per_hour` | messaging | 100 to 1,000,000 or null (no limit) |
 | `campaigns.track_clicks` (default true), `track_opens` (default false), `send_time` (organization, contact_local) | campaigns | |
 | `campaign_recipients.send_at` | campaigns | When the email is due (contact-local sending); partial index (campaign_id, send_at) on pending rows |
+
+### Link checks as built — `database/migrations/0016_link_checks.up.sql` (Phase 3, slice 3d part 5)
+
+| Table | Owner module | Notes |
+|---|---|---|
+| `link_checks` | campaigns | PK (organization_id, url_hash = SHA-256 of the address): url, result (ok, broken, unverified), status, final_url, error, checked_at. Reused for 24 hours; forced row-level security |
 
 ### Send tiers as built — `database/migrations/0015_send_tiers.up.sql` (Phase 3, slice 3d part 4)
 

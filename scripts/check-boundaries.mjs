@@ -59,7 +59,7 @@ const OWNERSHIP = {
     "send_reputation_daily",
     "inbound_webhooks",
   ],
-  campaigns: ["campaign_settings", "campaigns", "campaign_recipients", "campaign_reviews"],
+  campaigns: ["campaign_settings", "campaigns", "campaign_recipients", "campaign_reviews", "link_checks"],
   integrations: ["webhook_endpoints", "webhook_deliveries"],
 };
 /** Reads of another module's tables that are allowed, with the reason. */

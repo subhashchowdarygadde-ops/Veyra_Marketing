@@ -65,7 +65,12 @@ import { SegmentService, segmentationRoutes } from "./modules/segmentation/index
 import { TrackingService, trackingRoutes } from "./modules/tracking/index.js";
 import { FormService, PublicFormService, formsRoutes } from "./modules/forms/index.js";
 import { EmailRendering, TemplateService, contentRoutes } from "./modules/content/index.js";
-import { CampaignService, campaignRoutes } from "./modules/campaigns/index.js";
+import {
+  CampaignService,
+  campaignRoutes,
+  createLinkChecker,
+  type LinkChecker,
+} from "./modules/campaigns/index.js";
 import { createCampaignPorts } from "./campaign-ports.js";
 import {
   DeliveryService,
@@ -103,6 +108,7 @@ export interface AppDeps {
   snsVerifier?: SnsVerifier;
   /** Tests replace the outbound webhook client. */
   webhookSender?: WebhookSender;
+  linkChecker?: LinkChecker;
 }
 
 declare module "fastify" {
@@ -134,6 +140,7 @@ export async function buildApp({
   emailProvider,
   snsVerifier,
   webhookSender,
+  linkChecker,
 }: AppDeps) {
   const app = Fastify({
     logger:
@@ -275,7 +282,12 @@ export async function buildApp({
     rollups: new RollupService(db, clock),
     urls: { web: config.WEB_PUBLIC_URL, api: config.API_PUBLIC_URL, tracking: trackingUrl },
   });
-  const campaigns = new CampaignService(db, clock, campaignPorts);
+  const campaigns = new CampaignService(
+    db,
+    clock,
+    campaignPorts,
+    linkChecker ?? createLinkChecker({ allowPrivate: config.WEBHOOKS_ALLOW_PRIVATE }),
+  );
   const webhooks = new WebhookService(
     db,
     clock,

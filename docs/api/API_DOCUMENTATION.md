@@ -245,6 +245,7 @@ A domain is **verified** when DKIM (`TXT {selector}._domainkey.{domain}`) and th
 | GET / PUT | `/sending/policy` | content.read / channels.manage, all brands | Part 2 adds `max_per_hour` (100 to 1,000,000 or null; left out: unchanged) |
 
 Exclusion reasons: `excluded_audience`, `no_email`, `unsubscribed`, `no_consent`, `suppressed_{hard_bounce|complaint|unsubscribe_all|manual|legal|imported}`, `frequency_cap`, `duplicate_address`; skipped: `cancelled`, `address_changed`, `render_failed`, `campaign_failed`, or an eligibility reason when consent or suppression changed after the snapshot.
+| POST | `/campaigns/{id}/check-links` | campaigns.read | Body `{ fresh? }`. Checks the content's web links (at most 50) and returns each `{ url, result (ok, broken, unverified), status, final_url, error, checked_at, message }`; results are reused for 24 hours unless `fresh`. Broken links appear as the readiness warning `broken_links` |
 
 ### Campaigns and messaging (design, still to build)
 | Method | Path | Notes |
