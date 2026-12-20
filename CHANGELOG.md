@@ -4,6 +4,12 @@ All notable changes to VEYRA Marketing. Format: [Keep a Changelog](https://keepa
 
 ## [Unreleased]
 
+### Added (Phase 6, AI writing assist)
+- "Suggest" in the SMS, WhatsApp and social post editors: three alternatives (rewrite, shorten, fit in one SMS, social post) in an optional tone, which the author can use or ignore. Only the draft text, the brand name and the task are sent to the AI provider, never contacts. Suggestions that add personalization variables or Liquid tags are dropped. Off by default (`AI_PROVIDER=off`): nothing about it is shown until an installation switches on a provider (`AI_PROVIDER=anthropic`, `ANTHROPIC_API_KEY`, `AI_MODEL`, default `claude-opus-5-5`), which needs the product owner's approval of the provider and its cost.
+
+### Added (Phase 6, SMS and WhatsApp part 1: templates and test sends)
+- Content › SMS and WhatsApp: text templates with the same personalization as emails, a live counter (standard or Unicode characters, SMS parts), checks for a missing opt-out in SMS ("Reply STOP"), length limits and unknown variables, a preview with sample values, and WhatsApp category and language. Test sends go to the test inbox, never to a phone: no SMS or WhatsApp provider is connected. Migration `0027_text_templates`.
+
 ### Added (Phase 6, Social part 1: posts, review and calendar)
 - Social: write a post once for LinkedIn, Facebook, Instagram and X with images from the library and an optional link, see each network's character count as you type, fix what breaks a network's rules, plan it on a month calendar in the organization's time zone, and send it for review. Someone else with permission to publish approves it or sends it back with a note; editing an approved post sends it back to draft. Publishing to the networks needs connected accounts and is not available yet: nothing is shown as posted. Migration `0026_social_posts`.
 - The journeys and social permissions can now be given to custom roles and API keys.

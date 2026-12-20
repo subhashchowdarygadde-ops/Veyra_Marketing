@@ -11,6 +11,8 @@
 
 **Owns tables:** `email_templates`, `saved_sections`, `landing_pages`, `landing_page_versions`, `page_domains`. Reads `brands`, `organizations`, `files`, `custom_field_definitions`, `forms` (published forms of a page's brand) and `users` (who published a version), as declared in `scripts/check-boundaries.mjs`.
 
+**Writing assist (AI-01).** `application/assist-service.ts` (`AssistService`, `WritingModel` port), `domain/assist.ts` (tasks, prompt, output filter), `infrastructure/claude-writer.ts` (Claude), `presentation/assist-routes.ts` (`/assist/status`, `/assist/suggestions`). Off unless `AI_PROVIDER` is set.
+
 **Depends on:** `platform` (`FileService.publicImageUrl` for images in emails) and `audience` (`ContactService.get`, through the `PreviewContacts` port, for previews as a contact).
 
 **Permissions:** `content.read`, `content.write` for email content; `forms.read`, `forms.write` for landing pages (Forms & Pages). The brand kit (`PUT /brands/{id}/kit`, `brand_kit.manage`) lives in `organization`.

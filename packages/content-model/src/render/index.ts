@@ -12,6 +12,6 @@ export {
   type Issue,
   type PersonalizationInput,
 } from "./compile.js";
-export { checkLiquid, isLinkVariable } from "./liquid.js";
+export { checkLiquid, isLinkVariable, renderLiquid } from "./liquid.js";
 export { sanitizeText, sanitizeCustomHtml } from "./sanitize.js";
 export { validatePage, renderPage, type PageOptions, type PageSeo, type RenderedPage } from "./page.js";

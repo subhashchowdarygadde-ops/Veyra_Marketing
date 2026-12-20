@@ -12,7 +12,9 @@
 | Ops | `ops/resume-sending.ts`: operators resume sending after an automatic pause |
 | Tests | `apps/api/test/messaging.test.ts`, `delivery.test.ts`, `tenant-isolation.test.ts`, `apps/worker/test/tasks.test.ts`, `apps/web/e2e/sending.spec.ts` |
 
-**Owns tables:** `sending_domains`, `sender_identities`, `messages`, `message_payloads`, `message_events`, `captured_emails`, `tracked_links`, `link_clicks`, `source_metrics`, `sending_policies`, `send_reputation_daily`, `inbound_webhooks`. Reads `contacts` and `organizations` (time zones for quiet hours).
+**Owns tables:** `sending_domains`, `sender_identities`, `messages`, `message_payloads`, `message_events`, `captured_emails`, `text_templates`, `captured_texts`, `tracked_links`, `link_clicks`, `source_metrics`, `sending_policies`, `send_reputation_daily`, `inbound_webhooks`. Reads `contacts` and `organizations` (time zones for quiet hours), `brands` and `custom_field_definitions` (text templates).
+
+**SMS and WhatsApp (Phase 6).** `application/text-service.ts` (`TextService`) and `presentation/text-routes.ts`: text templates checked by `domain/texts.ts` (SMS parts, opt-out, WhatsApp length), previews, and test sends kept in `captured_texts`. No SMS or WhatsApp provider is connected, so nothing reaches a phone.
 
 **Depends on (ports, wired in `app.ts`):** `content` (rendered template for a test), `organization` (member addresses), `consent` (hard suppression; suppression on bounces and complaints).
 

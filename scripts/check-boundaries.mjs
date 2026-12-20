@@ -63,6 +63,8 @@ const OWNERSHIP = {
     "message_payloads",
     "message_events",
     "captured_emails",
+    "text_templates",
+    "captured_texts",
     "tracked_links",
     "link_clicks",
     "source_metrics",
@@ -114,6 +116,8 @@ const ALLOWED_READS = {
   messaging: {
     organizations: "quiet hours use the organization's time zone when the contact has none",
     contacts: "quiet hours use the contact's time zone",
+    brands: "text templates belong to an active brand; previews use its name",
+    custom_field_definitions: "text templates may read the organization's custom fields",
   },
   campaigns: {
     lists: "the audience may only name lists of the campaign's brand or shared ones",

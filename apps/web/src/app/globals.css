@@ -1162,3 +1162,41 @@ td.break {
 .social-approved {
   border-left-color: #12b76a;
 }
+
+/* SMS and WhatsApp previews (Phase 6) */
+.text-bubble {
+  display: block;
+  white-space: pre-wrap;
+  word-break: break-word;
+  background: #f2f4f7;
+  border-radius: 12px;
+  padding: 10px 12px;
+  max-width: 420px;
+  font-size: 0.9rem;
+}
+
+/* Writing assist (Phase 6) */
+.assist {
+  border: 1px dashed var(--border, #d0d5dd);
+  border-radius: 8px;
+  padding: 8px;
+  margin: 8px 0;
+}
+.assist-list {
+  list-style: none;
+  padding: 0;
+  margin: 8px 0 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.assist-list li {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  justify-content: space-between;
+  background: #f9fafb;
+  border-radius: 6px;
+  padding: 6px 8px;
+  white-space: pre-wrap;
+}

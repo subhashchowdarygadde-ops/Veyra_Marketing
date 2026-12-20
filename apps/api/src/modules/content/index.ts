@@ -27,3 +27,7 @@ export {
 } from "./application/page-domain-service.js";
 export { EmailRendering, formatAddress, type PreparedEmail } from "./application/rendering.js";
 export { contentRoutes, publicPageRoutes, type ContentServices } from "./presentation/routes.js";
+export { AssistService, type WritingModel, type WritingResult } from "./application/assist-service.js";
+export { assistRoutes } from "./presentation/assist-routes.js";
+export { ClaudeWriter } from "./infrastructure/claude-writer.js";
+export { acceptSuggestions, assistPrompt, ASSIST_TASKS, type AssistTask } from "./domain/assist.js";

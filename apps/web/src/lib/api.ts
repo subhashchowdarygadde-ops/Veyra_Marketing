@@ -1296,3 +1296,42 @@ export interface SocialPost {
 export interface SocialPostDetail extends SocialPost {
   issues: ErrorDetail[];
 }
+
+// ----- text messages -----
+export type TextChannel = "sms" | "whatsapp";
+export interface TextLength {
+  encoding: "gsm7" | "ucs2";
+  units: number;
+  parts: number;
+  remaining: number;
+}
+export interface TextTemplate {
+  id: string;
+  brand_id: string;
+  channel: TextChannel;
+  name: string;
+  body: string;
+  whatsapp_category: "marketing" | "utility" | null;
+  language: string;
+  issue_count: number;
+  archived_at: string | null;
+  version: number;
+  created_at: string;
+  updated_at: string;
+}
+export interface TextEvaluation {
+  issues: ErrorDetail[];
+  text: string;
+  length: TextLength;
+}
+export type TextTemplateDetail = TextTemplate & TextEvaluation;
+export interface CapturedText {
+  id: string;
+  template_id: string | null;
+  channel: TextChannel;
+  to_phone: string;
+  body: string;
+  encoding: "gsm7" | "ucs2" | null;
+  parts: number | null;
+  captured_at: string;
+}

@@ -90,5 +90,6 @@ export const CONTENT = [
   { slug: "saved-sections", label: "Saved sections" },
   { slug: "assets", label: "Assets" },
   { slug: "brand-kits", label: "Brand kits" },
+  { slug: "text-messages", label: "SMS and WhatsApp" },
   { slug: "test-inbox", label: "Test inbox" },
 ];

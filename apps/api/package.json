@@ -21,6 +21,7 @@
     "ops:set-send-tier": "tsx ops/set-send-tier.ts"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.23.0",
     "@aws-sdk/client-s3": "^3.1192.0",
     "@aws-sdk/client-sesv2": "^3.1193.0",
     "@aws-sdk/lib-storage": "^3.1192.0",

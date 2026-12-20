@@ -205,6 +205,13 @@ Function `app_find_message_by_provider_id(provider, id)` (SECURITY DEFINER) find
 | `campaigns.track_clicks` (default true), `track_opens` (default false), `send_time` (organization, contact_local) | campaigns | |
 | `campaign_recipients.send_at` | campaigns | When the email is due (contact-local sending); partial index (campaign_id, send_at) on pending rows |
 
+### SMS and WhatsApp templates — `database/migrations/0027_text_templates.up.sql` (Phase 6)
+
+| Table | Owner | Notes |
+|---|---|---|
+| `text_templates` | messaging | `brand_id`, `channel` (sms, whatsapp), `name` (unique per brand and channel among active ones, case ignored), `body` (≤ 2,000), `whatsapp_category` (set exactly for WhatsApp), `language`, `issue_count`, `archived_at`, `version`. At most 1,000 per organization |
+| `captured_texts` | messaging | Test sends: `template_id` (set null when deleted), `channel`, `to_phone` (E.164), the rendered `body`, `encoding` and `parts` (SMS). Deleted after 7 days by `app_messaging_cleanup()` |
+
 ### Social posts — `database/migrations/0026_social_posts.up.sql` (Phase 6, SOC-01)
 
 | Table | Owner | Notes |

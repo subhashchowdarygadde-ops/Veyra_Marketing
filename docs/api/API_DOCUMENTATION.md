@@ -339,6 +339,22 @@ Permissions: `forms.read` to read, `forms.write` to change and publish. Pages be
 | PATCH | `/assets/{file id}` | `{ name?, alt_text?, tags?, folder_id? }`. Tags are lower-cased and de-duplicated |
 | DELETE | `/assets/{file id}` | `409` with one detail per place that uses the file; otherwise the file is deleted |
 
+### Writing assist (Phase 6, AI-01; status `content.read`, suggestions `content.write`)
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/assist/status` | `{ available, tasks }`. `available` is false unless the installation has an AI provider switched on |
+| POST | `/assist/suggestions` | `{ task (rewrite\|shorten\|subject_lines\|sms\|social), text (≤ 5,000), brand_id, tone? (friendly\|professional\|playful\|urgent), language? }` → `{ suggestions (≤ 3), message? }`. `503` when switched off or the provider fails; 20 a minute. Only the text, brand name and task are sent to the provider |
+
+### SMS and WhatsApp templates (Phase 6; read `content.read`, change and test `content.write`)
+| Method | Path | Notes |
+|---|---|---|
+| GET / POST | `/text-templates` | GET `?channel (sms\|whatsapp)&brand_id&archived=true`. POST `{ brand_id, channel, name, body?, whatsapp_category? (marketing\|utility, WhatsApp only), language? (en, pt_BR …) }` → 201. Names are unique per brand and channel |
+| GET / PATCH | `/text-templates/{id}` | Adds `issues`, `text` (rendered with sample values) and `length` `{ encoding: gsm7\|ucs2, units, parts, remaining }`. PATCH `{ name?, body?, whatsapp_category?, language?, version? }` |
+| POST | `/text-templates/{id}/archive`, `/restore` | |
+| POST | `/text-templates/{id}/test-send` | `{ to_phone }` in E.164. `422` while the template has issues. Kept in the test inbox (`delivered: false`); at most 50 an hour per organization |
+| POST | `/text-preview` | `{ brand_id, channel, body }` → `{ issues, text, length }`; nothing is stored |
+| GET | `/captured-texts` | Test texts of the last 7 days, newest first, cursor paginated |
+
 ### Social posts (Phase 6, SOC-01; read `social.read`, write `social.write`, approve `social.publish`)
 | Method | Path | Notes |
 |---|---|---|
