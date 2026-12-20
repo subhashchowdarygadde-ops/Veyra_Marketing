@@ -3,7 +3,7 @@
  * VEYRA Marketing form embed. Usage:
  *   <div data-veyra-form="PUBLIC_KEY"></div>
  *   <script src="https://<your VEYRA address>/embed.js" async></script>
- * No frames and no cookies. Text from the form is set with textContent only, never as HTML.
+ * No frames, and it sets no cookies (it reads the tracking snippet's visitor id if there is one). Text from the form is set with textContent only, never as HTML.
  * The API answers only for sites listed on the form (CORS and a server-side origin check).
  */
 (function () {
@@ -32,6 +32,12 @@
         return json.data;
       });
     });
+  }
+
+  /** The visitor id of the VEYRA tracking snippet (t.js), set only when the visitor allowed tracking. */
+  function visitorId() {
+    var m = document.cookie.match(/(?:^|;\s*)_vm_aid=([A-Za-z0-9_-]{16,64})/);
+    return m ? m[1] : undefined;
   }
 
   function render(root, key, form) {
@@ -145,6 +151,7 @@
         page_url: window.location.href.slice(0, 2000),
         _hp: hp.value || undefined,
         elapsed_ms: Date.now() - shownAt,
+        anonymous_id: visitorId(),
       })
         .then(function (res) {
           if (res.redirect_url && res.status === "accepted") return window.location.assign(res.redirect_url);

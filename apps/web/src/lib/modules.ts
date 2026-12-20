@@ -37,7 +37,7 @@ export const MODULES: ModuleDef[] = [
     slug: "forms-pages",
     label: "Forms & Pages",
     phase: null,
-    summary: "Sign-up forms and submissions now; landing pages arrive in Phase 5.",
+    summary: "Sign-up forms, their submissions, and landing pages.",
   },
   { slug: "social", label: "Social", phase: "Phase 6", summary: "Plan, schedule and publish social posts." },
   {
@@ -55,6 +55,7 @@ export const SETTINGS = [
   { slug: "roles", label: "Roles" },
   { slug: "api-keys", label: "API keys" },
   { slug: "webhooks", label: "Webhooks" },
+  { slug: "website-tracking", label: "Website tracking" },
   { slug: "contact-fields", label: "Contact fields" },
   { slug: "subscription-topics", label: "Subscription topics" },
   { slug: "sending-domains", label: "Sending domains" },

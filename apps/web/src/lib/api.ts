@@ -1,4 +1,4 @@
-import type { BrandKit, EmailDocument, Section } from "@veyra-marketing/content-model";
+import type { BrandKit, EmailDocument, PageDocument, Section } from "@veyra-marketing/content-model";
 
 /**
  * Browser client for the VEYRA Marketing API (same origin, /api/v1). Sends the CSRF header that the
@@ -459,7 +459,7 @@ export interface SegmentEstimate {
 export interface TimelineEntry {
   id: string;
   type: string;
-  source: "api" | "outbox";
+  source: "api" | "outbox" | "browser";
   source_module: string | null;
   properties: Record<string, unknown>;
   anonymous_id: string | null;
@@ -614,6 +614,58 @@ export interface EmailPreview {
   html: string | null;
   text: string | null;
 }
+export interface LandingPageSummary {
+  id: string;
+  brand_id: string;
+  name: string;
+  slug: string;
+  status: "draft" | "published" | "unpublished" | "archived";
+  title: string;
+  issue_count: number;
+  has_changes: boolean;
+  published_at: string | null;
+  version: number;
+  updated_at: string;
+  public_url: string;
+}
+export interface LandingPage extends LandingPageSummary {
+  description: string;
+  og_image_file_id: string | null;
+  canonical_url: string | null;
+  noindex: boolean;
+  document: PageDocument;
+  issues: ContentIssue[];
+  published_version: number | null;
+}
+export interface LandingPageReport {
+  days: number;
+  from: string;
+  totals: { views: number; visitors: number; submissions: number; conversion_rate: number | null };
+  by_day: { day: string; views: number; visitors: number; submissions: number }[];
+  sources: { source: string; views: number }[];
+  definitions: Record<"views" | "visitors" | "submissions" | "conversion_rate", string>;
+}
+export interface LandingPageVersion {
+  id: string;
+  number: number;
+  title: string;
+  published_at: string;
+  published_by_name: string | null;
+  live: boolean;
+}
+export interface PublicLandingPage {
+  id: string;
+  title: string;
+  description: string;
+  og_image_url: string | null;
+  canonical_url: string | null;
+  noindex: boolean;
+  html: string;
+  forms: string[];
+  brand_name: string;
+  url: string;
+}
+
 export interface SavedSection {
   id: string;
   brand_id: string;
@@ -1137,4 +1189,17 @@ export interface JourneyReport {
     open_rate: number | null;
     click_rate: number | null;
   }[];
+}
+
+export interface TrackingSite {
+  id: string;
+  name: string;
+  public_key: string;
+  allowed_origins: string[];
+  consent_mode: "opt_in" | "opt_out";
+  status: "active" | "disabled";
+  event_count: string;
+  last_event_at: string | null;
+  created_at: string;
+  updated_at: string;
 }

@@ -1,9 +1,9 @@
 import type { Task } from "graphile-worker";
 
 /**
- * maintenance:cleanup (hourly): removes expired sessions, used or expired one-time tokens, and
- * idempotency keys older than 24 hours. Only global tables and a SECURITY DEFINER function are
- * touched, so no tenant context is needed.
+ * maintenance:cleanup (hourly): removes expired sessions, used or expired one-time tokens,
+ * idempotency keys older than 24 hours and landing page visitor hashes of past days. Only global
+ * tables and SECURITY DEFINER functions are touched, so no tenant context is needed.
  */
 export const MAINTENANCE_TASK = "maintenance:cleanup";
 
@@ -16,6 +16,8 @@ export const maintenanceTask: Task = async (_payload, helpers) => {
     const idem = await c.query<{ n: number }>(
       "SELECT app_purge_expired_idempotency(now() - interval '24 hours') AS n",
     );
+    // Landing page visitor hashes are only kept for their day (any time zone's today is >= yesterday UTC).
+    await c.query("SELECT app_purge_page_visitors((now() AT TIME ZONE 'UTC')::date - 1)");
     return {
       sessions: sessions.rowCount ?? 0,
       tokens: tokens.rowCount ?? 0,

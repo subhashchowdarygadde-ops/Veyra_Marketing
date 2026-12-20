@@ -195,7 +195,7 @@ export class TrackingService {
   async timeline(
     ctx: TenantContext,
     contactId: string,
-    q: { limit: number; cursor?: string; types?: string[]; source?: "api" | "outbox" },
+    q: { limit: number; cursor?: string; types?: string[]; source?: "api" | "outbox" | "browser" },
   ) {
     requirePermission(ctx, "contacts.read");
     const cursor = decodeCursor(q.cursor);

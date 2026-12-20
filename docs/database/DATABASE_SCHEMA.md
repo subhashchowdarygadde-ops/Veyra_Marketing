@@ -205,6 +205,32 @@ Function `app_find_message_by_provider_id(provider, id)` (SECURITY DEFINER) find
 | `campaigns.track_clicks` (default true), `track_opens` (default false), `send_time` (organization, contact_local) | campaigns | |
 | `campaign_recipients.send_at` | campaigns | When the email is due (contact-local sending); partial index (campaign_id, send_at) on pending rows |
 
+### Website tracking — `database/migrations/0023_browser_tracking.up.sql` (Phase 5, slice 5b)
+
+| Table | Owner | Notes |
+|---|---|---|
+| `tracking_sites` | tracking | name (unique per organization, case ignored), `public_key` (`vms_…`, not a secret), `allowed_origins` (1–20, scheme and host only), `consent_mode` opt_in (default) or opt_out, `status` active or disabled, `event_count`, `last_event_at`. At most 50 per organization |
+| `contact_events.source`, `event_definitions.source` | tracking | Now also `browser` (sent by the snippet) |
+
+`app_find_tracking_site(key)` (SECURITY DEFINER, ids and settings only) finds the site behind a snippet key for the public collect endpoint.
+
+### Landing page analytics — `database/migrations/0022_page_analytics.up.sql` (Phase 5, slice 5b)
+
+| Table | Owner | Notes |
+|---|---|---|
+| `landing_page_stats_daily` | content | Views and visitors per page and day (organization time zone) |
+| `landing_page_sources_daily` | content | Views per page, day and source (UTM source, referring site or `direct`) |
+| `landing_page_visitors` | content | Today's 16-byte visitor hashes only (deleted by `app_purge_page_visitors`, hourly) |
+| `form_submissions.landing_page_id` | forms | The landing page a submission was sent on (no foreign key: written by the forms module from the browser's request) |
+
+### Landing pages — `database/migrations/0021_landing_pages.up.sql` (Phase 5, slice 5a)
+
+| Table | Owner | Notes |
+|---|---|---|
+| `landing_pages` | content | One brand; `slug` unique per organization among pages that are not archived; `status` draft, published, unpublished, archived; search fields (`title` ≤ 70, `description` ≤ 300, `og_image_file_id`, `canonical_url` https only, `noindex`); the working `document`, `issue_count`, optimistic `version`, `published_version_id`, `has_changes` |
+| `landing_page_versions` | content | Frozen at each publish: `number`, `document`, search fields, `og_image_url`, rendered `html`, `form_keys`; insert and select only for the application role |
+
+`app_find_published_page(org_slug, page_slug)` (SECURITY DEFINER, ids only) returns the organization, page and live version for the public route.
 ### Launch hardening — `database/migrations/0020_auth_hardening.up.sql` (MVP hardening slice)
 
 | Change | Purpose |

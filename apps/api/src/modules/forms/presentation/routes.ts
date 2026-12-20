@@ -241,6 +241,8 @@ export function formsRoutes(app: FastifyInstance, s: FormsServices) {
             values: z.record(z.string().max(40), z.unknown()),
             utm: z.record(z.string().max(40), z.string().max(200)).optional(),
             page_url: z.string().max(2000).optional(),
+            landing_page_id: z.uuid().optional(),
+            anonymous_id: z.string().max(64).optional(),
             _hp: z.string().max(500).optional(),
             elapsed_ms: z.number().int().min(0).optional(),
           })

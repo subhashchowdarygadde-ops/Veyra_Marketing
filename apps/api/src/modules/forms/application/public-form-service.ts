@@ -4,7 +4,7 @@ import type { ContactInput, ContactService } from "../../audience/index.js";
 import type { ConsentService, PreferenceService, PublicRequest } from "../../consent/index.js";
 import type { Clock } from "../../../shared/clock.js";
 import { contactContext } from "../../../shared/context.js";
-import { withTenant, withoutTenant, type Db } from "../../../shared/db.js";
+import { withTenant, withoutTenant, type Db, type Tx } from "../../../shared/db.js";
 import { AppError, validation } from "../../../shared/errors.js";
 import { hashIp } from "../../../shared/identifiers.js";
 import { newId } from "../../../shared/ids.js";
@@ -27,6 +27,10 @@ export interface SubmitInput {
   values: Record<string, unknown>;
   utm?: Partial<Record<(typeof UTM_KEYS)[number], string>>;
   page_url?: string;
+  /** The landing page the form was sent on (its analytics count the submission). */
+  landing_page_id?: string;
+  /** The website visitor id of the VEYRA tracking snippet, when the visitor allowed tracking. */
+  anonymous_id?: string;
   /** Honeypot: a field people never see. Bots fill it. */
   _hp?: string;
   /** Milliseconds between showing the form and submitting it. */
@@ -63,7 +67,11 @@ export class PublicFormService {
     private readonly contacts: ContactService,
     private readonly consent: ConsentService,
     private readonly preferences: PreferenceService,
-    private readonly opts: { webPublicUrl: string },
+    private readonly opts: {
+      webPublicUrl: string;
+      /** Tracking module port: links a website visitor to the contact a submission found or created. */
+      linkVisitor?: (tx: Tx, orgId: string, anonymousId: string, contactId: string) => Promise<void>;
+    },
   ) {}
 
   /** Whether a browser at `origin` may use the form (the hosted page always may). */
@@ -135,6 +143,7 @@ export class PublicFormService {
       user_agent: req.userAgent?.slice(0, 500) ?? null,
       page_url: input.page_url?.slice(0, 2000) ?? null,
       utm: JSON.stringify(utm),
+      landing_page_id: input.landing_page_id ?? null,
     };
 
     // Answers are checked first, so a person who sends an incomplete form quickly is told what is
@@ -276,6 +285,9 @@ export class PublicFormService {
               evidence: evidence(c),
             });
       }
+
+      if (input.anonymous_id && this.opts.linkVisitor)
+        await this.opts.linkVisitor(tx, f.organization_id, input.anonymous_id, contactId);
 
       await tx
         .updateTable("forms")

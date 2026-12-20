@@ -8,6 +8,7 @@ import { useSession } from "@/lib/session";
 /** Readable text for the activity VEYRA Marketing records itself; customer events show their name. */
 const LABELS: Record<string, string> = {
   "contact.created": "Contact created",
+  "web.page_viewed": "Visited a page",
   "contact.updated": "Profile updated",
   "contact.lifecycle_stage_changed": "Lifecycle stage changed",
   "contact.merged": "Duplicates merged into this contact",
@@ -35,6 +36,8 @@ const FILTERS = [
 
 function detail(e: TimelineEntry): string {
   const p = e.properties;
+  if (e.type === "web.page_viewed")
+    return [p.title, p.path, p.referrer ? `from ${String(p.referrer)}` : null].filter(Boolean).join(" · ");
   if (e.type === "contact.lifecycle_stage_changed") return `${String(p.from)} → ${String(p.to)}`;
   if (e.type === "contact.updated" && Array.isArray(p.changed_fields)) return p.changed_fields.join(", ");
   if (e.type === "contact.consent_changed")
@@ -101,6 +104,7 @@ export function ContactTimeline({ contactId }: { contactId: string }) {
               <div>
                 <strong>{LABELS[e.type] ?? e.type}</strong>
                 {e.source === "api" && <span className="small muted"> · tracked</span>}
+                {e.source === "browser" && <span className="small muted"> · website</span>}
               </div>
               {detail(e) && <div className="small muted">{detail(e)}</div>}
               <div className="small muted">

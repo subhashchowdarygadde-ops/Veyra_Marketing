@@ -62,9 +62,15 @@ import {
   audienceRoutes,
 } from "./modules/audience/index.js";
 import { SegmentService, segmentationRoutes } from "./modules/segmentation/index.js";
-import { TrackingService, trackingRoutes } from "./modules/tracking/index.js";
+import { SiteService, TrackingService, siteRoutes, trackingRoutes } from "./modules/tracking/index.js";
 import { FormService, PublicFormService, formsRoutes } from "./modules/forms/index.js";
-import { EmailRendering, TemplateService, contentRoutes } from "./modules/content/index.js";
+import {
+  EmailRendering,
+  PageService,
+  TemplateService,
+  contentRoutes,
+  publicPageRoutes,
+} from "./modules/content/index.js";
 import {
   CampaignService,
   campaignRoutes,
@@ -225,11 +231,18 @@ export async function buildApp({
   const segments = new SegmentService(db, clock);
   const preferences = new PreferenceService(db, clock, consent, config.SESSION_SECRET, config.WEB_PUBLIC_URL);
   const forms = new FormService(db, clock);
+  const sites = new SiteService(db, clock);
   const publicForms = new PublicFormService(db, clock, contacts, consent, preferences, {
     webPublicUrl: config.WEB_PUBLIC_URL,
+    linkVisitor: (tx, orgId, anonymousId, contactId) => sites.linkVisitor(tx, orgId, anonymousId, contactId),
   });
   const rendering = new EmailRendering((id) => files.publicImageUrl(id));
   const templates = new TemplateService(db, rendering, (ctx, id) => contacts.get(ctx, id));
+  const pagesBase = (config.PAGES_PUBLIC_URL || `${config.WEB_PUBLIC_URL}/p`).replace(/\/+$/, "");
+  const pages = new PageService(db, rendering, {
+    pageUrl: (org, slug) => `${pagesBase}/${org}/${slug}`,
+    visitorKey: deriveKey(config.SESSION_SECRET, "page-visitors"),
+  });
 
   const sending = sendingSettingsFrom(config);
   const provider = emailProvider ?? createEmailProvider(sending);
@@ -456,6 +469,7 @@ export async function buildApp({
       consentRoutes(v1, { consent, topics, suppressions });
       segmentationRoutes(v1, { segments });
       trackingRoutes(v1, { tracking });
+      siteRoutes(v1, sites, config.PUBLIC_RATE_LIMIT_PER_MINUTE * 10);
       formsRoutes(v1, {
         forms,
         publicForms,
@@ -463,7 +477,8 @@ export async function buildApp({
         webPublicUrl: config.WEB_PUBLIC_URL,
         publicRateLimit: config.PUBLIC_RATE_LIMIT_PER_MINUTE,
       });
-      contentRoutes(v1, { templates });
+      contentRoutes(v1, { templates, pages });
+      publicPageRoutes(v1, pages, config.PUBLIC_RATE_LIMIT_PER_MINUTE * 10);
       messagingRoutes(v1, { domains, senders, messaging, policies, delivery, engagement });
       campaignRoutes(v1, { campaigns });
       journeyRoutes(v1, { journeys });
@@ -499,12 +514,14 @@ export async function buildApp({
       imports,
       segments,
       tracking,
+      sites,
       forms,
       publicForms,
       preferences,
       merges,
       exports: exportsService,
       templates,
+      pages,
       domains,
       senders,
       messaging,

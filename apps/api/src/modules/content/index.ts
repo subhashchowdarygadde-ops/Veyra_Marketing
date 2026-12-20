@@ -9,5 +9,12 @@ export {
   type PreviewContact,
   type PreviewContacts,
 } from "./application/template-service.js";
+export {
+  PageService,
+  slugify,
+  type PageInput,
+  type PageUpdate,
+  type PagesConfig,
+} from "./application/page-service.js";
 export { EmailRendering, formatAddress, type PreparedEmail } from "./application/rendering.js";
-export { contentRoutes, type ContentServices } from "./presentation/routes.js";
+export { contentRoutes, publicPageRoutes, type ContentServices } from "./presentation/routes.js";

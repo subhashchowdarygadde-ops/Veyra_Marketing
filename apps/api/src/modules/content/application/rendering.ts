@@ -31,7 +31,7 @@ const IMAGE_TYPES = /^image\/(png|jpeg|gif|webp)$/;
  * custom fields as variables, and public links for the images the document uses (content module).
  */
 export class EmailRendering {
-  constructor(private readonly imageUrl: (fileId: string) => string) {}
+  constructor(readonly imageUrl: (fileId: string) => string) {}
 
   async options(tx: Tx, brandId: string, doc: EmailDocument): Promise<CompileOptions & { orgName: string }> {
     const brand = await tx
