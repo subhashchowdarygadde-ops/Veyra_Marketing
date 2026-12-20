@@ -11,7 +11,7 @@ import { logMailer, smtpMailer } from "./mailer.js";
 import { AUDIENCE_CLEANUP_TASK, audienceTasks } from "./tasks/audience.js";
 import { MAINTENANCE_TASK, maintenanceTask } from "./tasks/maintenance.js";
 import { campaignTasks } from "./tasks/campaigns.js";
-import { JOURNEY_ROUTE_TASK, journeyTasks } from "./tasks/journeys.js";
+import { JOURNEY_DATES_TASK, JOURNEY_ROUTE_TASK, journeyTasks } from "./tasks/journeys.js";
 import { WEBHOOK_FANOUT_TASK, WEBHOOKS_MAINTENANCE_TASK, integrationTasks } from "./tasks/integrations.js";
 import {
   MESSAGING_MAINTENANCE_TASK,
@@ -74,6 +74,7 @@ const options = {
     `13 2 * * * ${SEND_TIERS_REVIEW_TASK}`,
     `* * * * * ${WEBHOOK_FANOUT_TASK}`,
     `* * * * * ${JOURNEY_ROUTE_TASK}`,
+    `*/5 * * * * ${JOURNEY_DATES_TASK}`,
     `47 * * * * ${WEBHOOKS_MAINTENANCE_TASK}`,
   ].join("\n"),
 };

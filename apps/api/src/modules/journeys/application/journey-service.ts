@@ -778,6 +778,36 @@ export class JourneyService {
           .where("brand_id", "=", brandId)
           .execute(),
       );
+    if (refs.date_fields.size) {
+      const found = await tx
+        .selectFrom("custom_field_definitions")
+        .select("key")
+        .where("key", "in", ids(refs.date_fields))
+        .where("data_type", "in", ["date", "datetime"])
+        .where("archived_at", "is", null)
+        .execute();
+      const ok = new Set(found.map((f) => f.key));
+      for (const key of refs.date_fields)
+        if (!ok.has(key))
+          issues.push({
+            node_id: null,
+            path: "trigger",
+            message: `The field ${key} is missing, archived or not a date`,
+          });
+    }
+    if (refs.members.size) {
+      const ok = new Set(
+        (await this.ports.recipients(tx, brandId, ids(refs.members))).map((r) => r.member_id),
+      );
+      for (const id of refs.members)
+        if (!ok.has(id))
+          issues.push({
+            node_id: nodeUsing(d, id),
+            path: "nodes",
+            message:
+              "A person to notify is no longer an active member with access to this brand and its contacts",
+          });
+    }
     for (const n of d.nodes) {
       if (n.type !== "send_email") continue;
       const t = await tx

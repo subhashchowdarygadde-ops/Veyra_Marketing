@@ -281,7 +281,9 @@ The definition's shape is in `apps/api/src/modules/journeys/domain/definition.ts
 | POST | `/journeys/{id}/migrate` | journeys.publish | Moves runs in progress on older versions to the published one where their step exists with the same type: `{ moved, kept, version }`. Not published → `409` |
 | POST | `/journeys/{id}/test-run` | journeys.write | `{ contact_id, events?: "happen" \| "time_out", send_emails? }`: follows the saved draft for the contact without changing anything: `{ outcome, steps, emails, sent_to, message_ids }`. Emails go only to the caller's own address. A draft with structural issues → `422` |
 
-Planned: `/journeys/{id}/report` and `/playbooks` (4d).
+Triggers also include `{ type: "custom_event", event }` and `{ type: "date", field: "created_at" | "custom:<key>", match: "anniversary" | "on_date", offset_days, time }`; steps include `{ type: "notify", member_ids, subject, message }`; a wait for an event may be `{ type: "custom_event", event }` (4d).
+
+Planned: `/journeys/{id}/report` and `/playbooks` (4d part 2).
 
 ### Webhooks (Phase 3 slice 3d part 2, built)
 

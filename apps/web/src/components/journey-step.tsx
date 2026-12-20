@@ -9,6 +9,7 @@ import {
   type JourneyNodeType,
 } from "@/lib/api";
 import {
+  NOTIFY_PLACEHOLDERS,
   STEP_TYPES,
   UPDATABLE_FIELDS,
   WEEKDAYS,
@@ -317,6 +318,51 @@ export function StepPanel({
             </div>
           </>
         )}
+        {node.type === "notify" && (
+          <>
+            <fieldset className="stack" style={{ border: 0, padding: 0, margin: 0 }}>
+              <legend className="small">Email these team members</legend>
+              {choices.members.map((m) => (
+                <label key={m.id} className="row small">
+                  <input
+                    type="checkbox"
+                    checked={node.member_ids.includes(m.id)}
+                    onChange={(e) => {
+                      const ids = e.target.checked
+                        ? [...node.member_ids, m.id].slice(0, 10)
+                        : node.member_ids.filter((x) => x !== m.id);
+                      onChange({ ...node, member_ids: ids });
+                    }}
+                  />{" "}
+                  {m.name}
+                </label>
+              ))}
+            </fieldset>
+            <div className="field">
+              <label htmlFor={f("subject")}>Subject</label>
+              <input
+                id={f("subject")}
+                value={node.subject}
+                maxLength={150}
+                onChange={(e) => onChange({ ...node, subject: e.target.value })}
+              />
+            </div>
+            <div className="field">
+              <label htmlFor={f("message")}>Message</label>
+              <textarea
+                id={f("message")}
+                value={node.message}
+                maxLength={2000}
+                rows={4}
+                onChange={(e) => onChange({ ...node, message: e.target.value })}
+              />
+              <span className="small muted">
+                Plain text. You can use {NOTIFY_PLACEHOLDERS.map((p) => `{{ ${p} }}`).join(", ")}. A link to
+                the contact is added. Only members with access to this brand and its contacts are emailed.
+              </span>
+            </div>
+          </>
+        )}
         {node.type === "wait_for_event" && (
           <>
             <div className="field">
@@ -331,9 +377,11 @@ export function StepPanel({
                       ? { type: t, form_id: choices.forms[0].id }
                       : t === "tag_added" && choices.tags[0]
                         ? { type: t, tag_id: choices.tags[0].id }
-                        : t === "email_clicked" || t === "email_opened"
-                          ? { type: t, node_id: null }
-                          : null;
+                        : t === "custom_event"
+                          ? { type: t, event: "" }
+                          : t === "email_clicked" || t === "email_opened"
+                            ? { type: t, node_id: null }
+                            : null;
                   if (event) onChange({ ...node, event: event as typeof node.event });
                 }}
               >
@@ -345,6 +393,7 @@ export function StepPanel({
                 <option value="tag_added" disabled={!choices.tags.length}>
                   gets a tag
                 </option>
+                <option value="custom_event">does something your website or app tracks</option>
               </select>
             </div>
             {(node.event.type === "email_clicked" || node.event.type === "email_opened") && (
@@ -376,6 +425,20 @@ export function StepPanel({
                 items={choices.forms}
                 onChange={(v) => onChange({ ...node, event: { type: "form_submitted", form_id: v } })}
               />
+            )}
+            {node.event.type === "custom_event" && (
+              <div className="field">
+                <label htmlFor={f("custom-event")}>Event name</label>
+                <input
+                  id={f("custom-event")}
+                  value={node.event.event}
+                  maxLength={64}
+                  placeholder="plan.upgraded"
+                  onChange={(e) =>
+                    onChange({ ...node, event: { type: "custom_event", event: e.target.value.trim() } })
+                  }
+                />
+              </div>
             )}
             {node.event.type === "tag_added" && (
               <Pick

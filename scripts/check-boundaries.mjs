@@ -127,6 +127,7 @@ const ALLOWED_READS = {
     messages: "clicked and opened conditions read the engagement of the emails the run sent",
     organizations: "wait until uses the organization's time zone when the contact has none",
     users: "the version list shows who published",
+    custom_field_definitions: "date triggers may only name a date or datetime field",
   },
   integrations: {
     outbox_events: "webhooks deliver the organization's domain events from the outbox",

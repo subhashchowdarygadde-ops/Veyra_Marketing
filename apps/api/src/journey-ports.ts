@@ -3,6 +3,7 @@ import type { ConsentService, PreferenceService } from "./modules/consent/index.
 import type { EmailRendering } from "./modules/content/index.js";
 import type { JourneyPorts } from "./modules/journeys/index.js";
 import type { MessagingService, PolicyService, SenderService } from "./modules/messaging/index.js";
+import type { MemberService } from "./modules/organization/index.js";
 import type { LifecycleStage } from "./shared/db-schema.js";
 
 /**
@@ -17,6 +18,7 @@ export function createJourneyPorts(d: {
   senders: SenderService;
   messaging: MessagingService;
   contacts: ContactService;
+  members: Pick<MemberService, "recipientsInTx">;
   urls: { web: string; api: string; tracking: string };
 }): JourneyPorts {
   return {
@@ -30,7 +32,9 @@ export function createJourneyPorts(d: {
     links: (orgId, contactId, brandId, journeyId) =>
       d.preferences.emailLinks(orgId, contactId, brandId, `journey:${journeyId}`, d.urls),
     sendTest: (ctx, input) => d.messaging.sendPreparedTest(ctx, input),
+    webUrl: d.urls.web,
     ownUrls: [d.urls.web, d.urls.api, d.urls.tracking],
+    recipients: (tx, brandId, ids) => d.members.recipientsInTx(tx, brandId, ids),
     addTags: (tx, ctx, id, tags) => d.contacts.addTagsInTx(tx, ctx, [id], tags, "journey"),
     removeTags: (tx, ctx, id, tags) => d.contacts.removeTagsInTx(tx, ctx, [id], tags),
     addToLists: (tx, ctx, id, lists) => d.contacts.addToListsInTx(tx, ctx, [id], lists, "journey"),

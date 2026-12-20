@@ -9,6 +9,8 @@ import { enqueueEvent } from "../../../shared/outbox.js";
 export const JOURNEY_STEP_TASK = "journeys:step";
 /** Every minute: domain events start runs and resolve event waits. */
 export const JOURNEY_ROUTE_TASK = "journeys:route";
+/** Every five minutes: contacts whose date starts a journey today enter it. */
+export const JOURNEY_DATES_TASK = "journeys:dates";
 /** Attempts of a step job before the run stops as failed (exponential backoff in between). */
 export const STEP_ATTEMPTS = 5;
 

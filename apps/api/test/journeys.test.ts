@@ -1,7 +1,13 @@
 import { starterDocument } from "@veyra-marketing/content-model";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { JourneyEngine, emptyDefinition, validate, type Node } from "../src/modules/journeys/index.js";
-import { Definition, nextTimeOfDay } from "../src/modules/journeys/domain/definition.js";
+import {
+  Definition,
+  addDays,
+  dueDateRuns,
+  localDate,
+  nextTimeOfDay,
+} from "../src/modules/journeys/domain/definition.js";
 import { DAY, HOUR } from "../src/shared/clock.js";
 import {
   Client,
@@ -730,5 +736,164 @@ describe("monitoring, retries, migration and test runs (4c)", () => {
     const tags = data<any>(await o.client.get(`/contacts/${contact}`)).tags.map((x: any) => x.id);
     expect(tags).not.toContain(vip);
     expect(await runsOf(o, j.id)).toEqual([]);
+  });
+});
+
+describe("custom-event and date triggers, and notifications (4d)", () => {
+  it("works out which days a date trigger is due, in the organization's time zone", () => {
+    // 20 Dec 2026, 10:00 in Kolkata (04:30 UTC); published a week earlier.
+    const now = new Date("2026-12-20T04:30:00Z");
+    const since = new Date("2026-12-13T00:00:00Z");
+    expect(dueDateRuns({ time: "09:00", offset_days: 0 }, now, since, "Asia/Kolkata")).toEqual([
+      { day: "2026-12-19", target: "2026-12-19" },
+      { day: "2026-12-20", target: "2026-12-20" },
+    ]);
+    // 7 days before the date: today's run looks for dates a week ahead; 11:00 has not come yet today.
+    expect(dueDateRuns({ time: "11:00", offset_days: -7 }, now, since, "Asia/Kolkata")).toEqual([
+      { day: "2026-12-19", target: "2026-12-26" },
+    ]);
+    // Nothing before the version was published.
+    expect(
+      dueDateRuns({ time: "09:00", offset_days: 0 }, now, new Date("2026-12-20T04:00:00Z"), "Asia/Kolkata"),
+    ).toEqual([]);
+  });
+
+  it("starts a journey and resumes a wait on events sent to the tracking API", async () => {
+    const o = await setup("Custom Event Co");
+    const done = data(await o.client.post("/tags", { name: "upgraded" })).id;
+    const j = await journey(o, {
+      trigger: { type: "custom_event", event: "trial.started" },
+      start: "wait",
+      nodes: [
+        {
+          id: "wait",
+          type: "wait_for_event",
+          event: { type: "custom_event", event: "plan.upgraded" },
+          timeout: { amount: 7, unit: "days" },
+          next: "tag",
+          timeout_next: null,
+        },
+        { id: "tag", type: "add_tag", tag_id: done, next: null },
+      ],
+    });
+    const contact = await o.submit(`ce.${Date.now()}@example.org`);
+    const track = async (event: string) =>
+      expectStatus(await o.client.post("/track", { event, contact: { contact_id: contact } }), 202);
+    await track("page.viewed");
+    await route();
+    expect(await runsOf(o, j.id)).toEqual([]);
+    await track("trial.started");
+    expect((await route()).entered).toBe(1);
+    const [run] = await runsOf(o, j.id);
+    await engine().step(o.orgId, run.id, { lastAttempt: false });
+    expect((await runsOf(o, j.id))[0].status).toBe("waiting");
+    await track("plan.upgraded");
+    expect((await route()).resumed).toBe(1);
+    await engine().step(o.orgId, run.id, { lastAttempt: false });
+    expect((await runsOf(o, j.id))[0].status).toBe("completed");
+    const tags = data<any>(await o.client.get(`/contacts/${contact}`)).tags.map((x: any) => x.id);
+    expect(tags).toContain(done);
+  });
+
+  it("enters contacts on their date or its anniversary, once per day, and notifies team members", async () => {
+    const o = await setup("Date Trigger Co");
+    for (const [key, data_type] of [
+      ["renewal_on", "date"],
+      ["birthday", "date"],
+    ])
+      expectStatus(await o.client.post("/custom-fields", { key, label: key, data_type }), 201);
+    const members = data<any[]>(await o.client.get("/members"));
+    const owner = members[0].id as string;
+    // Tomorrow in the organization's time zone (Europe/Berlin), when the test moves the clock.
+    const tomorrow = localDate(new Date(env.clock.now().getTime() + DAY), "Europe/Berlin");
+    const contact = async (email: string, attributes: Record<string, string>) =>
+      data(await o.client.post("/contacts", { email, attributes })).id as string;
+    const due = await contact(`renew.${Date.now()}@example.org`, { renewal_on: addDays(tomorrow, 7) });
+    await contact(`later.${Date.now()}@example.org`, { renewal_on: addDays(tomorrow, 8) });
+    const bday = await contact(`bday.${Date.now()}@example.org`, {
+      birthday: `1990${tomorrow.slice(4)}`,
+    });
+
+    const unknownMember = "00000000-0000-4000-8000-000000000009";
+    const draft = await journey(
+      o,
+      {
+        trigger: {
+          type: "date",
+          field: "custom:renewal_on",
+          match: "on_date",
+          offset_days: -7,
+          time: "00:00",
+        },
+        start: "tell",
+        nodes: [
+          {
+            id: "tell",
+            type: "notify",
+            member_ids: [unknownMember],
+            subject: "Renewal coming: {{ contact.email }}",
+            message: "Call {{contact.first_name}} about {{ journey.name }}. {{ contact.secret }}",
+            next: null,
+          },
+        ],
+      },
+      false,
+    );
+    const issues = data<any>(await o.client.post(`/journeys/${draft.id}/validate`)).issues;
+    expect(issues.map((i: any) => i.message)).toContain(
+      "A person to notify is no longer an active member with access to this brand and its contacts",
+    );
+    const renewal = await journey(o, {
+      trigger: { type: "date", field: "custom:renewal_on", match: "on_date", offset_days: -7, time: "00:00" },
+      start: "tell",
+      nodes: [
+        {
+          id: "tell",
+          type: "notify",
+          member_ids: [owner],
+          subject: "Renewal coming: {{ contact.email }}",
+          message: "Call them about {{ journey.name }}. {{ contact.secret }}",
+          next: null,
+        },
+      ],
+    });
+    const birthday = await journey(o, {
+      trigger: {
+        type: "date",
+        field: "custom:birthday",
+        match: "anniversary",
+        offset_days: 0,
+        time: "00:00",
+      },
+      start: "x",
+      nodes: [{ id: "x", type: "exit" }],
+    });
+
+    // Nothing is due before the time comes round after publishing.
+    expect((await engine().dates()).entered).toBe(0);
+    advance(DAY);
+    const first = await engine().dates();
+    expect(first.entered).toBe(2);
+    expect((await engine().dates()).entered).toBe(0);
+    const runs = await runsOf(o, renewal.id);
+    expect(runs.map((r) => r.contact_id)).toEqual([due]);
+    expect((await runsOf(o, birthday.id)).map((r) => r.contact_id)).toEqual([bday]);
+
+    await engine().step(o.orgId, runs[0].id, { lastAttempt: false });
+    const steps = (await trace(o, runs[0].id)).steps;
+    expect(steps[0]).toMatchObject({ node_id: "tell", outcome: "done", reason: "Notified 1 person" });
+    const { rows } = await env.owner.query<{ payload: any }>(
+      `SELECT j.payload FROM graphile_worker._private_jobs j JOIN graphile_worker._private_tasks t ON t.id = j.task_id
+        WHERE t.identifier = 'system_email:send' AND j.payload->>'template' = 'journey_notification'
+          AND j.payload->>'to' = $1`,
+      [o.email],
+    );
+    expect(rows).toHaveLength(1);
+    const sent = rows[0]!.payload;
+    expect(sent.subject).toMatch(/^Renewal coming: renew\./);
+    expect(sent.text).toContain("Call them about");
+    // Unknown placeholders stay as written; nothing is evaluated.
+    expect(sent.text).toContain("{{ contact.secret }}");
+    expect(sent.text).toContain(`/audience/contacts/${due}`);
   });
 });

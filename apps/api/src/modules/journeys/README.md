@@ -24,4 +24,6 @@
 
 Since 4c: counts per step (`stats`), retry of failed runs, moving runs to the published version (`migrate`) and test runs of the draft (`application/test-run.ts`, which writes nothing).
 
-Known limitations: no playbooks, date-based or custom-event triggers, notifications or report (4d).
+Since 4d part 1: custom-event and date triggers (`journeys:dates`, every 5 minutes), waits for a tracked event and the team notification step (`domain/notify.ts`).
+
+Known limitations: no playbooks or journey report yet (4d part 2).

@@ -944,7 +944,16 @@ export type JourneyTrigger =
   | { type: "tag_added"; tag_id: string }
   | { type: "segment_entered" | "segment_exited"; segment_id: string }
   | { type: "email_clicked"; campaign_id: string | null }
-  | { type: "lifecycle_stage_changed"; to: string | null };
+  | { type: "lifecycle_stage_changed"; to: string | null }
+  | { type: "custom_event"; event: string }
+  | {
+      type: "date";
+      /** "created_at", or "custom:<key>" for a date or datetime custom field. */
+      field: string;
+      match: "anniversary" | "on_date";
+      offset_days: number;
+      time: string;
+    };
 export type JourneyCondition =
   | { type: "all" | "any"; conditions: JourneyCondition[] }
   | { type: "not"; condition: JourneyCondition }
@@ -963,7 +972,8 @@ export type JourneyCondition =
 export type JourneyWaitEvent =
   | { type: "email_clicked" | "email_opened"; node_id: string | null }
   | { type: "form_submitted"; form_id: string }
-  | { type: "tag_added"; tag_id: string };
+  | { type: "tag_added"; tag_id: string }
+  | { type: "custom_event"; event: string };
 interface NodeBase {
   id: string;
   label?: string;
@@ -982,6 +992,7 @@ export type JourneyNode = NodeBase &
     | { type: "add_to_list" | "remove_from_list"; list_id: string; next: string | null }
     | { type: "set_lifecycle_stage"; stage: string; next: string | null }
     | { type: "update_field"; field: string; value: string | null; next: string | null }
+    | { type: "notify"; member_ids: string[]; subject: string; message: string; next: string | null }
     | { type: "wait"; duration: Duration; next: string | null }
     | {
         type: "wait_until";

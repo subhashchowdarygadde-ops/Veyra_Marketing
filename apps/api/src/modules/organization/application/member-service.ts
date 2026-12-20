@@ -72,6 +72,52 @@ export class MemberService {
     });
   }
 
+  /**
+   * The members among `memberIds` who may be told about a contact of the brand: active, with access
+   * to the brand, and whose role grants `permission`. Used for journey notifications.
+   */
+  async recipientsInTx(
+    tx: Tx,
+    brandId: string,
+    memberIds: string[],
+    permission = "contacts.read",
+  ): Promise<{ member_id: string; email: string; name: string }[]> {
+    if (!memberIds.length) return [];
+    const rows = await tx
+      .selectFrom("organization_members as m")
+      .innerJoin("users as u", "u.id", "m.user_id")
+      .innerJoin("roles as r", "r.id", "m.role_id")
+      .select(["m.id", "m.role_id", "m.brand_access", "u.email", "u.name", "r.system_key"])
+      .where("m.id", "in", memberIds)
+      .where("m.status", "=", "active")
+      .execute();
+    const out: { member_id: string; email: string; name: string }[] = [];
+    for (const m of rows) {
+      if (m.brand_access === "selected") {
+        const link = await tx
+          .selectFrom("member_brands")
+          .select("brand_id")
+          .where("member_id", "=", m.id)
+          .where("brand_id", "=", brandId)
+          .executeTakeFirst();
+        if (!link) continue;
+      }
+      const system = m.system_key ? systemRole(m.system_key) : undefined;
+      const allowed = system
+        ? system.permissions.includes(permission)
+        : Boolean(
+            await tx
+              .selectFrom("role_permissions")
+              .select("permission")
+              .where("role_id", "=", m.role_id)
+              .where("permission", "=", permission)
+              .executeTakeFirst(),
+          );
+      if (allowed) out.push({ member_id: m.id, email: m.email, name: m.name });
+    }
+    return out;
+  }
+
   async update(
     ctx: TenantContext,
     memberId: string,
