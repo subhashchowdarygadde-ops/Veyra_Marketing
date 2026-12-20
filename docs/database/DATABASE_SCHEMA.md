@@ -165,7 +165,7 @@ Both tables have forced row-level security on `organization_id`. `app_find_file(
 |---|---|---|---|
 | `sending_domains` | messaging | domain (citext), status, dkim_selector, dkim_public_key, dkim_private_key (sealed, AES-256-GCM), mail_from_domain, dkim/mail_from/dmarc_status, check_details, provider_status, last_checked_at, verified_at | Unique per organization |
 | `sender_identities` | messaging | brand_id (null = shared), sending_domain_id, from_name, from_email, reply_to, archived_at | One active address per brand (or shared) |
-| `messages` | messaging | category (marketing, transactional, test), source_type, source_id, contact_id, to_address, sender_identity_id, subject, provider, provider_message_id, status, status_reason, idempotency_key | Unique `(org, idempotency_key)`; unique `(provider, provider_message_id)`. Not partitioned yet: slice 3c partitions it by month before campaign volume |
+| `messages` | messaging | category (marketing, transactional, test), source_type, source_id, contact_id, to_address, sender_identity_id, subject, provider, provider_message_id, status, status_reason, idempotency_key | Unique `(org, idempotency_key)`; unique `(provider, provider_message_id)`. Not partitioned yet: moved to Phase 8 (ARCHITECTURE §31) |
 | `message_payloads` | messaging | message_id, from_header, reply_to, subject, html, text, headers | Rendered content of a queued message; deleted when it is sent (or after 7 days) |
 | `message_events` | messaging | message_id, type, data, occurred_at | queued, accepted, rejected, failed now; delivery events in part 2 |
 | `captured_emails` | messaging | message_id, from_header, to_address, subject, html, text, headers, captured_at | The test inbox; kept 7 days |
