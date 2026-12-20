@@ -1,5 +1,13 @@
 import type { Clock } from "./shared/clock.js";
-import { deriveKey } from "./shared/crypto.js";
+import { SecretBox, deriveKey } from "./shared/crypto.js";
+import {
+  WEBHOOK_DELIVER_TASK,
+  WEBHOOK_FANOUT_TASK,
+  WEBHOOKS_MAINTENANCE_TASK,
+  WebhookService,
+  createWebhookSender,
+  type WebhookSender,
+} from "./modules/integrations/index.js";
 import type { Db } from "./shared/db.js";
 import { ConsentService } from "./modules/consent/index.js";
 import {
@@ -67,6 +75,9 @@ export {
   WEBHOOK_PROCESS_TASK,
   CAMPAIGN_DISPATCH_TASK,
   SOURCE_ROLLUP_TASK,
+  WEBHOOK_FANOUT_TASK,
+  WEBHOOK_DELIVER_TASK,
+  WEBHOOKS_MAINTENANCE_TASK,
 };
 
 /** Hourly: DNS re-checks of sending domains. */
@@ -90,8 +101,12 @@ export interface JobDeps {
    * tracking address (tracked links and the open pixel; empty: the API's address).
    */
   urls: { web: string; api: string; tracking?: string };
-  /** SESSION_SECRET: signs unsubscribe and preference links, and public image links. */
+  /** SESSION_SECRET: signs unsubscribe and preference links, and public image links; seals webhook secrets. */
   secret: string;
+  /** Development and tests: webhooks may go to http:// and private addresses. */
+  webhooksAllowPrivate?: boolean;
+  /** Tests replace the outbound webhook client. */
+  webhookSender?: WebhookSender;
 }
 
 export interface StorageSettings {
@@ -126,6 +141,8 @@ export function createJobHandlers({
   emailProvider,
   urls,
   secret,
+  webhooksAllowPrivate = false,
+  webhookSender,
 }: JobDeps) {
   const entitlements = new EntitlementService(db, clock);
   // Jobs only store and read files; upload limits and public URLs do not apply.
@@ -190,6 +207,13 @@ export function createJobHandlers({
   );
 
   const rollups = new RollupService(db, clock);
+  const webhooks = new WebhookService(
+    db,
+    clock,
+    new SecretBox(deriveKey(secret, "webhook-secrets")),
+    webhookSender ?? createWebhookSender({ allowPrivate: webhooksAllowPrivate }),
+    { allowHttp: webhooksAllowPrivate },
+  );
 
   const ids = (payload: unknown, key: string): { org: string; id: string } | null => {
     const p = payload as Record<string, unknown> | null;
@@ -237,6 +261,16 @@ export function createJobHandlers({
     },
     [SENDING_DOMAINS_CHECK_TASK]: async (): Promise<number> => domains.checkDue(),
     /** Applies one stored provider webhook (delivery, bounce, complaint). */
+    /** Every minute: new outbox events become webhook deliveries. Returns how many. */
+    [WEBHOOK_FANOUT_TASK]: async (): Promise<number> => webhooks.fanOut(),
+    /** One attempt at a webhook delivery; schedules its own retries. */
+    [WEBHOOK_DELIVER_TASK]: async (payload: unknown): Promise<string | false> => {
+      const p = ids(payload, "delivery_id");
+      if (!p) return false;
+      return webhooks.deliver(p.org, p.id);
+    },
+    /** Hourly: delivery log retention (30 days). */
+    [WEBHOOKS_MAINTENANCE_TASK]: async (): Promise<number> => webhooks.maintain(),
     /** Report rollup of one campaign's (or journey's) messages. */
     [SOURCE_ROLLUP_TASK]: async (payload: unknown): Promise<string | false> => {
       const p = ids(payload, "source_id");

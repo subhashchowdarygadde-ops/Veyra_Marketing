@@ -54,6 +54,8 @@ export default defineConfig({
         // Emails go to the test inbox; .test sending domains verify without DNS.
         SENDING_MODE: "capture",
         DNS_TEST_DOMAINS: "true",
+        // Webhooks go to a receiver the test starts on 127.0.0.1.
+        WEBHOOKS_ALLOW_PRIVATE: "true",
       },
     },
     // The worker runs imports, exports and sends (to the test inbox). System emails are left queued (no mail server), so the
@@ -77,6 +79,7 @@ export default defineConfig({
         SESSION_SECRET: "e2e-session-secret-that-is-long-enough-0123456789",
         API_PUBLIC_URL: "http://localhost:3100",
         WEB_PUBLIC_URL: "http://localhost:3100",
+        WEBHOOKS_ALLOW_PRIVATE: "true",
       },
     },
     {

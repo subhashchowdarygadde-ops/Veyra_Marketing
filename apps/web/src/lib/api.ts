@@ -838,3 +838,34 @@ export interface CampaignReport {
   computed_at: string;
   metrics: Record<string, MetricDefinition>;
 }
+
+export interface WebhookEndpoint {
+  id: string;
+  url: string;
+  description: string | null;
+  event_types: string[];
+  secret_hint: string;
+  status: "active" | "disabled";
+  consecutive_failures: number;
+  last_success_at: string | null;
+  last_failure_at: string | null;
+  created_at: string;
+  version: number;
+  /** Only when it was just created or rotated. */
+  secret?: string;
+}
+export interface WebhookDelivery {
+  id: string;
+  endpoint_id: string;
+  event_id: string | null;
+  event_type: string;
+  status: "pending" | "retrying" | "succeeded" | "failed";
+  attempts: number;
+  next_attempt_at: string | null;
+  last_status: number | null;
+  last_error: string | null;
+  last_response: string | null;
+  last_duration_ms: number | null;
+  delivered_at: string | null;
+  created_at: string;
+}

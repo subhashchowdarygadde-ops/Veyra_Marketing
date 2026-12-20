@@ -83,6 +83,12 @@ import {
   type DnsLookup,
   type EmailProvider,
 } from "./modules/messaging/index.js";
+import {
+  WebhookService,
+  createWebhookSender,
+  integrationRoutes,
+  type WebhookSender,
+} from "./modules/integrations/index.js";
 
 export interface AppDeps {
   config: AppConfig;
@@ -94,6 +100,8 @@ export interface AppDeps {
   dns?: DnsLookup;
   emailProvider?: EmailProvider;
   snsVerifier?: SnsVerifier;
+  /** Tests replace the outbound webhook client. */
+  webhookSender?: WebhookSender;
 }
 
 declare module "fastify" {
@@ -124,6 +132,7 @@ export async function buildApp({
   dns,
   emailProvider,
   snsVerifier,
+  webhookSender,
 }: AppDeps) {
   const app = Fastify({
     logger:
@@ -266,6 +275,13 @@ export async function buildApp({
     urls: { web: config.WEB_PUBLIC_URL, api: config.API_PUBLIC_URL, tracking: trackingUrl },
   });
   const campaigns = new CampaignService(db, clock, campaignPorts);
+  const webhooks = new WebhookService(
+    db,
+    clock,
+    new SecretBox(deriveKey(config.SESSION_SECRET, "webhook-secrets")),
+    webhookSender ?? createWebhookSender({ allowPrivate: config.WEBHOOKS_ALLOW_PRIVATE }),
+    { allowHttp: config.WEBHOOKS_ALLOW_PRIVATE },
+  );
 
   // ----- HTTP plumbing -----
   await app.register(helmet, {
@@ -416,6 +432,7 @@ export async function buildApp({
       contentRoutes(v1, { templates });
       messagingRoutes(v1, { domains, senders, messaging, policies, delivery, engagement });
       campaignRoutes(v1, { campaigns });
+      integrationRoutes(v1, { webhooks });
     },
     { prefix: "/api/v1" },
   );
@@ -459,6 +476,7 @@ export async function buildApp({
       delivery,
       campaigns,
       campaignPorts,
+      webhooks,
     },
   };
 }

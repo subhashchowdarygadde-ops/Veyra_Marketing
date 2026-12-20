@@ -24,6 +24,11 @@ const EnvSchema = z.object({
     .enum(["true", "false"])
     .default("false")
     .transform((v) => v === "true"),
+  /** Development and tests: webhooks may go to http:// and private addresses (never in production). */
+  WEBHOOKS_ALLOW_PRIVATE: z
+    .enum(["true", "false"])
+    .default("false")
+    .transform((v) => v === "true"),
   LOG_LEVEL: z.enum(["error", "warn", "info", "debug"]).default("info"),
   /**
    * The same values as the API's: campaign emails carry unsubscribe and preference links signed with
@@ -63,6 +68,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): WorkerConfig {
     throw new Error("S3_BUCKET and AWS_REGION are required when STORAGE_DRIVER=s3");
   if (c.NODE_ENV === "production" && c.DNS_TEST_DOMAINS)
     throw new Error("DNS_TEST_DOMAINS is not allowed in production");
+  if (c.NODE_ENV === "production" && c.WEBHOOKS_ALLOW_PRIVATE)
+    throw new Error("WEBHOOKS_ALLOW_PRIVATE is not allowed in production");
   if (
     c.NODE_ENV === "production" &&
     (c.SESSION_SECRET.length < 48 || c.SESSION_SECRET.startsWith("replace-"))

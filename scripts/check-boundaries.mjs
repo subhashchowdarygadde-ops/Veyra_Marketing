@@ -60,6 +60,7 @@ const OWNERSHIP = {
     "inbound_webhooks",
   ],
   campaigns: ["campaign_settings", "campaigns", "campaign_recipients", "campaign_reviews"],
+  integrations: ["webhook_endpoints", "webhook_deliveries"],
 };
 /** Reads of another module's tables that are allowed, with the reason. */
 const ALLOWED_READS = {
@@ -109,6 +110,9 @@ const ALLOWED_READS = {
     contacts: "recipients' addresses, and their names and fields to personalize each email",
     users: "the review trail shows reviewers' names",
     organizations: "contact-local sending reads the chosen time in the organization's time zone",
+  },
+  integrations: {
+    outbox_events: "webhooks deliver the organization's domain events from the outbox",
   },
   content: {
     brands: "templates belong to a brand and are rendered with its kit, footer and address",
