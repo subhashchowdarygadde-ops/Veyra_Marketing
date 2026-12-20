@@ -8,6 +8,7 @@
   },
   "scripts": {
     "build": "pnpm -r run build",
+    "build:deps": "pnpm --filter @veyra-marketing/content-model --filter @veyra-marketing/contracts run build && pnpm --filter @veyra-marketing/api run build",
     "typecheck": "pnpm -r --workspace-concurrency=1 run typecheck",
     "lint": "eslint . && node scripts/check-boundaries.mjs",
     "format": "prettier --write .",
@@ -15,6 +16,7 @@
     "test": "pnpm -r --workspace-concurrency=1 run test",
     "db:migrate": "pnpm --filter @veyra-marketing/database run migrate",
     "db:reset": "pnpm --filter @veyra-marketing/database run reset",
+    "dev": "pnpm --parallel --filter \"./apps/*\" run dev",
     "dev:api": "pnpm --filter @veyra-marketing/api run dev",
     "dev:worker": "pnpm --filter @veyra-marketing/worker run dev",
     "dev:web": "pnpm --filter @veyra-marketing/web run dev"

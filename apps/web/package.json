@@ -4,9 +4,9 @@
   "private": true,
   "description": "VEYRA Marketing web app (Next.js, browser only).",
   "scripts": {
-    "dev": "next dev --port 3000",
+    "dev": "next dev --port ${WEB_PORT:-3000}",
     "build": "next build",
-    "start": "next start --port 3000",
+    "start": "next start --port ${WEB_PORT:-3000}",
     "typecheck": "tsc --noEmit",
     "e2e": "playwright test"
   },
