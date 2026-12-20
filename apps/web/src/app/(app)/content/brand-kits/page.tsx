@@ -1,11 +1,17 @@
 "use client";
 
-import { FONT_STACKS, type BrandKit, type FontKey } from "@veyra-marketing/content-model";
+import {
+  FONT_STACKS,
+  SOCIAL_NETWORKS,
+  type BrandKit,
+  type FontKey,
+  type SocialNetwork,
+} from "@veyra-marketing/content-model";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { ColorField } from "@/components/email-editor";
 import { ErrorAlert, Field, Notice, PageHeader } from "@/components/ui";
-import { get, put, uploadFile, type Brand } from "@/lib/api";
+import { ApiError, get, put, uploadFile, type Brand } from "@/lib/api";
 import { useSession } from "@/lib/session";
 import { useAction, useLoad } from "@/lib/use-async";
 
@@ -156,6 +162,77 @@ function KitForm({ brand, onSaved }: { brand: Brand; onSaved: () => void }) {
           </select>
         </Field>
       </div>
+      <fieldset className="section-sub">
+        <legend>Social links</legend>
+        <p className="small muted">
+          Shown by the Social links block in emails and landing pages, as plain text links.
+        </p>
+        {kit.social_links.map((l, i) => (
+          <div className="row" key={i} style={{ alignItems: "flex-end" }}>
+            <Field label="Network" name={`social-${i}-network`}>
+              <select
+                id={`social-${i}-network`}
+                value={l.network}
+                disabled={readOnly}
+                onChange={(e) =>
+                  set({
+                    social_links: kit.social_links.map((x, j) =>
+                      j === i ? { ...x, network: e.target.value as SocialNetwork } : x,
+                    ),
+                  })
+                }
+              >
+                {(Object.keys(SOCIAL_NETWORKS) as SocialNetwork[]).map((n) => (
+                  <option key={n} value={n}>
+                    {SOCIAL_NETWORKS[n]}
+                  </option>
+                ))}
+              </select>
+            </Field>
+            <Field
+              label="Address"
+              name={`social-${i}-url`}
+              error={
+                save.error instanceof ApiError ? save.error.fieldErrors()[`social_links.${i}.url`] : undefined
+              }
+            >
+              <input
+                id={`social-${i}-url`}
+                value={l.url}
+                maxLength={2000}
+                placeholder="https://"
+                disabled={readOnly}
+                onChange={(e) =>
+                  set({
+                    social_links: kit.social_links.map((x, j) =>
+                      j === i ? { ...x, url: e.target.value } : x,
+                    ),
+                  })
+                }
+              />
+            </Field>
+            {!readOnly && (
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                aria-label={`Remove ${SOCIAL_NETWORKS[l.network]} link`}
+                onClick={() => set({ social_links: kit.social_links.filter((_, j) => j !== i) })}
+              >
+                Remove
+              </button>
+            )}
+          </div>
+        ))}
+        {!readOnly && kit.social_links.length < 8 && (
+          <button
+            type="button"
+            className="btn btn-sm"
+            onClick={() => set({ social_links: [...kit.social_links, { network: "website", url: "" }] })}
+          >
+            Add social link
+          </button>
+        )}
+      </fieldset>
       <p className="small muted">
         Changes apply to new templates. Existing templates keep their colours; the logo block and footer
         always use the current kit. <Link href="/settings/brands">Edit the footer and address</Link>.

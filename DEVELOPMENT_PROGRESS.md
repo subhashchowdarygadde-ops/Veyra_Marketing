@@ -147,5 +147,12 @@ Part 3 (1M-contact load test) imported 1,000,000 contacts and refreshed four seg
 | Custom domains for landing pages: add, verify by TXT record, choose per page, served on the domain by host; app screens refused on customer domains | LP-01 | Verified (PR #30, CI passed) | content, forms, apps/web | API page-domains 4 / 4 / 4, isolation (new routes) passed; E2E `page-domains.spec.ts` passed locally | ARCHITECTURE §37, API, DATABASE_SCHEMA 0024 | Certificates for customer domains need the pages hosting (not deployed); no periodic re-verification |
 | Multi-step and conditional forms (hosted, landing pages, embed) | LP-01 | Verified (PR #30, CI passed) | forms, apps/web | unit form-rules 3 new (11 / 11 / 11); E2E `form-steps.spec.ts` passed locally | ARCHITECTURE §37, API | Conditions use one earlier choice field (no and/or rules) |
 
-## Phases 6–8 — Not Started
-Content Studio (CNT-01 P1), Social (SOC-01), AI (AI-01), A/B (CMP-09), attribution (ANL-05), Sales integration (INT-04), hardening. Rows are added when each phase is planned.
+## Phase 6: Content Studio and Social — In Progress
+| Feature | Req | Status | Modules | Tests (written / executed / passed) | Docs | Known limitations |
+|---|---|---|---|---|---|---|
+| Asset library: folders, names, alt text, tags, image size, search, where used, delete guarded by usages, library picker in the editors | CNT-01 | Verified (PR #31, CI passed) | content, platform, campaigns, apps/web | API assets 4 / 4 / 4, unit image-size 2 / 2 / 2, isolation (new routes) passed; E2E `assets.spec.ts` passed in CI | ARCHITECTURE §38, API, DATABASE_SCHEMA 0025 | No image optimisation (resizing, re-encoding) yet; usages in journeys are found through their templates |
+| Brand kit social links and a Social links block (emails and pages) | CNT-01 | Verified (PR #31, CI passed) | content-model, organization, apps/web | content-model 3 new (17 / 17 / 17); API content 1 new; E2E `brand-social.spec.ts` passed in CI | ARCHITECTURE §38 | No custom (uploaded) fonts: emails need fonts every mail app has; per-person signatures are not part of marketing emails |
+| Social posts: one draft for LinkedIn, Facebook, Instagram and X, checked against each network's limits (X counts links as 23), review and four-eyes approval, request changes, calendar in the organization's time zone, archive | SOC-01 | Verified (PR #31, CI passed) | social (new), organization (permissions), apps/web | unit social-rules 3 / 3 / 3, API social 4 / 4 / 4, isolation (new routes), platform; E2E `social.spec.ts` passed in CI | social README, API, DATABASE_SCHEMA 0026, ARCHITECTURE §39 | Publishing needs connected accounts and each network's app review (decision pending): approved posts wait and nothing is shown as published |
+
+## Phases 7–8 — Not Started
+Phase 6 rest: Social (SOC-01), AI (AI-01), SMS/WhatsApp. Then A/B (CMP-09), attribution (ANL-05), Sales integration (INT-04), hardening. Rows are added when each phase is planned.

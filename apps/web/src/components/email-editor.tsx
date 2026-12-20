@@ -24,6 +24,7 @@ import { CSS } from "@dnd-kit/utilities";
 import {
   BLOCK_TARGETS,
   FONT_STACKS,
+  SOCIAL_NETWORKS,
   VARIABLES,
   customFieldPath,
   defaultBlock,
@@ -45,13 +46,14 @@ import {
   get,
   post,
   uploadFile,
+  type Asset,
   type ContentIssue,
   type CustomField,
   type EmailPreview,
   type Form,
   type SavedSection,
 } from "@/lib/api";
-import { useAction } from "@/lib/use-async";
+import { useAction, useLoad } from "@/lib/use-async";
 
 /**
  * Block email editor (ADR-0009): sections of columns holding blocks. Blocks are added from the
@@ -73,6 +75,7 @@ const BLOCK_LABELS: Record<BlockType, string> = {
   button: "Button",
   image: "Image",
   logo: "Logo",
+  social: "Social links",
   divider: "Divider",
   spacer: "Spacer",
   html: "Custom HTML",
@@ -85,6 +88,7 @@ const PALETTE: BlockType[] = [
   "button",
   "image",
   "logo",
+  "social",
   "divider",
   "spacer",
   "footer",
@@ -666,6 +670,23 @@ function BlockSummary({ block: b, kit }: { block: Block; kit: BrandKit }) {
           )}
         </div>
       );
+    case "social":
+      return (
+        <div style={{ textAlign: b.align }} className="small">
+          {kit.social_links.length ? (
+            kit.social_links.map((l, i) => (
+              <span key={`${l.network}-${i}`}>
+                {i > 0 && " · "}
+                <span style={{ color: kit.primary_color, textDecoration: "underline" }}>
+                  {SOCIAL_NETWORKS[l.network]}
+                </span>
+              </span>
+            ))
+          ) : (
+            <span className="muted">No social links in the brand kit yet</span>
+          )}
+        </div>
+      );
     case "divider":
       return <hr style={{ border: 0, borderTop: `${b.thickness}px solid ${b.color ?? "#e5e7eb"}` }} />;
     case "spacer":
@@ -898,6 +919,15 @@ function BlockPanel({
             />
           </Field>
           {link("Link (optional)", block.url, "url", "Usually your website")}
+          {align}
+        </>
+      )}
+      {block.type === "social" && (
+        <>
+          <p className="small muted">
+            Shows the social links from this brand&apos;s kit as text links
+            {kit.social_links.length ? "" : " (none yet: add them under Content › Brand kits)"}.
+          </p>
           {align}
         </>
       )}
@@ -1389,6 +1419,16 @@ function ImageChooser({
   onChange: (fileId: string | null) => void;
 }) {
   const upload = useAction();
+  const [browsing, setBrowsing] = useState(false);
+  const library = useLoad(
+    async () =>
+      browsing
+        ? (await get<Asset[]>("/assets?kind=image&limit=48")).filter(
+            (a) => a.brand_id === null || a.brand_id === brandId,
+          )
+        : null,
+    [browsing, brandId],
+  );
   return (
     <div className="field">
       <span className="label">Image</span>
@@ -1410,11 +1450,34 @@ function ImageChooser({
               }}
             />
           </label>
+          <button type="button" className="btn btn-sm" onClick={() => setBrowsing(!browsing)}>
+            {browsing ? "Close library" : "Choose from library"}
+          </button>
           {fileId && (
             <button type="button" className="btn btn-ghost btn-sm" onClick={() => onChange(null)}>
               Remove
             </button>
           )}
+        </div>
+      )}
+      {browsing && (
+        <div className="asset-picker" role="list" aria-label="Image library">
+          {library.data?.length === 0 && <span className="small muted">No images in the library yet.</span>}
+          {library.data?.map((a) => (
+            <button
+              key={a.id}
+              type="button"
+              role="listitem"
+              className="asset-pick"
+              aria-label={`Use ${a.name}`}
+              onClick={() => {
+                onChange(a.id);
+                setBrowsing(false);
+              }}
+            >
+              <img src={`/api/v1/files/${a.id}/content`} alt="" />
+            </button>
+          ))}
         </div>
       )}
       {upload.pending && <span className="small">Uploading…</span>}

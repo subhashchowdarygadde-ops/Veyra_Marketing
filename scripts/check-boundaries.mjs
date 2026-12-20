@@ -50,6 +50,8 @@ const OWNERSHIP = {
     "landing_pages",
     "landing_page_versions",
     "page_domains",
+    "asset_folders",
+    "assets",
     "landing_page_stats_daily",
     "landing_page_sources_daily",
     "landing_page_visitors",
@@ -70,6 +72,7 @@ const OWNERSHIP = {
   ],
   campaigns: ["campaign_settings", "campaigns", "campaign_recipients", "campaign_reviews", "link_checks"],
   integrations: ["webhook_endpoints", "webhook_deliveries"],
+  social: ["social_posts"],
   journeys: ["journeys", "journey_versions", "journey_runs", "journey_run_steps", "journey_waits"],
 };
 /** Reads of another module's tables that are allowed, with the reason. */
@@ -138,6 +141,10 @@ const ALLOWED_READS = {
     users: "the version list shows who published",
     custom_field_definitions: "date triggers may only name a date or datetime field",
   },
+  social: {
+    brands: "posts belong to a brand; archived brands take no new posts",
+    files: "a post's media must be uploaded images of its brand",
+  },
   integrations: {
     outbox_events: "webhooks deliver the organization's domain events from the outbox",
   },
@@ -160,6 +167,7 @@ const ALLOWED_READS = {
     forms: "a landing page shows published forms of its brand, by their public key",
     users: "a landing page's versions show who published them",
     form_submissions: "a landing page's report counts the submissions sent on it",
+    // (brands and files above also serve the asset library: brand logos are usages, files are assets)
   },
   forms: {
     brands: "forms belong to a brand; archived brands take no new forms and serve none",

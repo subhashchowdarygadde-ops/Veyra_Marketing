@@ -16,6 +16,9 @@ export {
   type PageUpdate,
   type PagesConfig,
 } from "./application/page-service.js";
+export { AssetService, type AssetPorts, type AssetUsage } from "./application/asset-service.js";
+export { assetRoutes } from "./presentation/asset-routes.js";
+export { imageSize } from "./domain/image-size.js";
 export {
   PageDomainService,
   normalizeHost,

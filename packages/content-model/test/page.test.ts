@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
+  BrandKit,
   DEFAULT_BRAND_KIT,
+  resolveBrandKit,
   PageDocument,
   defaultBlock,
   newSection,
@@ -102,5 +104,60 @@ describe("forms in emails", () => {
     const src = { subject: "Hi", preheader: "", document: d };
     expect(validateEmail(src, o).map((i) => i.message)).toContain("Forms can be used on landing pages only");
     expect((await compileEmail(src, o)).html).not.toContain("data-veyra-form");
+  });
+});
+
+describe("social links block", () => {
+  const withLinks = {
+    ...opts,
+    brand: {
+      ...opts.brand,
+      kit: {
+        ...opts.brand.kit,
+        social_links: [
+          { network: "instagram" as const, url: "https://instagram.com/acme" },
+          { network: "linkedin" as const, url: "https://www.linkedin.com/company/acme" },
+        ],
+      },
+    },
+  };
+  const social = defaultBlock("social");
+
+  it("needs links in the brand kit", () => {
+    expect(validatePage(page(social), seo, opts).map((i) => i.message)).toContain(
+      "Add social links to the brand kit first",
+    );
+    expect(
+      validateEmail(
+        {
+          subject: "Hi",
+          preheader: "",
+          document: { ...starterDocument(), sections: [newSection(1, [social])] },
+        },
+        { ...opts, extraVariables: [] },
+      ).map((i) => i.message),
+    ).toContain("Add social links to the brand kit first");
+  });
+
+  it("renders the kit's links as text links on pages and in emails", async () => {
+    expect(validatePage(page(social), seo, withLinks)).toEqual([]);
+    const html = renderPage(page(social), withLinks).html;
+    expect(html).toContain('href="https://instagram.com/acme"');
+    expect(html).toContain(">LinkedIn</a>");
+    const email = await compileEmail(
+      {
+        subject: "Hi",
+        preheader: "",
+        document: { ...starterDocument(), sections: [newSection(1, [social])] },
+      },
+      { ...withLinks, extraVariables: [] },
+    );
+    expect(email.html).toContain('href="https://instagram.com/acme"');
+  });
+
+  it("refuses links that are not https", () => {
+    const bad = { ...DEFAULT_BRAND_KIT, social_links: [{ network: "x", url: "javascript:alert(1)" }] };
+    expect(BrandKit.safeParse(bad).success).toBe(false);
+    expect(resolveBrandKit(bad).social_links).toEqual([]);
   });
 });

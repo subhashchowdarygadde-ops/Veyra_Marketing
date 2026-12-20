@@ -4,6 +4,16 @@ All notable changes to VEYRA Marketing. Format: [Keep a Changelog](https://keepa
 
 ## [Unreleased]
 
+### Added (Phase 6, Social part 1: posts, review and calendar)
+- Social: write a post once for LinkedIn, Facebook, Instagram and X with images from the library and an optional link, see each network's character count as you type, fix what breaks a network's rules, plan it on a month calendar in the organization's time zone, and send it for review. Someone else with permission to publish approves it or sends it back with a note; editing an approved post sends it back to draft. Publishing to the networks needs connected accounts and is not available yet: nothing is shown as posted. Migration `0026_social_posts`.
+- The journeys and social permissions can now be given to custom roles and API keys.
+
+### Added (Phase 6, Content Studio part 2: brand kit social links)
+- Brand kits have social links (website, Facebook, Instagram, LinkedIn, X, YouTube, TikTok, WhatsApp; https only), and a new Social links block shows them in emails and landing pages as plain text links.
+
+### Added (Phase 6, Content Studio part 1: asset library)
+- Content › Assets: every uploaded image and PDF in one library, with folders (per brand or shared, up to 4 levels), display names, alt text, tags, image size in pixels, search, and the list of templates, sections, landing pages, brand kits and campaigns that use each file. A file in use cannot be deleted. The email and page editors can pick images from the library. Migration `0025_assets`.
+
 ### Added (Phase 5, slice 5c: custom domains and multi-step forms)
 - Forms & Pages › Domains: add your own domain, publish a TXT record to verify it and a CNAME to point it at VEYRA, then choose it for a landing page. Pages are served at `https://<your domain>/<page address>`; the app's own screens are never served on a customer's domain. Migration `0024_page_domains`; web `APP_HOSTS`.
 - Forms can have several steps (with optional titles) and fields shown only for certain answers to an earlier choice. Hidden fields are neither required nor saved. Works on hosted forms, landing pages and the embed script.

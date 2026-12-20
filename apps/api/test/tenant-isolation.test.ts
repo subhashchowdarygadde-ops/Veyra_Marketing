@@ -88,6 +88,14 @@ beforeAll(async () => {
   ).id;
   const template = data(await b.client.get(`/email-templates/${ids.template}`));
   ids.page = data(await b.client.post("/landing-pages", { name: "B page", brand_id: b.defaultBrandId })).id;
+  ids.assetFolder = data(await b.client.post("/asset-folders", { name: "B folder", brand_id: null })).id;
+  ids.socialPost = data(
+    await b.client.post("/social-posts", {
+      brand_id: b.defaultBrandId,
+      networks: ["linkedin"],
+      body: "B post",
+    }),
+  ).id;
   ids.pageDomain = data(await b.client.post("/page-domains", { hostname: "pages.b-org.example" })).id;
   ids.site = data(
     await b.client.post("/tracking-sites", { name: "B site", allowed_origins: ["https://b.example.com"] }),
@@ -229,6 +237,9 @@ describe("every route", () => {
       "/api/v1/landing-pages/": ids.page!,
       "/api/v1/tracking-sites/": ids.site!,
       "/api/v1/page-domains/": ids.pageDomain!,
+      "/api/v1/social-posts/": ids.socialPost!,
+      "/api/v1/asset-folders/": ids.assetFolder!,
+      "/api/v1/assets/": ids.file!,
       "/api/v1/sending-domains/": ids.sendingDomain!,
       "/api/v1/sender-identities/": ids.sender!,
       "/api/v1/messages/": ids.message!,
@@ -249,6 +260,10 @@ describe("every route", () => {
       "PATCH /api/v1/email-templates/:id": { name: "x" },
       "PATCH /api/v1/landing-pages/:id": { name: "x" },
       "PATCH /api/v1/tracking-sites/:id": { name: "x" },
+      "PATCH /api/v1/asset-folders/:id": { name: "x" },
+      "PATCH /api/v1/assets/:id": { name: "x" },
+      "PATCH /api/v1/social-posts/:id": { body: "x" },
+      "POST /api/v1/social-posts/:id/request-changes": { note: "x" },
       "PATCH /api/v1/sender-identities/:id": { from_name: "x" },
       "POST /api/v1/captured-emails/:id/simulate": { type: "delivered" },
       "POST /api/v1/email-templates/:id/test-send": {
@@ -314,6 +329,9 @@ describe("every route", () => {
       "/landing-pages",
       "/tracking-sites",
       "/page-domains",
+      "/asset-folders",
+      "/assets",
+      "/social-posts",
       "/saved-sections",
       "/sending-domains",
       "/sender-identities",
