@@ -44,7 +44,7 @@ grep -q 'VEYRA Marketing' login.html
 test "$(curl -s -o /dev/null -w '%{http_code}' http://localhost:3000/api/v1/brands)" = 401
 # A sign-up through the proxy works end to end and sets the session cookie.
 code=$(curl -s -o /dev/null -w '%{http_code}' -c cookies.txt -H 'content-type: application/json' \
-  -d '{"name":"Smoke","email":"smoke@example.test","password":"correct horse battery staple"}' http://localhost:3000/api/v1/auth/signup)
+  -d '{"name":"Smoke","email":"smoke@example.test","password":"correct horse battery staple","accept_terms":true}' http://localhost:3000/api/v1/auth/signup)
 test "$code" = 201
 grep -q vm_session cookies.txt
 # The worker is running and connected.
