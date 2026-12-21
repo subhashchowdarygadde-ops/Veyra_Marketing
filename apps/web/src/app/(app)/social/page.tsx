@@ -14,8 +14,11 @@ import {
   type SocialNetwork,
   type SocialNetworkRules,
   type SocialPost,
+  type SocialConnection,
   type SocialPostDetail,
   type SocialPostStatus,
+  type SocialPublication,
+  type SocialPublishStatus,
 } from "@/lib/api";
 import { useSession } from "@/lib/session";
 import { useAction, useLoad } from "@/lib/use-async";
@@ -26,6 +29,16 @@ const STATUS: Record<SocialPostStatus, { label: string; kind?: "accent" | "succe
   in_review: { label: "In review", kind: "warning" },
   approved: { label: "Approved", kind: "success" },
   archived: { label: "Archived" },
+};
+const PUBLISH: Record<
+  SocialPublishStatus,
+  { label: string; kind?: "accent" | "success" | "warning" | "danger" }
+> = {
+  scheduled: { label: "Scheduled", kind: "accent" },
+  publishing: { label: "Publishing", kind: "warning" },
+  published: { label: "Published", kind: "success" },
+  partially_published: { label: "Partly published", kind: "warning" },
+  failed: { label: "Failed", kind: "danger" },
 };
 const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
@@ -253,7 +266,7 @@ export default function SocialPage() {
 }
 
 function StatusBadge({ post }: { post: SocialPost }) {
-  const s = STATUS[post.status];
+  const s = post.publish_status ? PUBLISH[post.publish_status] : STATUS[post.status];
   return (
     <span className="row" style={{ gap: 4 }}>
       <Badge kind={s.kind}>{s.label}</Badge>
@@ -434,7 +447,7 @@ function PostEditor({
       </div>
     );
 
-  const editable = permissions.has("social.write") && p.status !== "archived";
+  const editable = permissions.has("social.write") && p.status !== "archived" && !p.publish_status;
   const canReview = permissions.has("social.publish") && p.status === "in_review";
   const ownSubmission = p.submitted_by === me.id;
   const dirty =
@@ -658,6 +671,17 @@ function PostEditor({
           </button>
         )}
       </div>
+      {p.status === "approved" && (
+        <PublishingPanel
+          post={p}
+          tz={tz}
+          onChanged={(next) => {
+            setPost(next);
+            setForm(null);
+            onChanged();
+          }}
+        />
+      )}
       {canReview && ownSubmission && (
         <p className="small muted">
           You sent this for review, so someone else with permission to publish approves it.
@@ -682,5 +706,113 @@ function PostEditor({
         </div>
       )}
     </section>
+  );
+}
+
+/**
+ * Publishing (launch readiness): an approved post is scheduled on every network it is for, and only
+ * when each is connected. A network shows Published only once its provider confirmed it.
+ */
+function PublishingPanel({
+  post: p,
+  tz,
+  onChanged,
+}: {
+  post: SocialPostDetail;
+  tz: string;
+  onChanged: (next: SocialPostDetail) => void;
+}) {
+  const { permissions } = useSession();
+  const connections = useLoad(() => get<SocialConnection[]>("/social-connections"));
+  const publications = useLoad(
+    () => get<SocialPublication[]>(`/social-posts/${p.id}/publications`),
+    [p.id, p.publish_status],
+  );
+  const action = useAction();
+  const mine = (connections.data ?? []).filter((c) => p.networks.includes(c.network));
+  const missing = mine.filter((c) => c.status !== "connected");
+  const canPublish = permissions.has("social.publish");
+
+  async function schedule() {
+    if (await action.run(() => post(`/social-posts/${p.id}/schedule`)))
+      onChanged(await get<SocialPostDetail>(`/social-posts/${p.id}`));
+  }
+  async function unschedule() {
+    const next = await action.run(() => post<SocialPostDetail>(`/social-posts/${p.id}/unschedule`));
+    if (next) onChanged(next);
+  }
+
+  return (
+    <div className="section" aria-label="Publishing">
+      <h3>Publishing</h3>
+      <ErrorAlert error={action.error} />
+      {!p.publish_status && missing.length > 0 && (
+        <Notice kind="info">
+          Publishing is not available yet for {missing.map((m) => m.label).join(", ")}: no account is
+          connected. The post stays approved on the calendar, and nothing is posted.
+        </Notice>
+      )}
+      {!p.publish_status && missing.length === 0 && connections.data && (
+        <p className="small">
+          {p.scheduled_at ? (
+            <>
+              Ready to schedule for <DateTime value={p.scheduled_at} timeZone={tz} />.
+            </>
+          ) : (
+            "Choose a time to schedule it."
+          )}
+        </p>
+      )}
+      {(publications.data ?? []).length > 0 && (
+        <table className="table">
+          <thead>
+            <tr>
+              <th>Network</th>
+              <th>Status</th>
+              <th>Details</th>
+            </tr>
+          </thead>
+          <tbody>
+            {publications.data!.map((x) => (
+              <tr key={x.network}>
+                <td>{mine.find((m) => m.network === x.network)?.label ?? x.network}</td>
+                <td>
+                  {x.status === "published" ? "Published" : x.status[0]!.toUpperCase() + x.status.slice(1)}
+                </td>
+                <td>
+                  {x.status === "published" && x.provider_url ? (
+                    <a href={x.provider_url} target="_blank" rel="noreferrer noopener">
+                      View post
+                    </a>
+                  ) : x.status === "failed" ? (
+                    <span className="error">{x.error_message}</span>
+                  ) : (
+                    <DateTime value={x.scheduled_at} timeZone={tz} />
+                  )}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      {canPublish && (
+        <div className="row">
+          {!p.publish_status && (
+            <button
+              className="btn btn-primary"
+              disabled={action.pending || missing.length > 0 || !p.scheduled_at}
+              onClick={() => void schedule()}
+            >
+              Schedule
+            </button>
+          )}
+          {p.publish_status === "scheduled" && (
+            <button className="btn" disabled={action.pending} onClick={() => void unschedule()}>
+              Unschedule
+            </button>
+          )}
+        </div>
+      )}
+    </div>
   );
 }

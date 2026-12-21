@@ -37,6 +37,13 @@ const EnvSchema = z.object({
   SESSION_SECRET: z.string().min(32),
   /** As for the API: earlier SESSION_SECRET values after a rotation; open webhook secrets sealed before it. */
   SESSION_SECRET_PREVIOUS: z.string().default(""),
+  /** Error monitoring, as for the API: empty means off. */
+  SENTRY_DSN: z.union([z.literal(""), z.string().url()]).default(""),
+  SENTRY_ENVIRONMENT: z
+    .string()
+    .regex(/^[a-z0-9-]{1,32}$/)
+    .optional(),
+  SENTRY_RELEASE: z.string().max(100).optional(),
   API_PUBLIC_URL: z.string().url().default("http://localhost:4000"),
   WEB_PUBLIC_URL: z.string().url().default("http://localhost:3000"),
   /**

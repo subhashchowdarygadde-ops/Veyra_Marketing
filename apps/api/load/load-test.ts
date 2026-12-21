@@ -182,7 +182,12 @@ async function main() {
 
   // Owner, organization, and a plan without a contact limit.
   const email = "owner@load.test";
-  await c.post("/auth/signup", { name: "Load Owner", email, password: "correct horse battery staple 42" });
+  await c.post("/auth/signup", {
+    name: "Load Owner",
+    email,
+    password: "correct horse battery staple 42",
+    accept_terms: true,
+  });
   const { rows } = await owner.query<{ text: string }>(
     `SELECT j.payload->>'text' AS text FROM graphile_worker._private_jobs j
        JOIN graphile_worker._private_tasks t ON t.id = j.task_id
@@ -196,6 +201,7 @@ async function main() {
     default_locale: "en-IN",
     time_zone: "Asia/Kolkata",
     currency: "INR",
+    accept_dpa: true,
   });
   await owner.query(
     `UPDATE entitlements SET limits = limits || '{"marketable_contacts": null}'::jsonb WHERE organization_id = $1`,

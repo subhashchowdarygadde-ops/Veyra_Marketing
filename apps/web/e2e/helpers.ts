@@ -32,6 +32,7 @@ export async function signUpWithOrganization(page: Page, opts: { name: string; o
   await page.getByLabel("Your name").fill(opts.name);
   await page.getByLabel("Work email").fill(email);
   await page.getByLabel("Password").fill(PASSWORD);
+  await page.getByRole("checkbox", { name: /I agree to the Terms of Service/ }).check();
   await page.getByRole("button", { name: "Create account" }).click();
   await expect(page.getByRole("heading", { name: "Check your inbox" })).toBeVisible();
   await page.goto(await emailLink(email, "email_verification"));
@@ -41,6 +42,7 @@ export async function signUpWithOrganization(page: Page, opts: { name: string; o
   await page.getByLabel("Currency").selectOption("INR");
   await page.getByLabel("Time zone").selectOption("Asia/Kolkata");
   await page.getByLabel("Default language").fill("en-IN");
+  await page.getByRole("checkbox", { name: /Data Processing Agreement/ }).check();
   await page.getByRole("button", { name: "Create organization" }).click();
   await expect(page.getByRole("heading", { name: /Welcome/ })).toBeVisible();
   return email;

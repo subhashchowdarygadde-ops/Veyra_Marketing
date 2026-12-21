@@ -60,6 +60,12 @@ export {
 export { messagingRoutes, type MessagingServices } from "./presentation/routes.js";
 export { TextService, type TextTemplateInput } from "./application/text-service.js";
 export { textRoutes } from "./presentation/text-routes.js";
+export {
+  textChannelStatus,
+  type TextConnection,
+  type TextDeliveryResult,
+  type TextProvider,
+} from "./domain/text-providers.js";
 export { checkText, isE164, smsLength, type SmsLength, type TextChannel } from "./domain/texts.js";
 
 import type { SendingMode } from "./domain/domains.js";

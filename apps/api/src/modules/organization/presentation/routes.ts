@@ -77,13 +77,19 @@ export function organizationRoutes(app: FastifyInstance, s: OrganizationServices
     );
   });
 
-  r.post("/organizations", { schema: { body: OrgBody } }, async (req, reply) => {
-    const p = requireUser(req);
-    const org = await s.organizations.create(p, req.body, request(req));
-    await s.setActiveOrganization(p.sessionId, org.id);
-    reply.code(201);
-    return ok(req, org);
-  });
+  r.post(
+    "/organizations",
+    // Whoever creates the organization accepts the Data Processing Agreement for it (Legal C).
+    { schema: { body: OrgBody.extend({ accept_dpa: z.literal(true) }).strict() } },
+    async (req, reply) => {
+      const p = requireUser(req);
+      const { accept_dpa: _accepted, ...input } = req.body;
+      const org = await s.organizations.create(p, input, request(req));
+      await s.setActiveOrganization(p.sessionId, org.id);
+      reply.code(201);
+      return ok(req, org);
+    },
+  );
 
   r.post(
     "/session/organization",

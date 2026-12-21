@@ -14,6 +14,7 @@ export type ErrorCode =
   | "csrf_failed"
   | "limit_exceeded"
   | "unavailable"
+  | "provider_not_connected"
   | "internal_error";
 
 const STATUS: Record<ErrorCode, number> = {
@@ -29,6 +30,7 @@ const STATUS: Record<ErrorCode, number> = {
   csrf_failed: 403,
   limit_exceeded: 402,
   unavailable: 503,
+  provider_not_connected: 409,
   internal_error: 500,
 };
 

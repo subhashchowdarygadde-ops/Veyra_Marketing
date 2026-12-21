@@ -12,6 +12,7 @@ export default function OnboardingPage() {
   const [me, setMe] = useState<Me | null>(null);
   const [initial, setInitial] = useState<OrgValues | null>(null);
   const { pending, error, run } = useAction();
+  const [acceptDpa, setAcceptDpa] = useState(false);
 
   useEffect(() => {
     get<Me>("/me")
@@ -33,7 +34,7 @@ export default function OnboardingPage() {
   }, [router]);
 
   async function create(v: OrgValues) {
-    if (await run(() => post("/organizations", v))) router.push("/home");
+    if (await run(() => post("/organizations", { ...v, accept_dpa: acceptDpa }))) router.push("/home");
   }
 
   if (!me || !initial) return <div className="auth-page muted">Loading…</div>;
@@ -57,6 +58,19 @@ export default function OnboardingPage() {
             pending={pending}
             error={error}
             onSubmit={create}
+            submitDisabled={!acceptDpa}
+            beforeSubmit={
+              <label className="row" style={{ alignItems: "flex-start", marginBottom: 16 }}>
+                <input type="checkbox" checked={acceptDpa} onChange={(e) => setAcceptDpa(e.target.checked)} />{" "}
+                <span>
+                  On behalf of the organization, I accept the{" "}
+                  <a href="/legal/dpa" target="_blank" rel="noreferrer">
+                    Data Processing Agreement
+                  </a>
+                  , under which VEYRA processes your contacts&apos; personal data for you.
+                </span>
+              </label>
+            }
           />
         )}
       </div>

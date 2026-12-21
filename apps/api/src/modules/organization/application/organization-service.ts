@@ -1,4 +1,6 @@
 import { randomBytes } from "node:crypto";
+import { LEGAL_VERSIONS } from "../../../shared/legal.js";
+import { hashIp } from "../../../shared/identifiers.js";
 import { sql } from "kysely";
 import { audit } from "../../../shared/audit.js";
 import { requirePermission, type TenantContext } from "../../../shared/context.js";
@@ -120,6 +122,17 @@ export class OrganizationService {
           user_id: user.userId,
           role_id: roleIds.owner!,
           brand_access: "all",
+        })
+        .execute();
+      await tx
+        .insertInto("organization_agreements")
+        .values({
+          id: newId(),
+          organization_id: orgId,
+          document: "dpa",
+          version: LEGAL_VERSIONS.dpa,
+          accepted_by: user.userId,
+          ip_hash: request.ip ? hashIp(orgId, request.ip) : null,
         })
         .execute();
       await audit(tx, ctx, {

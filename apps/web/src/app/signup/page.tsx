@@ -11,12 +11,14 @@ import { useAction } from "@/lib/use-async";
 export default function SignupPage() {
   const router = useRouter();
   const [form, setForm] = useState({ name: "", email: "", password: "" });
+  const [accepted, setAccepted] = useState(false);
   const { pending, error, run } = useAction();
   const fields = error instanceof ApiError ? error.fieldErrors() : {};
 
   async function submit(e: FormEvent) {
     e.preventDefault();
-    if (await run(() => post("/auth/signup", form))) router.push("/verify-email");
+    if (await run(() => post("/auth/signup", { ...form, accept_terms: accepted })))
+      router.push("/verify-email");
   }
 
   const set = (k: keyof typeof form) => (e: { target: { value: string } }) =>
@@ -53,7 +55,21 @@ export default function SignupPage() {
             onChange={set("password")}
           />
         </Field>
-        <button className="btn btn-primary" type="submit" disabled={pending}>
+        <label className="row" style={{ alignItems: "flex-start", marginBottom: 16 }}>
+          <input type="checkbox" checked={accepted} onChange={(e) => setAccepted(e.target.checked)} />{" "}
+          <span>
+            I agree to the{" "}
+            <a href="/legal/terms" target="_blank" rel="noreferrer">
+              Terms of Service
+            </a>{" "}
+            and have read the{" "}
+            <a href="/legal/privacy" target="_blank" rel="noreferrer">
+              Privacy Policy
+            </a>
+            .
+          </span>
+        </label>
+        <button className="btn btn-primary" type="submit" disabled={pending || !accepted}>
           {pending ? "Creating…" : "Create account"}
         </button>
       </form>

@@ -14,7 +14,7 @@ const MODULES_DIR = join(ROOT, "apps/api/src/modules");
 
 /** Which module owns which table. Shared kernel helpers (audit, outbox, jobs, idempotency) are exempt. */
 const OWNERSHIP = {
-  identity: ["users", "user_tokens", "mfa_factors", "sessions"],
+  identity: ["users", "user_tokens", "mfa_factors", "sessions", "user_legal_acceptances"],
   organization: [
     "organizations",
     "brands",
@@ -24,6 +24,7 @@ const OWNERSHIP = {
     "member_brands",
     "invitations",
     "invitation_brands",
+    "organization_agreements",
   ],
   platform: ["api_keys", "api_key_brands", "entitlements", "usage_counters", "files", "audit_logs"],
   audience: [
@@ -74,7 +75,7 @@ const OWNERSHIP = {
   ],
   campaigns: ["campaign_settings", "campaigns", "campaign_recipients", "campaign_reviews", "link_checks"],
   integrations: ["webhook_endpoints", "webhook_deliveries"],
-  social: ["social_posts"],
+  social: ["social_posts", "social_publications"],
   analytics: ["conversions"],
   journeys: ["journeys", "journey_versions", "journey_runs", "journey_run_steps", "journey_waits"],
 };

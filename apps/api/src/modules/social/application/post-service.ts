@@ -33,6 +33,7 @@ const COLUMNS = [
   "submitted_at",
   "approved_by",
   "approved_at",
+  "publish_status",
   "version",
   "created_at",
   "updated_at",
@@ -41,9 +42,9 @@ const MAX_POSTS = 5000;
 
 /**
  * Social posts (SOC-01): drafts written once for several networks, checked against each network's
- * rules, sent for review and approved by someone allowed to publish, on a calendar. Publishing
- * through the networks' official APIs needs connected accounts (after each network's app review)
- * and is a later slice: nothing here claims a post was published.
+ * rules, sent for review and approved by someone allowed to publish, on a calendar. Publishing is
+ * PublishService's (provider adapters, per network): a post that is scheduled, publishing or
+ * published cannot be edited, sent back or archived here.
  */
 export class PostService {
   constructor(
@@ -149,6 +150,7 @@ export class PostService {
       const p = await this.find(tx, ctx, id, true);
       if (p.status === "archived")
         throw new AppError("invalid_state_transition", "Restore the post before editing it");
+      lockedByPublishing(p.publish_status);
       if (input.version !== undefined && input.version !== p.version)
         throw conflict("Someone else changed this post. Reload to see their changes.");
       const media =
@@ -287,6 +289,7 @@ export class PostService {
     await withTenant(this.db, ctx.orgId, async (tx) => {
       const p = await this.find(tx, ctx, id, true);
       if (archived === (p.status === "archived")) return;
+      lockedByPublishing(p.publish_status);
       await tx
         .updateTable("social_posts")
         .set({ status: archived ? "archived" : "draft", approved_at: null, approved_by: null })
@@ -360,4 +363,12 @@ export class PostService {
     assertBrandAccess(ctx, p.brand_id, "Post");
     return p;
   }
+}
+
+/** Scheduled and published posts change only through publishing (unschedule first). */
+function lockedByPublishing(status: string | null) {
+  if (status === "scheduled" || status === "publishing")
+    throw new AppError("invalid_state_transition", "Unschedule the post before changing it");
+  if (status === "published" || status === "partially_published")
+    throw new AppError("invalid_state_transition", "A published post cannot be changed here");
 }

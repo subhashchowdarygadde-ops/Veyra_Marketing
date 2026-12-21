@@ -33,7 +33,13 @@ export function identityRoutes(
     {
       ...publicAuth,
       schema: {
-        body: z.object({ name: z.string().trim().min(1).max(200), email: Email, password: Password }),
+        // Accepting the Terms of Service and Privacy Policy is required and recorded (Legal C).
+        body: z.object({
+          name: z.string().trim().min(1).max(200),
+          email: Email,
+          password: Password,
+          accept_terms: z.literal(true),
+        }),
       },
     },
     async (req, reply) => {

@@ -1316,9 +1316,42 @@ export interface SocialPost {
   submitted_at: string | null;
   approved_by: string | null;
   approved_at: string | null;
+  publish_status: SocialPublishStatus | null;
   version: number;
   created_at: string;
   updated_at: string;
+}
+export type SocialPublishStatus = "scheduled" | "publishing" | "published" | "partially_published" | "failed";
+export type ConnectionStatus = "connected" | "disconnected" | "not_configured";
+export interface SocialConnection {
+  network: SocialNetwork;
+  label: string;
+  provider: string | null;
+  status: ConnectionStatus;
+  message: string;
+}
+export interface SocialPublication {
+  network: SocialNetwork;
+  status: "scheduled" | "publishing" | "published" | "failed";
+  provider: string;
+  provider_post_id: string | null;
+  provider_url: string | null;
+  error_code: string | null;
+  error_message: string | null;
+  attempts: number;
+  scheduled_at: string;
+  published_at: string | null;
+}
+export interface ChannelsOverview {
+  email: {
+    status: "available" | "connected" | "not_configured";
+    detail: string;
+    message: string;
+    verified_domains: number;
+  };
+  social: SocialConnection[];
+  sms: { status: ConnectionStatus; provider: string | null; message: string };
+  whatsapp: { status: ConnectionStatus; provider: string | null; message: string };
 }
 export interface SocialPostDetail extends SocialPost {
   issues: ErrorDetail[];

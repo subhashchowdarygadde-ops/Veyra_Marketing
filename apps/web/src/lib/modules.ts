@@ -63,6 +63,7 @@ export const SETTINGS = [
   { slug: "website-tracking", label: "Website tracking" },
   { slug: "contact-fields", label: "Contact fields" },
   { slug: "subscription-topics", label: "Subscription topics" },
+  { slug: "channels", label: "Channels" },
   { slug: "sending-domains", label: "Sending domains" },
   { slug: "senders", label: "Sender addresses" },
   { slug: "sending-policy", label: "Sending policy" },

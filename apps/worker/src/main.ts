@@ -1,6 +1,8 @@
-import { run } from "graphile-worker";
+import { EventEmitter } from "node:events";
+import { run, type WorkerEvents } from "graphile-worker";
 import {
   createDb,
+  createErrorReporter,
   createJobHandlers,
   createStorage,
   sendingSettingsFrom,
@@ -12,6 +14,7 @@ import { AUDIENCE_CLEANUP_TASK, audienceTasks } from "./tasks/audience.js";
 import { MAINTENANCE_TASK, maintenanceTask } from "./tasks/maintenance.js";
 import { OPS_HEALTH_TASK, opsHealthTask } from "./tasks/health.js";
 import { campaignTasks } from "./tasks/campaigns.js";
+import { socialTasks } from "./tasks/social.js";
 import { JOURNEY_DATES_TASK, JOURNEY_ROUTE_TASK, journeyTasks } from "./tasks/journeys.js";
 import { WEBHOOK_FANOUT_TASK, WEBHOOKS_MAINTENANCE_TASK, integrationTasks } from "./tasks/integrations.js";
 import {
@@ -31,6 +34,21 @@ import { SYSTEM_EMAIL_TASK, systemEmailTask } from "./tasks/system-email.js";
 const config = loadConfig();
 const mailer =
   config.EMAIL_TRANSPORT === "smtp" ? smtpMailer(config.SMTP_URL) : logMailer((m) => console.log(m));
+// Error monitoring: failed jobs and process-level errors go to Sentry when SENTRY_DSN is set,
+// scrubbed the same way as the API's. With no DSN nothing is sent.
+const errors = createErrorReporter({
+  dsn: config.SENTRY_DSN || undefined,
+  environment: config.SENTRY_ENVIRONMENT ?? config.NODE_ENV,
+  release: config.SENTRY_RELEASE,
+  service: "worker",
+});
+const events: WorkerEvents = new EventEmitter();
+events.on("job:error", ({ job, error }) => errors.capture(error, { task: job.task_identifier }));
+process.on("unhandledRejection", (err) => errors.capture(err));
+process.on("uncaughtException", (err) => {
+  errors.capture(err);
+  void errors.flush(2000).finally(() => process.exit(1));
+});
 const { db, pool } = createDb(config.DATABASE_URL, config.WORKER_CONCURRENCY + 2);
 const handlers = createJobHandlers({
   db,
@@ -56,6 +74,7 @@ const options = {
   connectionString: config.DATABASE_URL,
   concurrency: config.WORKER_CONCURRENCY,
   noHandleSignals: false,
+  events,
   taskList: {
     [SYSTEM_EMAIL_TASK]: systemEmailTask(mailer, config.EMAIL_FROM),
     [MAINTENANCE_TASK]: maintenanceTask,
@@ -65,6 +84,7 @@ const options = {
     ...trackingTasks(handlers),
     ...messagingTasks(handlers),
     ...campaignTasks(handlers),
+    ...socialTasks(handlers),
     ...journeyTasks(handlers),
     ...integrationTasks(handlers),
   },
@@ -99,6 +119,9 @@ async function start(attempt = 1): Promise<Awaited<ReturnType<typeof run>>> {
 }
 
 const runner = await start();
-console.log(`VEYRA Marketing worker running (cell ${config.CELL_ID})`);
+console.log(
+  `VEYRA Marketing worker running (cell ${config.CELL_ID}; error monitoring ${errors.enabled ? "on" : "off"})`,
+);
 await runner.promise;
+await errors.flush(2000);
 await pool.end();

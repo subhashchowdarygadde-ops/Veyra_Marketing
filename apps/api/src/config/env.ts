@@ -100,6 +100,19 @@ const EnvSchema = z.object({
     .string()
     .regex(/^claude-[a-z0-9-]+$/)
     .default("claude-opus-5-5"),
+  /**
+   * Error monitoring (Sentry). Empty: off, nothing is sent. Each environment gets its own value of
+   * SENTRY_ENVIRONMENT (development, staging, production) so production stays separate.
+   */
+  SENTRY_DSN: z.union([z.literal(""), z.string().url()]).default(""),
+  SENTRY_ENVIRONMENT: z
+    .string()
+    .regex(/^[a-z0-9-]{1,32}$/)
+    .optional(),
+  /** The release (version or commit) reported with each error. */
+  SENTRY_RELEASE: z.string().max(100).optional(),
+  /** Share of requests traced for performance (0 to 1). 0 keeps within the free plan. */
+  SENTRY_TRACES_SAMPLE_RATE: z.coerce.number().min(0).max(1).default(0),
   LOG_LEVEL: z.enum(["fatal", "error", "warn", "info", "debug", "trace", "silent"]).default("info"),
 });
 

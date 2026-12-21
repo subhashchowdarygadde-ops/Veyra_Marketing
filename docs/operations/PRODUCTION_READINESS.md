@@ -22,19 +22,21 @@ The MVP launches after Phase 4 (decision D-04). This review lists what must be t
 
 ## Open items
 
+The launch checklist with every external dependency is in [PRODUCTION_LAUNCH_READINESS.md](../launch/PRODUCTION_LAUNCH_READINESS.md).
+
 | # | Item | Status | Needs |
 |---|---|---|---|
 | R-01 | External penetration test of sign-in and tenant isolation | **Blocked** | A testing firm and budget (typically USD 3,000–8,000 for this scope). Runs against staging. |
-| R-02 | Legal pages: Terms of Service, Acceptable Use Policy, Data Processing Agreement, Privacy Policy, sub-processor list | **Blocked** | A lawyer. The product links to them from sign-up and the footer once they exist. |
+| R-02 | Legal pages: Terms of Service, Acceptable Use Policy, Data Processing Agreement, Privacy Policy, sub-processor list | **Pending External Approval** | Drafts of Terms, Privacy Policy and DPA are at `/legal/*`, marked as drafts, and acceptance is recorded (launch readiness). A lawyer must review them; the Acceptable Use Policy is not drafted. See [LEGAL_AND_PRIVACY_READINESS.md](../launch/LEGAL_AND_PRIVACY_READINESS.md). |
 | R-03 | Staging environment on AWS Mumbai | **Blocked** | Approval of the cost estimate in [DEPLOYMENT.md](../deployment/DEPLOYMENT.md) and an AWS account. Then the infrastructure code is written and applied. |
-| R-04 | Amazon SES production access and a first real test email | **Blocked** | The decision on the SES test send ([SES_TEST_SEND.md](../deployment/SES_TEST_SEND.md)); AWS approves production access after a request describing the use. |
+| R-04 | Amazon SES production access and a first real test email | **Blocked** | The test send was approved on 2026-12-21, but the AWS credentials in the build environment were rejected, so no email was sent. See [EMAIL_DELIVERY_READINESS.md](../launch/EMAIL_DELIVERY_READINESS.md). Production access: pending your approval, then AWS. |
 | R-05 | Key rotation without losing sealed secrets (re-seal webhook secrets, authenticator secrets and DKIM keys under a new key) | **Done** (Phase 8) | Previous keys in configuration, `ops:reseal-secrets`, runbook K1; `key-rotation.test.ts`. |
 | R-06 | Alarms deployed on staging and each one test-fired once | Waiting on R-03 | — |
 | R-07 | Release rule: a migration that removes or renames something ships one release after the code stops using it, so rollbacks never need a database rollback | Adopted (all 20 migrations so far are additive) | Written into the release procedure when CI/CD to AWS exists. |
 | R-08 | Restore drill on RDS (point-in-time restore to a new instance, timed) | Waiting on R-03 | — |
-| R-09 | Public status page and support contact | Not started | A choice of status page service (free tiers exist). |
-| R-10 | On-call: who receives alarms, and the escalation order | Not started | Names and phone numbers; with one engineer, the founder is the backup. |
-| R-11 | Error tracking (Sentry, decision D-07) connected | Not started | A Sentry account (free tier first). The adapter is planned; no DSN is configured. |
+| R-09 | Public status page and support contact | Not Started | Recommendation: Better Stack free plan, driven by real monitors ([MONITORING_AND_INCIDENT_MANAGEMENT.md](../launch/MONITORING_AND_INCIDENT_MANAGEMENT.md) §2). Needs your choice and staging. |
+| R-10 | On-call: who receives alarms, and the escalation order | Pending External Input | Table and severity levels written; names and contacts left for you to fill ([MONITORING_AND_INCIDENT_MANAGEMENT.md](../launch/MONITORING_AND_INCIDENT_MANAGEMENT.md) §4). |
+| R-11 | Error tracking (Sentry, decision D-07) connected | Implemented, not connected | API, worker and browser reporting with scrubbing, tested. Needs a free Sentry account and its DSN in the environment's secrets. |
 | R-12 | Certificates for customers' landing page domains (on-demand TLS at the pages edge, issued only for hosts verified in `page_domains`) | **Blocked** | Pages hosting in AWS (approval and budget). Domain verification and serving by host work and are tested; without certificates, customer domains serve only over plain http in tests. |
 
 ## How this review is updated

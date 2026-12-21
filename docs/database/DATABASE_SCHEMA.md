@@ -205,6 +205,15 @@ Function `app_find_message_by_provider_id(provider, id)` (SECURITY DEFINER) find
 | `campaigns.track_clicks` (default true), `track_opens` (default false), `send_time` (organization, contact_local) | campaigns | |
 | `campaign_recipients.send_at` | campaigns | When the email is due (contact-local sending); partial index (campaign_id, send_at) on pending rows |
 
+### Launch readiness — `database/migrations/0031_launch_readiness.up.sql`
+
+| Table / column | Owner | Notes |
+|---|---|---|
+| `user_legal_acceptances` | identity | id, user_id, document (`terms`, `privacy`), version, accepted_at, ip_hash, user_agent (≤ 500). Unique (user_id, document, version). Global (users are not tenant rows) |
+| `organization_agreements` | organization | organization_id, document (`dpa`), version, accepted_by, accepted_at, ip_hash. Row-level security forced |
+| `social_posts.publish_status` | social | null, `scheduled`, `publishing`, `published`, `partially_published`, `failed` |
+| `social_publications` | social | One row per post and network: status (scheduled, publishing, published, failed), provider, provider_post_id, provider_url, provider_response (jsonb), error_code, error_message, attempts, scheduled_at, published_at. Checks: `published` exactly when provider_post_id and published_at are set; `failed` needs an error message. Row-level security forced; deleted with the post |
+
 ### Key rotation — `database/migrations/0030_sealed_secret_orgs.up.sql` (Phase 8, R-05)
 
 No tables. `app_orgs_with_sealed_secrets()` (SECURITY DEFINER, app role only) lists the organizations that have sending domains or webhook endpoints, so `ops:reseal-secrets` can re-seal their secrets inside each tenant.

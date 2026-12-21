@@ -59,6 +59,7 @@ import {
 import { PreferenceService, SuppressionService } from "./modules/consent/index.js";
 import { EmailRendering } from "./modules/content/index.js";
 import { CAMPAIGN_DISPATCH_TASK, DispatchService } from "./modules/campaigns/index.js";
+import { PublishService, SOCIAL_PUBLISH_TASK, type SocialPublisher } from "./modules/social/index.js";
 import { createCampaignPorts } from "./campaign-ports.js";
 import {
   JOURNEY_DATES_TASK,
@@ -70,6 +71,7 @@ import { createJourneyPorts } from "./journey-ports.js";
 import { BrandService, MemberService } from "./modules/organization/index.js";
 
 export { createDb } from "./shared/db.js";
+export { createErrorReporter, noErrorReporter, type ErrorReporter } from "./shared/error-reporting.js";
 export { sendingSettingsFrom } from "./modules/messaging/index.js";
 export { systemClock } from "./shared/clock.js";
 export {
@@ -91,7 +93,9 @@ export {
   JOURNEY_DATES_TASK,
   JOURNEY_ROUTE_TASK,
   JOURNEY_STEP_TASK,
+  SOCIAL_PUBLISH_TASK,
 };
+export type { SocialPublisher };
 
 /** Hourly: DNS re-checks of sending domains. */
 export const SENDING_DOMAINS_CHECK_TASK = "messaging:check_domains";
@@ -122,6 +126,8 @@ export interface JobDeps {
   webhooksAllowPrivate?: boolean;
   /** Tests replace the outbound webhook client. */
   webhookSender?: WebhookSender;
+  /** Social provider adapters (none ship yet), the same as the API's. */
+  socialPublishers?: SocialPublisher[];
 }
 
 export interface StorageSettings {
@@ -159,6 +165,7 @@ export function createJobHandlers({
   previousSecrets = [],
   webhooksAllowPrivate = false,
   webhookSender,
+  socialPublishers = [],
 }: JobDeps) {
   const entitlements = new EntitlementService(db, clock);
   // Jobs only store and read files; upload limits and public URLs do not apply.
@@ -239,6 +246,7 @@ export function createJobHandlers({
   );
 
   const rollups = new RollupService(db, clock);
+  const socialPublishing = new PublishService(db, clock, socialPublishers, (id) => files.publicImageUrl(id));
   const webhooks = new WebhookService(
     db,
     clock,
@@ -322,6 +330,12 @@ export function createJobHandlers({
       return delivery.process(id);
     },
     /** One step of sending a campaign (start, snapshot or a batch); throws to retry. */
+    /** A scheduled social post is due: publish it through each network's provider adapter. */
+    [SOCIAL_PUBLISH_TASK]: async (payload: unknown): Promise<string | false> => {
+      const p = ids(payload, "post_id");
+      if (!p) return false;
+      return socialPublishing.run(p.org, p.id);
+    },
     [CAMPAIGN_DISPATCH_TASK]: async (
       payload: unknown,
       opts: { lastAttempt: boolean },

@@ -4,6 +4,16 @@ All notable changes to VEYRA Marketing. Format: [Keep a Changelog](https://keepa
 
 ## [Unreleased]
 
+### Added (launch readiness)
+- Sign-up records acceptance of the Terms of Service and Privacy Policy, and creating an organization records acceptance of the Data Processing Agreement, each with its version (migration `0031_launch_readiness`). Draft documents at `/legal/terms`, `/legal/privacy`, `/legal/dpa`, marked as drafts for legal review.
+- Social publishing lifecycle: approved posts can be scheduled when every network is connected; the worker publishes through provider adapters and marks a network published only on the provider's confirmation, keeping its post ID, response and errors. No provider adapter ships yet, so every network shows "Not configured".
+- Settings → Channels shows the real state of email, social networks, SMS and WhatsApp. SMS and WhatsApp have a provider port but no provider.
+- Error monitoring through Sentry for the API, worker and browser, off until a DSN is set, with personal data and credentials scrubbed.
+- Launch readiness documents in `docs/launch/`.
+
+### Security (launch readiness)
+- Transitive dependency advisories (css-what, minimatch, glob; moderate) fixed with pnpm overrides.
+
 ### Security (Phase 8, hardening)
 - `SESSION_SECRET` and `MFA_ENCRYPTION_KEY` can be rotated without losing anything: earlier values go in `SESSION_SECRET_PREVIOUS` and `MFA_ENCRYPTION_KEY_PREVIOUS`, unsubscribe, preference, tracking and image links in emails already sent keep working, and `ops:reseal-secrets` re-seals authenticator secrets, DKIM keys and webhook secrets under the new keys (runbook K1). Migration `0030_sealed_secret_orgs`.
 - `POST /conversions` returns the matched contact only to keys with `contacts.read`, and the credited emails only with `analytics.read`.

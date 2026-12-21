@@ -3,6 +3,7 @@ import type { ZodTypeProvider } from "fastify-type-provider-zod";
 import { z } from "zod";
 import { ok } from "../../../shared/http.js";
 import type { PostService } from "../application/post-service.js";
+import type { PublishService } from "../application/publish-service.js";
 import { NETWORK_KEYS, NETWORKS, lengthFor } from "../domain/rules.js";
 
 const IdParam = z.object({ id: z.uuid() });
@@ -22,9 +23,23 @@ const PostFields = {
 };
 
 /** Social posts (SOC-01). */
-export function socialRoutes(app: FastifyInstance, deps: { posts: PostService }) {
+export function socialRoutes(app: FastifyInstance, deps: { posts: PostService; publishing: PublishService }) {
   const r = app.withTypeProvider<ZodTypeProvider>();
-  const { posts } = deps;
+  const { posts, publishing } = deps;
+
+  /** Each network's connection (connected, disconnected or not configured), with what it means. */
+  r.get("/social-connections", async (req) => ok(req, await publishing.connections(await req.tenant())));
+  r.get("/social-posts/:id/publications", { schema: { params: IdParam } }, async (req) =>
+    ok(req, await publishing.publications(await req.tenant(), req.params.id)),
+  );
+  r.post("/social-posts/:id/schedule", { schema: { params: IdParam } }, async (req) =>
+    ok(req, await publishing.schedule(await req.tenant(), req.params.id)),
+  );
+  r.post("/social-posts/:id/unschedule", { schema: { params: IdParam } }, async (req) => {
+    const ctx = await req.tenant();
+    await publishing.unschedule(ctx, req.params.id);
+    return ok(req, await posts.get(ctx, req.params.id));
+  });
 
   /** The networks' rules, so the editor counts characters the way each network does. */
   r.get("/social-networks", async (req) => {
