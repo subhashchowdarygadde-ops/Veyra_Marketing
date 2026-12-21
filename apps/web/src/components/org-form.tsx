@@ -22,6 +22,8 @@ export function OrgForm({
   error,
   onSubmit,
   disabled,
+  beforeSubmit,
+  submitDisabled,
 }: {
   initial: OrgValues;
   submitLabel: string;
@@ -29,6 +31,9 @@ export function OrgForm({
   error: unknown;
   onSubmit: (v: OrgValues) => void;
   disabled?: boolean;
+  /** Shown above the submit button (onboarding: the Data Processing Agreement). */
+  beforeSubmit?: React.ReactNode;
+  submitDisabled?: boolean;
 }) {
   const [v, setV] = useState(initial);
   const countryList = useMemo(() => countries(), []);
@@ -121,7 +126,8 @@ export function OrgForm({
             <input id="default_locale" required value={v.default_locale} onChange={set("default_locale")} />
           </Field>
         </div>
-        <button className="btn btn-primary" type="submit" disabled={pending}>
+        {beforeSubmit}
+        <button className="btn btn-primary" type="submit" disabled={pending || submitDisabled}>
           {pending ? "Saving…" : submitLabel}
         </button>
       </fieldset>

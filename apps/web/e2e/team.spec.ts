@@ -6,6 +6,7 @@ async function signUpAndConfirm(page: Page, name: string, email: string) {
   await page.getByLabel("Your name").fill(name);
   await page.getByLabel("Work email").fill(email);
   await page.getByLabel("Password").fill(PASSWORD);
+  await page.getByRole("checkbox", { name: /I agree to the Terms of Service/ }).check();
   await page.getByRole("button", { name: "Create account" }).click();
   await expect(page.getByRole("heading", { name: "Check your inbox" })).toBeVisible();
   await page.goto(await emailLink(email, "email_verification"));
@@ -22,6 +23,7 @@ test("an invited member limited to one brand sees only that brand", async ({ bro
   await owner.getByLabel("Currency").selectOption("SGD");
   await owner.getByLabel("Time zone").selectOption("Asia/Singapore");
   await owner.getByLabel("Default language").fill("en-SG");
+  await owner.getByRole("checkbox", { name: /Data Processing Agreement/ }).check();
   await owner.getByRole("button", { name: "Create organization" }).click();
   await expect(owner.getByRole("heading", { name: /Welcome/ })).toBeVisible();
 

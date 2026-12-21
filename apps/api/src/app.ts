@@ -111,7 +111,10 @@ import {
 } from "./modules/integrations/index.js";
 import { HomeService, homeRoutes } from "./modules/home/index.js";
 import { JourneyEngine, JourneyService, journeyRoutes } from "./modules/journeys/index.js";
-import { PostService, socialRoutes } from "./modules/social/index.js";
+import { PostService, PublishService, socialRoutes, type SocialPublisher } from "./modules/social/index.js";
+import type { TextProvider } from "./modules/messaging/index.js";
+import { channelRoutes } from "./channels.js";
+import { noErrorReporter, type ErrorReporter } from "./shared/error-reporting.js";
 import { AnalyticsService, ConversionService, analyticsRoutes } from "./modules/analytics/index.js";
 import { createJourneyPorts } from "./journey-ports.js";
 
@@ -130,6 +133,12 @@ export interface AppDeps {
   linkChecker?: LinkChecker;
   /** Tests replace the writing assist's language model. */
   writingModel?: WritingModel | null;
+  /** Social provider adapters, one per network (none ship yet: every network is "not configured"). */
+  socialPublishers?: SocialPublisher[];
+  /** SMS and WhatsApp provider adapters (none ship yet: both are "not configured"). */
+  textProviders?: TextProvider[];
+  /** Error monitoring (Sentry when SENTRY_DSN is set); tests pass a fake. */
+  errorReporter?: ErrorReporter;
 }
 
 declare module "fastify" {
@@ -163,6 +172,9 @@ export async function buildApp({
   webhookSender,
   linkChecker,
   writingModel,
+  socialPublishers = [],
+  textProviders = [],
+  errorReporter = noErrorReporter,
 }: AppDeps) {
   // After a key rotation (R-05): earlier secrets verify old links and open secrets not yet resealed.
   const previousSessionSecrets = previousSecrets(config.SESSION_SECRET_PREVIOUS);
@@ -399,6 +411,7 @@ export async function buildApp({
   });
   const journeys = new JourneyService(db, clock, journeyPorts);
   const socialPosts = new PostService(db, clock);
+  const socialPublishing = new PublishService(db, clock, socialPublishers, (id) => files.publicImageUrl(id));
   const analytics = new AnalyticsService(db, clock, {
     marketable: (tx, orgId) => consent.countMarketable(tx, orgId),
   });
@@ -495,6 +508,11 @@ export async function buildApp({
       e = new AppError("validation_failed", err.message);
     else {
       req.log.error({ err }, "unhandled error");
+      errorReporter.capture(err, {
+        requestId: String(req.id),
+        method: req.method,
+        route: req.routeOptions.url ?? "unknown",
+      });
       e = new AppError("internal_error", "Something went wrong. Try again.");
     }
     reply
@@ -562,7 +580,8 @@ export async function buildApp({
       messagingRoutes(v1, { domains, senders, messaging, policies, delivery, engagement });
       campaignRoutes(v1, { campaigns });
       journeyRoutes(v1, { journeys });
-      socialRoutes(v1, { posts: socialPosts });
+      socialRoutes(v1, { posts: socialPosts, publishing: socialPublishing });
+      channelRoutes(v1, { messaging, domains, social: socialPublishing, textProviders });
       analyticsRoutes(v1, { analytics, conversions: new ConversionService(db, clock) });
       textRoutes(v1, texts);
       assistRoutes(v1, assist);
@@ -608,6 +627,7 @@ export async function buildApp({
       pages,
       pageDomains,
       assets,
+      socialPublishing,
       domains,
       senders,
       messaging,

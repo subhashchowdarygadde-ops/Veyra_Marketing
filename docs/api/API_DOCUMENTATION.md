@@ -32,7 +32,7 @@ Authentication: browser session cookie (`vm_session`, HTTP-only, signed) with th
 
 | Method | Path | Who / permission | Notes |
 |---|---|---|---|
-| POST | `/auth/signup`, `/auth/login`, `/auth/email/verify`, `/auth/password/forgot`, `/auth/password/reset` | public, rate-limited | Login answers the same for unknown accounts and wrong passwords; forgot-password always answers `200` |
+| POST | `/auth/signup`, `/auth/login`, `/auth/email/verify`, `/auth/password/forgot`, `/auth/password/reset` | public, rate-limited | Sign-up requires `accept_terms: true` (Terms of Service and Privacy Policy; acceptance and versions are recorded). Login answers the same for unknown accounts and wrong passwords; forgot-password always answers `200` |
 | POST | `/auth/logout` | public | |
 | POST | `/auth/mfa/verify` | session waiting for its second factor | TOTP or recovery code. Success replaces the session cookie with a new one; after 5 wrong codes the session is revoked (401) and the password is needed again |
 | POST | `/auth/email/resend` | user | |
@@ -40,7 +40,7 @@ Authentication: browser session cookie (`vm_session`, HTTP-only, signed) with th
 | GET, DELETE | `/me/sessions`, `/me/sessions/{id}` | user | |
 | POST | `/me/mfa/setup`, `/me/mfa/enable`, `/me/mfa/disable` | user | Disable needs the password |
 | GET | `/me/organizations` | user | Organizations the user belongs to |
-| POST | `/organizations` | user with verified email | Onboarding: creates the org, its default brand, roles, owner membership and plan entitlements in one transaction |
+| POST | `/organizations` | user with verified email | Onboarding: creates the org, its default brand, roles, owner membership and plan entitlements in one transaction. Requires `accept_dpa: true` (the Data Processing Agreement, recorded with its version) |
 | POST | `/session/organization` | user | Switch the active organization (`404` if not a member) |
 | GET / PATCH | `/organization` | member / [org.settings.manage] | |
 | GET, POST | `/brands` | member / [brands.manage] + all brands | `?include_archived=true`; plan limit → `402 limit_exceeded` |
@@ -380,7 +380,17 @@ Permissions: `forms.read` to read, `forms.write` to change and publish. Pages be
 | POST | `/social-posts/{id}/request-changes` | `{ note }`. In review → draft with the note |
 | POST | `/social-posts/{id}/archive`, `/restore` | Restore returns it as a draft |
 
-Nothing here publishes to a network: that needs connected accounts (later).
+| GET | `/social-connections` | Each network's `status` (`connected`, `disconnected`, `not_configured`), `provider` and a plain message. With no provider adapter installed every network is `not_configured` |
+| POST | `/social-posts/{id}/schedule` | `social.publish`. Approved post with a future `scheduled_at` → `publish_status: scheduled`; `409 provider_not_connected` when any of its networks is not connected. The post is locked until unscheduled or published |
+| POST | `/social-posts/{id}/unschedule` | Back to approved, unlocked |
+| GET | `/social-posts/{id}/publications` | Per network: `status` (scheduled, publishing, published, failed), `provider_post_id`, `provider_url`, `error_code`, `error_message`, `attempts`, `published_at` |
+
+A network is `published` only when its provider confirms with a post ID. The post's `publish_status` is `scheduled`, `publishing`, `published`, `partially_published` or `failed`. No provider adapter ships yet, so nothing is posted.
+
+### Channels (launch readiness)
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/channels` | Email, each social network, SMS and WhatsApp with `status` (`available`, `connected`, `disconnected`, `not_configured`) and a message. Read by any member |
 
 ### Custom page domains (Phase 5c; read `forms.read`, change `channels.manage`)
 | Method | Path | Notes |

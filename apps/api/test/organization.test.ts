@@ -1,3 +1,4 @@
+import { LEGAL_VERSIONS } from "../src/shared/legal.js";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   Client,
@@ -85,6 +86,7 @@ describe("onboarding", () => {
       default_locale: "??",
       time_zone: "Mars/Base",
       currency: "ABC",
+      accept_dpa: true,
     });
     expectStatus(bad, 422);
     expect(
@@ -93,6 +95,18 @@ describe("onboarding", () => {
         .error.details.map((d: any) => d.field)
         .sort(),
     ).toEqual(["country", "currency", "default_locale", "time_zone"]);
+  });
+
+  it("records the creator's acceptance of the Data Processing Agreement, and requires it", async () => {
+    const { client } = await signUp(env);
+    const { accept_dpa: _a, ...withoutDpa } = ORG;
+    expectStatus(await client.post("/organizations", { display_name: "No DPA", ...withoutDpa }), 422);
+    const o = await ownerWithOrg(env, "Agreement Co");
+    const { rows } = await env.owner.query(
+      "SELECT document, version, accepted_by FROM organization_agreements WHERE organization_id = $1",
+      [o.orgId],
+    );
+    expect(rows).toEqual([{ document: "dpa", version: LEGAL_VERSIONS.dpa, accepted_by: o.userId }]);
   });
 
   it("gives organizations unique slugs", async () => {

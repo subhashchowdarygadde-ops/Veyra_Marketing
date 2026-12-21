@@ -32,6 +32,7 @@
     "@fastify/rate-limit": "^11.3.0",
     "@fastify/swagger": "^9.10.0",
     "@node-rs/argon2": "^2.2.2",
+    "@sentry/node": "^11.29.0",
     "@veyra-marketing/content-model": "workspace:*",
     "@veyra-marketing/contracts": "workspace:*",
     "csv-parse": "^7.0.3",

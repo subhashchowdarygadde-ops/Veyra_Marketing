@@ -1,4 +1,6 @@
 import { createHmac, randomBytes } from "node:crypto";
+import { hashIp } from "../../../shared/identifiers.js";
+import { LEGAL_VERSIONS } from "../../../shared/legal.js";
 import type { Principal } from "../../../shared/context.js";
 import { withoutTenant, isUniqueViolation, type Db, type Tx } from "../../../shared/db.js";
 import { AppError, validation } from "../../../shared/errors.js";
@@ -84,6 +86,19 @@ export class IdentityService {
         await tx
           .insertInto("users")
           .values({ id: userId, email, name: input.name.trim(), password_hash: passwordHash })
+          .execute();
+        await tx
+          .insertInto("user_legal_acceptances")
+          .values(
+            (["terms", "privacy"] as const).map((document) => ({
+              id: newId(),
+              user_id: userId,
+              document,
+              version: LEGAL_VERSIONS[document],
+              ip_hash: client.ip ? hashIp(userId, client.ip) : null,
+              user_agent: client.userAgent?.slice(0, 500) ?? null,
+            })),
+          )
           .execute();
         await this.issueEmailVerification(tx, userId, email);
         return this.createSession(tx, userId, false, client);

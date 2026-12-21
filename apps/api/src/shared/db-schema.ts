@@ -712,11 +712,54 @@ export interface SocialPostsTable {
   submitted_at: NullableTimestamp;
   approved_by: string | null;
   approved_at: NullableTimestamp;
+  publish_status: SocialPublishStatus | null;
   version: Generated<number>;
   created_by: string | null;
   updated_by: string | null;
   created_at: Generated<Date>;
   updated_at: Generated<Date>;
+}
+
+export type SocialPublishStatus = "scheduled" | "publishing" | "published" | "partially_published" | "failed";
+
+/** One network's publication of a social post; published only with the provider's confirmation. */
+export interface SocialPublicationsTable {
+  id: string;
+  organization_id: string;
+  post_id: string;
+  network: "linkedin" | "facebook" | "instagram" | "x";
+  status: "scheduled" | "publishing" | "published" | "failed";
+  provider: string;
+  provider_post_id: string | null;
+  provider_url: string | null;
+  provider_response: Json | null;
+  error_code: string | null;
+  error_message: string | null;
+  attempts: Generated<number>;
+  scheduled_at: Date;
+  published_at: NullableTimestamp;
+  created_at: Generated<Date>;
+  updated_at: Generated<Date>;
+}
+
+export interface UserLegalAcceptancesTable {
+  id: string;
+  user_id: string;
+  document: "terms" | "privacy";
+  version: string;
+  accepted_at: Generated<Date>;
+  ip_hash: string | null;
+  user_agent: string | null;
+}
+
+export interface OrganizationAgreementsTable {
+  id: string;
+  organization_id: string;
+  document: "dpa";
+  version: string;
+  accepted_by: string;
+  accepted_at: Generated<Date>;
+  ip_hash: string | null;
 }
 
 export interface PageDomainsTable {
@@ -1365,6 +1408,9 @@ export interface Database {
   asset_folders: AssetFoldersTable;
   assets: AssetsTable;
   social_posts: SocialPostsTable;
+  social_publications: SocialPublicationsTable;
+  user_legal_acceptances: UserLegalAcceptancesTable;
+  organization_agreements: OrganizationAgreementsTable;
   landing_page_stats_daily: LandingPageStatsDailyTable;
   landing_page_sources_daily: LandingPageSourcesDailyTable;
   landing_page_visitors: LandingPageVisitorsTable;

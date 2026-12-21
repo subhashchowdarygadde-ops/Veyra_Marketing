@@ -24,7 +24,16 @@ export interface TestEnv {
 
 export async function createTestEnv(
   overrides: Record<string, string> = {},
-  deps: Pick<AppDeps, "dns" | "emailProvider" | "snsVerifier" | "linkChecker" | "writingModel"> = {},
+  deps: Pick<
+    AppDeps,
+    | "dns"
+    | "emailProvider"
+    | "snsVerifier"
+    | "linkChecker"
+    | "writingModel"
+    | "socialPublishers"
+    | "errorReporter"
+  > = {},
 ): Promise<TestEnv> {
   const config = loadConfig({
     NODE_ENV: "test",
@@ -133,6 +142,7 @@ export async function signUp(env: TestEnv, opts: { email?: string; name?: string
     name: opts.name ?? "Test User",
     email,
     password: PASSWORD,
+    accept_terms: true,
   });
   expectStatus(res, 201);
   if (opts.verify !== false) {
@@ -142,7 +152,13 @@ export async function signUp(env: TestEnv, opts: { email?: string; name?: string
   return { client, email, userId: data(res).id as string };
 }
 
-export const ORG = { country: "DE", default_locale: "de-DE", time_zone: "Europe/Berlin", currency: "EUR" };
+export const ORG = {
+  country: "DE",
+  default_locale: "de-DE",
+  time_zone: "Europe/Berlin",
+  currency: "EUR",
+  accept_dpa: true,
+};
 
 /** Signs up an owner and creates an organization (with its default brand). */
 export async function ownerWithOrg(env: TestEnv, name = "Acme GmbH") {

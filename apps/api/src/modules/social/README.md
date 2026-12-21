@@ -4,12 +4,12 @@
 
 | Layer        | Files                                                                                       |
 | ------------ | ------------------------------------------------------------------------------------------- |
-| Domain       | `domain/rules.ts` (per-network limits, how X counts links, `checkPost`)                     |
-| Application  | `application/post-service.ts` (`PostService`: list by window, create, edit, review states)  |
+| Domain       | `domain/rules.ts` (per-network limits, how X counts links, `checkPost`); `domain/publishing.ts` (`SocialPublisher` port, `overallStatus`) |
+| Application  | `application/post-service.ts` (`PostService`: list by window, create, edit, review states); `application/publish-service.ts` (`PublishService`: connections, schedule, unschedule, the `social:publish` job) |
 | Presentation | `presentation/routes.ts` (`/social-posts`, `/social-networks`)                              |
-| Tests        | `apps/api/test/unit/social-rules.test.ts`, `apps/api/test/social.test.ts`, `tenant-isolation.test.ts`, `apps/web/e2e/social.spec.ts` |
+| Tests        | `apps/api/test/unit/social-rules.test.ts`, `apps/api/test/social.test.ts`, `apps/api/test/social-publishing.test.ts`, `tenant-isolation.test.ts`, `apps/web/e2e/social.spec.ts` |
 
-**Owns tables:** `social_posts`. Reads `brands` and `files` (uploaded asset images of the post's brand or shared).
+**Owns tables:** `social_posts`, `social_publications`. Reads `brands` and `files` (uploaded asset images of the post's brand or shared).
 
 **Permissions:** `social.read`, `social.write`, `social.publish` (approve and send back).
 
@@ -20,4 +20,6 @@
 - The person who sent a post for review cannot approve it.
 - Scheduled times must be in the future. Saves are optimistic (`version`).
 
-**Not built yet.** Publishing needs connected accounts through each network's official API, and each network reviews the app first (see PRODUCTION_READINESS). Until then an approved post waits on the calendar and nothing is ever shown as published.
+**Publishing.** An approved post with a future time can be scheduled only when every one of its networks has a connected provider adapter (`409 provider_not_connected` otherwise). It is locked until unscheduled. At the time, the worker publishes each network through its adapter; a network is `published` only with the provider's post ID, and failures keep the provider's error. See docs/launch/CHANNEL_INTEGRATIONS.md.
+
+**Not built yet.** No provider adapter ships: each network needs its own developer app and review. Until one is added every network is "Not configured" and nothing is ever posted or shown as published.

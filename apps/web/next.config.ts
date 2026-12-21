@@ -8,13 +8,22 @@ const production = process.env.NODE_ENV === "production";
  * development server needs eval and its websocket. Email previews are sandboxed srcdoc frames that
  * inherit this policy, so images may come from anywhere (the email's own images).
  */
+// Browser error reports go straight to Sentry's ingest host, so it is allowed only when a DSN is set.
+const sentryOrigin = (() => {
+  try {
+    return process.env.NEXT_PUBLIC_SENTRY_DSN ? new URL(process.env.NEXT_PUBLIC_SENTRY_DSN).origin : "";
+  } catch {
+    return "";
+  }
+})();
+
 const csp = [
   "default-src 'self'",
   `script-src 'self' 'unsafe-inline'${production ? "" : " 'unsafe-eval'"}`,
   "style-src 'self' 'unsafe-inline'",
   "img-src * data: blob:",
   "font-src 'self' data:",
-  `connect-src 'self'${production ? "" : " ws: wss:"}`,
+  `connect-src 'self'${sentryOrigin ? ` ${sentryOrigin}` : ""}${production ? "" : " ws: wss:"}`,
   "frame-src 'self'",
   "frame-ancestors 'none'",
   "form-action 'self'",

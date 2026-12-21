@@ -9,6 +9,7 @@ test("sign up, confirm email, create an organization with its default brand, and
   await page.getByLabel("Your name").fill("Asha Rao");
   await page.getByLabel("Work email").fill(email);
   await page.getByLabel("Password").fill(PASSWORD);
+  await page.getByRole("checkbox", { name: /I agree to the Terms of Service/ }).check();
   await page.getByRole("button", { name: "Create account" }).click();
   await expect(page.getByRole("heading", { name: "Check your inbox" })).toBeVisible();
 
@@ -22,6 +23,7 @@ test("sign up, confirm email, create an organization with its default brand, and
   await page.getByLabel("Currency").selectOption("INR");
   await page.getByLabel("Time zone").selectOption("Asia/Kolkata");
   await page.getByLabel("Default language").fill("en-IN");
+  await page.getByRole("checkbox", { name: /Data Processing Agreement/ }).check();
   await page.getByRole("button", { name: "Create organization" }).click();
 
   await expect(page.getByRole("heading", { name: "Welcome, Asha Rao" })).toBeVisible();
@@ -65,6 +67,7 @@ test("every module in the navigation opens a working page, Analytics included", 
   await page.getByLabel("Your name").fill("Lena Vogel");
   await page.getByLabel("Work email").fill(email);
   await page.getByLabel("Password").fill(PASSWORD);
+  await page.getByRole("checkbox", { name: /I agree to the Terms of Service/ }).check();
   await page.getByRole("button", { name: "Create account" }).click();
   await expect(page.getByRole("heading", { name: "Check your inbox" })).toBeVisible();
   await page.goto(await emailLink(email, "email_verification"));
@@ -74,6 +77,7 @@ test("every module in the navigation opens a working page, Analytics included", 
   await page.getByLabel("Currency").selectOption("EUR");
   await page.getByLabel("Time zone").selectOption("Europe/Berlin");
   await page.getByLabel("Default language").fill("de-DE");
+  await page.getByRole("checkbox", { name: /Data Processing Agreement/ }).check();
   await page.getByRole("button", { name: "Create organization" }).click();
   await expect(page.getByRole("heading", { name: /Welcome/ })).toBeVisible();
 

@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { codeForStep } from "../src/modules/identity/index.js";
 import { HOUR, MINUTE } from "../src/shared/clock.js";
+import { LEGAL_VERSIONS } from "../src/shared/legal.js";
 import {
   Client,
   PASSWORD,
@@ -31,6 +32,7 @@ describe("sign-up and email verification", () => {
       default_locale: "en-IN",
       time_zone: "Asia/Kolkata",
       currency: "INR",
+      accept_dpa: true,
     });
     expectStatus(org, 403);
     const token = tokenFrom(await lastEmail(env, email, "email_verification"));
@@ -44,10 +46,40 @@ describe("sign-up and email verification", () => {
     const { email } = await signUp(env);
     const c = new Client(env.app);
     expectStatus(
-      await c.post("/auth/signup", { name: "X", email: email.toUpperCase(), password: PASSWORD }),
+      await c.post("/auth/signup", {
+        name: "X",
+        email: email.toUpperCase(),
+        password: PASSWORD,
+        accept_terms: true,
+      }),
       409,
     );
-    expectStatus(await c.post("/auth/signup", { name: "X", email: uniqueEmail(), password: "short" }), 422);
+    expectStatus(
+      await c.post("/auth/signup", {
+        name: "X",
+        email: uniqueEmail(),
+        password: "short",
+        accept_terms: true,
+      }),
+      422,
+    );
+  });
+
+  it("records acceptance of the Terms and Privacy Policy at sign-up, and requires it", async () => {
+    const c = new Client(env.app);
+    const refused = await c.post("/auth/signup", { name: "X", email: uniqueEmail(), password: PASSWORD });
+    expectStatus(refused, 422);
+    const { email, userId } = await signUp(env);
+    const { rows } = await env.owner.query(
+      "SELECT document, version FROM user_legal_acceptances WHERE user_id = $1 ORDER BY document",
+      [userId],
+    );
+    expect(rows).toEqual([
+      { document: "privacy", version: LEGAL_VERSIONS.privacy },
+      { document: "terms", version: LEGAL_VERSIONS.terms },
+    ]);
+    expect(LEGAL_VERSIONS.terms).toMatch(/-draft$/);
+    expect(email).toBeTruthy();
   });
 
   it("stores no plain passwords or tokens", async () => {
