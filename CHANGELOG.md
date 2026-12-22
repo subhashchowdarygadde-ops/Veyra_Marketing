@@ -4,6 +4,9 @@ All notable changes to VEYRA Marketing. Format: [Keep a Changelog](https://keepa
 
 ## [Unreleased]
 
+### Security (launch readiness, part 2)
+- `parse5` high advisory (GHSA-wp8c-jm64-5g84, under MJML) fixed with a pnpm override to 8.1.1.
+
 ### Added (launch readiness, part 2)
 - Closing an organization: an owner closes it in Settings → Organization (password and typed confirmation). It stops at once (no permissions, API keys refused, no sending or publishing); an owner can reopen it for 30 days; then the hourly `organization:closures` job deletes its stored files and every row, keeping a closure record without personal data. Migration `0032_organization_closure`.
 - New versions of the Terms, Privacy Policy and DPA are asked for again from a notice in the app, and recorded.

@@ -11,6 +11,7 @@ Last updated: 2026-12-21.
 | Internal security review 1 | Findings fixed; see [SECURITY_REVIEW_2026-12.md](../security/SECURITY_REVIEW_2026-12.md) | 2026-12 |
 | Internal security review 2 (key rotation, webhooks, A/B tests, conversions) | F-6, F-7, F-8 fixed; see [SECURITY_REVIEW_2026-12b.md](../security/SECURITY_REVIEW_2026-12b.md) | 2026-12 |
 | Dependency audit (`pnpm audit`) | 10 moderate advisories, all transitive (`css-what`, `minimatch`, `glob` under MJML and build tools). **Fixed** with pnpm overrides to the patched versions. No critical or high. After the fix: "No known vulnerabilities found". | 2026-12-21 |
+| Dependency audit, second run | A new **high** advisory for `parse5` (GHSA-wp8c-jm64-5g84, denial of service; under MJML's cheerio) appeared on 2026-12-22 and failed CI's `pnpm audit --audit-level high`. **Fixed** with an override to parse5 8.1.1; MJML rendering, email and landing-page tests pass. | 2026-12-22 |
 | Code pattern scan (`eval`, `new Function`, `child_process`, raw SQL, `dangerouslySetInnerHTML`, `innerHTML`) | 4 hits, all reviewed: landing-page HTML is sanitised by the API at publish; the email editor's text field sets only cleaned text; two `sql.lit` calls pass fixed constants for statement timeouts. No change needed. | 2026-12-21 |
 | Tenant isolation test (every tenant table forces row-level security; definer functions locked down) | Passes in CI | every PR |
 | Cross-tenant API tests (brand isolation, organization isolation) | Pass in CI | every PR |
