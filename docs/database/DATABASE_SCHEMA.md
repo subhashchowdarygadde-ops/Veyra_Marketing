@@ -205,6 +205,14 @@ Function `app_find_message_by_provider_id(provider, id)` (SECURITY DEFINER) find
 | `campaigns.track_clicks` (default true), `track_opens` (default false), `send_time` (organization, contact_local) | campaigns | |
 | `campaign_recipients.send_at` | campaigns | When the email is due (contact-local sending); partial index (campaign_id, send_at) on pending rows |
 
+### Organization closure — `database/migrations/0032_organization_closure.up.sql`
+
+| Table / function | Owner | Notes |
+|---|---|---|
+| `organization_closures` | organization | organization_id (PK, no foreign key so the record outlives the organization), requested_by, requested_at, purge_after, purged_at, deleted_rows (jsonb counts per table), deleted_files. Row-level security forced. No personal data |
+| `app_due_organization_closures(now, limit)` | organization | SECURITY DEFINER, app role only: closures whose grace period has ended |
+| `app_purge_organization(org, now)` | organization | SECURITY DEFINER, app role only: refuses unless the organization is closed and due; deletes its rows from every table with an `organization_id` (found from the catalogue, so later tables are covered), then the organization, and marks the closure purged |
+
 ### Launch readiness — `database/migrations/0031_launch_readiness.up.sql`
 
 | Table / column | Owner | Notes |

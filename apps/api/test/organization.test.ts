@@ -109,6 +109,25 @@ describe("onboarding", () => {
     expect(rows).toEqual([{ document: "dpa", version: LEGAL_VERSIONS.dpa, accepted_by: o.userId }]);
   });
 
+  it("asks owners and admins to accept a new version of the Data Processing Agreement", async () => {
+    const o = await ownerWithOrg(env, "New DPA Co");
+    expect(data(await o.client.get("/organization")).dpa_pending).toBe(false);
+    await env.owner.query("UPDATE organization_agreements SET version = 'older' WHERE organization_id = $1", [
+      o.orgId,
+    ]);
+    expect(data(await o.client.get("/organization")).dpa_pending).toBe(true);
+    const viewer = await addMember(env, o.client, "viewer");
+    expectStatus(await viewer.client.post("/organization/agreements", { document: "dpa" }), 403);
+    const accepted = await o.client.post("/organization/agreements", { document: "dpa" });
+    expectStatus(accepted, 200);
+    expect(data(accepted).dpa_pending).toBe(false);
+    const { rows } = await env.owner.query(
+      "SELECT count(*)::int AS n FROM audit_logs WHERE organization_id = $1 AND action = 'organization.dpa_accepted'",
+      [o.orgId],
+    );
+    expect(rows[0].n).toBe(1);
+  });
+
   it("gives organizations unique slugs", async () => {
     const a = await ownerWithOrg(env, "Same Name");
     const b = await ownerWithOrg(env, "Same Name");

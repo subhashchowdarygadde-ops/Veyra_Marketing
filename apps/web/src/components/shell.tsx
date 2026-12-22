@@ -6,6 +6,8 @@ import type { ReactNode } from "react";
 import { post } from "@/lib/api";
 import { MODULES } from "@/lib/modules";
 import { useSession } from "@/lib/session";
+import { LegalUpdates } from "./legal-updates";
+import { ClosedOrganization } from "./organization-closure";
 import { Badge } from "./ui";
 
 export function Shell({ children }: { children: ReactNode }) {
@@ -65,6 +67,7 @@ export function Shell({ children }: { children: ReactNode }) {
                       disabled={m.status !== "active"}
                     >
                       {m.display_name}
+                      {m.organization_status === "closed" ? " (closed)" : ""}
                     </option>
                   ))}
                 </select>
@@ -80,7 +83,15 @@ export function Shell({ children }: { children: ReactNode }) {
             </button>
           </div>
         </header>
-        <main className="content">{children}</main>
+        <main className="content">
+          <LegalUpdates />
+          {organization.status === "closed" ? <ClosedOrganization /> : children}
+        </main>
+        <footer className="app-footer small muted">
+          <Link href="/legal/terms">Terms of Service</Link> ·{" "}
+          <Link href="/legal/privacy">Privacy Policy</Link> ·{" "}
+          <Link href="/legal/dpa">Data Processing Agreement</Link>
+        </footer>
       </div>
     </div>
   );

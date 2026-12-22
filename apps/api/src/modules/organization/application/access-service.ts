@@ -11,6 +11,8 @@ export interface Membership {
   member_id: string;
   role_id: string;
   status: string;
+  /** active, or closed (waiting for deletion; only the closure notice is shown). */
+  organization_status: string;
 }
 
 /**
@@ -54,6 +56,10 @@ export class AccessService {
             .select("permission")
             .where("role_id", "=", member.role_id)
             .execute();
+      // A closed organization (waiting for deletion) keeps its members signed in to see the closure
+      // notice, but grants no permission: nothing can be read, changed, sent or exported.
+      const org = await tx.selectFrom("organizations").select("status").executeTakeFirstOrThrow();
+      const closed = org.status === "closed";
       let brands: BrandScope = { all: true };
       if (member.brand_access === "selected") {
         const rows = await tx
@@ -68,7 +74,7 @@ export class AccessService {
         actor: { type: "user", id: userId },
         userId,
         memberId: member.id,
-        permissions: new Set(perms.map((p) => p.permission)),
+        permissions: new Set(closed ? [] : perms.map((p) => p.permission)),
         brands,
         ...request,
       };

@@ -118,6 +118,27 @@ export function identityRoutes(
     return ok(req, await identity.me(p.userId));
   });
 
+  // A new version of the Terms or Privacy Policy is accepted here (the web app asks when /me lists it).
+  r.post(
+    "/me/legal-acceptances",
+    {
+      schema: {
+        body: z
+          .object({
+            documents: z
+              .array(z.enum(["terms", "privacy"]))
+              .min(1)
+              .max(2),
+          })
+          .strict(),
+      },
+    },
+    async (req) => {
+      const p = requireUser(req);
+      return ok(req, await identity.acceptLegal(p.userId, [...new Set(req.body.documents)], clientInfo(req)));
+    },
+  );
+
   r.patch(
     "/me",
     {

@@ -1,3 +1,4 @@
+import Link from "next/link";
 import type { ReactNode } from "react";
 
 export function AuthCard({ title, children }: { title: string; children: ReactNode }) {
@@ -8,6 +9,9 @@ export function AuthCard({ title, children }: { title: string; children: ReactNo
         <h1>{title}</h1>
         {children}
       </div>
+      <p className="small muted auth-legal">
+        <Link href="/legal/terms">Terms of Service</Link> · <Link href="/legal/privacy">Privacy Policy</Link>
+      </p>
     </main>
   );
 }

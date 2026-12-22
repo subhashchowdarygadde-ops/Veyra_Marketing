@@ -15,6 +15,7 @@ import { MAINTENANCE_TASK, maintenanceTask } from "./tasks/maintenance.js";
 import { OPS_HEALTH_TASK, opsHealthTask } from "./tasks/health.js";
 import { campaignTasks } from "./tasks/campaigns.js";
 import { socialTasks } from "./tasks/social.js";
+import { ORGANIZATION_CLOSURES_TASK, organizationTasks } from "./tasks/organization.js";
 import { JOURNEY_DATES_TASK, JOURNEY_ROUTE_TASK, journeyTasks } from "./tasks/journeys.js";
 import { WEBHOOK_FANOUT_TASK, WEBHOOKS_MAINTENANCE_TASK, integrationTasks } from "./tasks/integrations.js";
 import {
@@ -85,6 +86,7 @@ const options = {
     ...messagingTasks(handlers),
     ...campaignTasks(handlers),
     ...socialTasks(handlers),
+    ...organizationTasks(handlers),
     ...journeyTasks(handlers),
     ...integrationTasks(handlers),
   },
@@ -102,6 +104,7 @@ const options = {
     `*/5 * * * * ${JOURNEY_DATES_TASK}`,
     `47 * * * * ${WEBHOOKS_MAINTENANCE_TASK}`,
     `* * * * * ${OPS_HEALTH_TASK}`,
+    `37 * * * * ${ORGANIZATION_CLOSURES_TASK}`,
   ].join("\n"),
 };
 

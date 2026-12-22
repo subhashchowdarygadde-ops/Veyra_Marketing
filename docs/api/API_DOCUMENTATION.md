@@ -42,7 +42,12 @@ Authentication: browser session cookie (`vm_session`, HTTP-only, signed) with th
 | GET | `/me/organizations` | user | Organizations the user belongs to |
 | POST | `/organizations` | user with verified email | Onboarding: creates the org, its default brand, roles, owner membership and plan entitlements in one transaction. Requires `accept_dpa: true` (the Data Processing Agreement, recorded with its version) |
 | POST | `/session/organization` | user | Switch the active organization (`404` if not a member) |
-| GET / PATCH | `/organization` | member / [org.settings.manage] | |
+| GET / PATCH | `/organization` | member / [org.settings.manage] | GET includes `status` (`active`, `closed`) and `dpa_pending` (nobody accepted the current DPA) |
+| POST | `/organization/agreements` | [org.settings.manage], signed-in person | `{ document: "dpa" }`: accepts the current Data Processing Agreement for the organization (recorded and audited) |
+| GET | `/organization/closure` | member | `{ status, closure: { requested_at, purge_after, grace_days } \| null }` |
+| POST | `/organization/closure` | owner (signed in) | `{ confirm_slug, password }`. Closes the organization: from then on members get no permissions, API keys answer 401, nothing is sent or published; after 30 days every row and stored file is deleted. `403` for non-owners, `422` for a wrong password or slug, `409` when already closed |
+| DELETE | `/organization/closure` | owner (signed in) | Reopens a closed organization during the grace period; `409` when it is not closed |
+| POST | `/me/legal-acceptances` | user | `{ documents: ["terms" \| "privacy"] }`: accepts the current versions. `GET /me` lists `legal_pending`, the documents whose current version the user has not accepted |
 | GET, POST | `/brands` | member / [brands.manage] + all brands | `?include_archived=true`; plan limit → `402 limit_exceeded` |
 | GET, PATCH | `/brands/{id}` | member with access to the brand / [brands.manage] | |
 | POST | `/brands/{id}/archive`, `/restore`, `/make-default` | [brands.manage] + all brands | The default brand cannot be archived |

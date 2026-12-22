@@ -60,6 +60,8 @@ import { PreferenceService, SuppressionService } from "./modules/consent/index.j
 import { EmailRendering } from "./modules/content/index.js";
 import { CAMPAIGN_DISPATCH_TASK, DispatchService } from "./modules/campaigns/index.js";
 import { PublishService, SOCIAL_PUBLISH_TASK, type SocialPublisher } from "./modules/social/index.js";
+
+const ORGANIZATION_CLOSURES_TASK = "organization:closures";
 import { createCampaignPorts } from "./campaign-ports.js";
 import {
   JOURNEY_DATES_TASK,
@@ -68,7 +70,7 @@ import {
   JourneyEngine,
 } from "./modules/journeys/index.js";
 import { createJourneyPorts } from "./journey-ports.js";
-import { BrandService, MemberService } from "./modules/organization/index.js";
+import { BrandService, ClosureService, MemberService } from "./modules/organization/index.js";
 
 export { createDb } from "./shared/db.js";
 export { createErrorReporter, noErrorReporter, type ErrorReporter } from "./shared/error-reporting.js";
@@ -94,6 +96,7 @@ export {
   JOURNEY_ROUTE_TASK,
   JOURNEY_STEP_TASK,
   SOCIAL_PUBLISH_TASK,
+  ORGANIZATION_CLOSURES_TASK,
 };
 export type { SocialPublisher };
 
@@ -247,6 +250,7 @@ export function createJobHandlers({
 
   const rollups = new RollupService(db, clock);
   const socialPublishing = new PublishService(db, clock, socialPublishers, (id) => files.publicImageUrl(id));
+  const closures = new ClosureService(db, clock);
   const webhooks = new WebhookService(
     db,
     clock,
@@ -329,13 +333,17 @@ export function createJobHandlers({
       if (typeof id !== "string" || !/^[0-9a-f-]{36}$/i.test(id)) return false;
       return delivery.process(id);
     },
-    /** One step of sending a campaign (start, snapshot or a batch); throws to retry. */
     /** A scheduled social post is due: publish it through each network's provider adapter. */
     [SOCIAL_PUBLISH_TASK]: async (payload: unknown): Promise<string | false> => {
       const p = ids(payload, "post_id");
       if (!p) return false;
       return socialPublishing.run(p.org, p.id);
     },
+    /** Hourly: organizations closed more than the grace period ago lose their files, then all rows. */
+    [ORGANIZATION_CLOSURES_TASK]: async (): Promise<{ deleted: string[] }> => ({
+      deleted: await closures.purgeDue((orgId) => files.purgeOrganization(orgId)),
+    }),
+    /** One step of sending a campaign (start, snapshot or a batch); throws to retry. */
     [CAMPAIGN_DISPATCH_TASK]: async (
       payload: unknown,
       opts: { lastAttempt: boolean },

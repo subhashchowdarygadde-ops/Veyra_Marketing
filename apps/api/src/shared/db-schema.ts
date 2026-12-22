@@ -762,6 +762,16 @@ export interface OrganizationAgreementsTable {
   ip_hash: string | null;
 }
 
+export interface OrganizationClosuresTable {
+  organization_id: string;
+  requested_by: string | null;
+  requested_at: Date;
+  purge_after: Date;
+  purged_at: NullableTimestamp;
+  deleted_rows: Record<string, number> | null;
+  deleted_files: number | null;
+}
+
 export interface PageDomainsTable {
   id: string;
   organization_id: string;
@@ -1411,6 +1421,7 @@ export interface Database {
   social_publications: SocialPublicationsTable;
   user_legal_acceptances: UserLegalAcceptancesTable;
   organization_agreements: OrganizationAgreementsTable;
+  organization_closures: OrganizationClosuresTable;
   landing_page_stats_daily: LandingPageStatsDailyTable;
   landing_page_sources_daily: LandingPageSourcesDailyTable;
   landing_page_visitors: LandingPageVisitorsTable;

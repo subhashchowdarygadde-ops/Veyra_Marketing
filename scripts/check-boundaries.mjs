@@ -25,6 +25,7 @@ const OWNERSHIP = {
     "invitations",
     "invitation_brands",
     "organization_agreements",
+    "organization_closures",
   ],
   platform: ["api_keys", "api_key_brands", "entitlements", "usage_counters", "files", "audit_logs"],
   audience: [
@@ -89,6 +90,7 @@ const ALLOWED_READS = {
     users: "audit log shows actor names",
     brands: "brand checks for files and API keys",
     organization_members: "usage counts members",
+    organizations: "a closed organization's API keys stop working",
   },
   audience: {
     brands: "lists belong to a brand; archived brands take no new lists",
@@ -116,7 +118,8 @@ const ALLOWED_READS = {
     contacts: "projected events are recorded only for contacts that still exist",
   },
   messaging: {
-    organizations: "quiet hours use the organization's time zone when the contact has none",
+    organizations:
+      "quiet hours use the organization's time zone when the contact has none; a closed organization sends nothing",
     contacts: "quiet hours use the contact's time zone",
     brands: "text templates belong to an active brand; previews use its name",
     custom_field_definitions: "text templates may read the organization's custom fields",
@@ -161,6 +164,7 @@ const ALLOWED_READS = {
   social: {
     brands: "posts belong to a brand; archived brands take no new posts",
     files: "a post's media must be uploaded images of its brand",
+    organizations: "a closed organization publishes nothing",
   },
   integrations: {
     outbox_events: "webhooks deliver the organization's domain events from the outbox",
