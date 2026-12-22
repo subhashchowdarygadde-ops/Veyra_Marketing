@@ -5,6 +5,7 @@ import { AppError } from "../../../shared/errors.js";
 import { clientInfo, ok, requireUser } from "../../../shared/http.js";
 import type { AccessService } from "../application/access-service.js";
 import type { BrandService } from "../application/brand-service.js";
+import type { ClosureService } from "../application/closure-service.js";
 import type { InvitationService } from "../application/invitation-service.js";
 import type { MemberService } from "../application/member-service.js";
 import type { OrganizationService } from "../application/organization-service.js";
@@ -17,6 +18,9 @@ export interface OrganizationServices {
   members: MemberService;
   invitations: InvitationService;
   roles: RoleService;
+  closures: ClosureService;
+  /** Provided by the identity module: throws a validation error when the password is wrong. */
+  verifyPassword: (userId: string, password: string) => Promise<void>;
   /** Provided by the identity module through the composition root (no direct module import). */
   setActiveOrganization: (sessionId: string, orgId: string | null) => Promise<void>;
 }
@@ -113,6 +117,37 @@ export function organizationRoutes(app: FastifyInstance, s: OrganizationServices
   r.patch("/organization", { schema: { body: OrgBody.partial() } }, async (req) =>
     ok(req, await s.organizations.update(await req.tenant(), req.body)),
   );
+
+  r.post(
+    "/organization/agreements",
+    { schema: { body: z.object({ document: z.literal("dpa") }).strict() } },
+    async (req) => ok(req, await s.organizations.acceptDpa(await req.tenant())),
+  );
+
+  // ----- closing the organization (owner only; data deleted after the grace period) -----
+
+  r.get("/organization/closure", async (req) => ok(req, await s.closures.get(await req.tenant())));
+
+  r.post(
+    "/organization/closure",
+    {
+      schema: {
+        body: z.object({ confirm_slug: z.string().max(60), password: z.string().min(1).max(200) }).strict(),
+      },
+    },
+    async (req) => {
+      const p = requireUser(req);
+      const ctx = await req.tenant();
+      return ok(
+        req,
+        await s.closures.request(ctx, { confirm_slug: req.body.confirm_slug }, () =>
+          s.verifyPassword(p.userId, req.body.password),
+        ),
+      );
+    },
+  );
+
+  r.delete("/organization/closure", async (req) => ok(req, await s.closures.cancel(await req.tenant())));
 
   // ----- brands -----
 

@@ -4,6 +4,15 @@ All notable changes to VEYRA Marketing. Format: [Keep a Changelog](https://keepa
 
 ## [Unreleased]
 
+### Security (launch readiness, part 2)
+- `parse5` high advisory (GHSA-wp8c-jm64-5g84, under MJML) fixed with a pnpm override to 8.1.1.
+
+### Added (launch readiness, part 2)
+- Closing an organization: an owner closes it in Settings → Organization (password and typed confirmation). It stops at once (no permissions, API keys refused, no sending or publishing); an owner can reopen it for 30 days; then the hourly `organization:closures` job deletes its stored files and every row, keeping a closure record without personal data. Migration `0032_organization_closure`.
+- New versions of the Terms, Privacy Policy and DPA are asked for again from a notice in the app, and recorded.
+- Legal links in the app footer and on the sign-in pages.
+- Draft answers for the SES production access request (`docs/launch/SES_PRODUCTION_ACCESS_REQUEST.md`).
+
 ### Added (launch readiness)
 - Sign-up records acceptance of the Terms of Service and Privacy Policy, and creating an organization records acceptance of the Data Processing Agreement, each with its version (migration `0031_launch_readiness`). Draft documents at `/legal/terms`, `/legal/privacy`, `/legal/dpa`, marked as drafts for legal review.
 - Social publishing lifecycle: approved posts can be scheduled when every network is connected; the worker publishes through provider adapters and marks a network published only on the provider's confirmation, keeping its post ID, response and errors. No provider adapter ships yet, so every network shows "Not configured".

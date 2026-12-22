@@ -1,6 +1,7 @@
 "use client";
 
 import { OrgForm, type OrgValues } from "@/components/org-form";
+import { CloseOrganizationSection } from "@/components/organization-closure";
 import { Notice, PageHeader } from "@/components/ui";
 import { patch } from "@/lib/api";
 import { useSession } from "@/lib/session";
@@ -52,6 +53,7 @@ export default function OrganizationSettingsPage() {
           <code>{organization.plan_code}</code>.
         </p>
       </div>
+      <CloseOrganizationSection />
     </>
   );
 }

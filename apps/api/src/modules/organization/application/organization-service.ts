@@ -211,8 +211,8 @@ export class OrganizationService {
   }
 
   async get(ctx: TenantContext) {
-    return withTenant(this.db, ctx.orgId, (tx) =>
-      tx
+    return withTenant(this.db, ctx.orgId, async (tx) => {
+      const org = await tx
         .selectFrom("organizations")
         .select([
           "id",
@@ -229,8 +229,46 @@ export class OrganizationService {
           "status",
           "created_at",
         ])
-        .executeTakeFirstOrThrow(),
-    );
+        .executeTakeFirstOrThrow();
+      const dpa = await tx
+        .selectFrom("organization_agreements")
+        .select("id")
+        .where("document", "=", "dpa")
+        .where("version", "=", LEGAL_VERSIONS.dpa)
+        .executeTakeFirst();
+      /** True when nobody has accepted the current Data Processing Agreement for the organization. */
+      return { ...org, dpa_pending: !dpa };
+    });
+  }
+
+  /** Accepts the current Data Processing Agreement for the organization (owners and admins). */
+  async acceptDpa(ctx: TenantContext) {
+    requirePermission(ctx, "org.settings.manage");
+    if (ctx.actor.type !== "user" || !ctx.userId)
+      throw new AppError("forbidden", "A signed-in person must accept the agreement");
+    await withTenant(this.db, ctx.orgId, async (tx) => {
+      const inserted = await tx
+        .insertInto("organization_agreements")
+        .values({
+          id: newId(),
+          organization_id: ctx.orgId,
+          document: "dpa",
+          version: LEGAL_VERSIONS.dpa,
+          accepted_by: ctx.userId!,
+          ip_hash: ctx.ip ? hashIp(ctx.orgId, ctx.ip) : null,
+        })
+        .onConflict((oc) => oc.columns(["organization_id", "document", "version"]).doNothing())
+        .returning("id")
+        .executeTakeFirst();
+      if (inserted)
+        await audit(tx, ctx, {
+          action: "organization.dpa_accepted",
+          subjectType: "organization",
+          subjectId: ctx.orgId,
+          changes: { version: LEGAL_VERSIONS.dpa },
+        });
+    });
+    return this.get(ctx);
   }
 
   async update(ctx: TenantContext, input: Partial<OrganizationInput>) {

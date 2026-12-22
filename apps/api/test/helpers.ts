@@ -19,6 +19,7 @@ export interface TestEnv {
   owner: pg.Pool;
   services: Awaited<ReturnType<typeof buildApp>>["services"];
   routes: { method: string; url: string }[];
+  config: ReturnType<typeof loadConfig>;
   close(): Promise<void>;
 }
 
@@ -66,6 +67,7 @@ export async function createTestEnv(
     owner,
     services,
     routes,
+    config,
     async close() {
       await app.close();
       await db.destroy();

@@ -187,6 +187,11 @@ export class ApiKeyService {
       return k;
     });
     if (!key) return null;
+    // A closed organization's keys stop working at once (organization closure).
+    const org = await withTenant(this.db, key.organization_id, (tx) =>
+      tx.selectFrom("organizations").select("status").executeTakeFirst(),
+    );
+    if (!org || org.status === "closed") return null;
     let brands: BrandScope = { all: true };
     if (key.brand_access === "selected") {
       const rows = await withTenant(this.db, key.organization_id, (tx) =>

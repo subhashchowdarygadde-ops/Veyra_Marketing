@@ -181,6 +181,9 @@ export class PublishService {
         .forUpdate()
         .executeTakeFirst();
       if (!p || !p.publish_status || !["scheduled", "publishing"].includes(p.publish_status)) return null;
+      // A closed organization (waiting for deletion) publishes nothing.
+      const org = await tx.selectFrom("organizations").select("status").executeTakeFirst();
+      if (org?.status === "closed") return null;
       await tx
         .updateTable("social_publications")
         .set({

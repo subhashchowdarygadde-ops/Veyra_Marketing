@@ -441,6 +441,18 @@ export class FileService {
     );
     if (f) await this.storage.delete(f.storage_key);
   }
+
+  /**
+   * Organization closure: deletes every stored object of the organization (its rows are deleted
+   * afterwards by the closure sweep). Deleting a missing object is not an error, so a retry is safe.
+   */
+  async purgeOrganization(orgId: string): Promise<number> {
+    const keys = await withTenant(this.db, orgId, (tx) =>
+      tx.selectFrom("files").select("storage_key").execute(),
+    );
+    for (const { storage_key } of keys) await this.storage.delete(storage_key);
+    return keys.length;
+  }
 }
 
 /** 26214400 -> "25 MB". */

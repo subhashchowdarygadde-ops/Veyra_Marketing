@@ -28,6 +28,7 @@ import {
   InvitationService,
   MemberService,
   OrganizationService,
+  ClosureService,
   PERMISSIONS,
   RoleService,
   organizationRoutes,
@@ -230,6 +231,7 @@ export async function buildApp({
     webPublicUrl: config.WEB_PUBLIC_URL,
   });
   const roles = new RoleService(db);
+  const closures = new ClosureService(db, clock);
   const available = new Set(PERMISSIONS.filter((p) => p.available).map((p) => p.code));
   const apiKeys = new ApiKeyService(db, clock, entitlements, { isAvailable: (c) => available.has(c) });
   const objectStorage =
@@ -550,6 +552,8 @@ export async function buildApp({
         members,
         invitations,
         roles,
+        closures,
+        verifyPassword: (userId, password) => identity.confirmPassword(userId, password),
         setActiveOrganization: (sessionId, orgId) => identity.setActiveOrganization(sessionId, orgId),
       });
       platformRoutes(v1, { apiKeys, entitlements, files, audit: auditLog });
@@ -628,6 +632,7 @@ export async function buildApp({
       pageDomains,
       assets,
       socialPublishing,
+      closures,
       domains,
       senders,
       messaging,

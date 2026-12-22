@@ -93,6 +93,8 @@ export interface Me {
   locale: string | null;
   time_zone: string | null;
   email_verified: boolean;
+  /** Documents whose current version the user has not accepted yet. */
+  legal_pending: ("terms" | "privacy")[];
   mfa_enabled: boolean;
 }
 export interface Membership {
@@ -102,6 +104,7 @@ export interface Membership {
   member_id: string;
   role_id: string;
   status: string;
+  organization_status: "active" | "closed";
   active: boolean;
 }
 export interface Organization {
@@ -115,6 +118,14 @@ export interface Organization {
   currency: string;
   data_region: string;
   plan_code: string;
+  status: "active" | "suspended" | "closed";
+  /** Nobody has accepted the current Data Processing Agreement for the organization yet. */
+  dpa_pending: boolean;
+}
+/** Organization closure: data is deleted after the grace period unless an owner cancels. */
+export interface ClosureView {
+  status: Organization["status"];
+  closure: { requested_at: string; purge_after: string; grace_days: number } | null;
 }
 export interface Brand {
   id: string;

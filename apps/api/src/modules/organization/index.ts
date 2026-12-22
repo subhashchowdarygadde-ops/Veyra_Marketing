@@ -13,6 +13,12 @@ export { BrandService, type BrandInput } from "./application/brand-service.js";
 export { MemberService, type BrandAccessInput } from "./application/member-service.js";
 export { InvitationService, type InvitationConfig } from "./application/invitation-service.js";
 export { RoleService } from "./application/role-service.js";
+export {
+  ClosureService,
+  CLOSURE_GRACE_DAYS,
+  type ClosureView,
+  type OrganizationFilePurge,
+} from "./application/closure-service.js";
 export type { PlanLimits } from "./application/ports.js";
 export { PERMISSIONS, isKnownPermission } from "./domain/permission-catalogue.js";
 export { SYSTEM_ROLES } from "./domain/default-roles.js";

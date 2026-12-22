@@ -23,6 +23,8 @@ export interface IdentityConfig {
   webPublicUrl: string;
 }
 
+const USER_DOCUMENTS = ["terms", "privacy"] as const;
+
 export interface ClientInfo {
   ip: string | null;
   userAgent: string | null;
@@ -374,6 +376,11 @@ export class IdentityService {
       ])
       .where("u.id", "=", userId)
       .executeTakeFirstOrThrow();
+    const accepted = await this.db
+      .selectFrom("user_legal_acceptances")
+      .select(["document", "version"])
+      .where("user_id", "=", userId)
+      .execute();
     return {
       id: user.id,
       email: user.email,
@@ -382,7 +389,30 @@ export class IdentityService {
       time_zone: user.time_zone,
       email_verified: !!user.email_verified_at,
       mfa_enabled: !!user.confirmed_at,
+      /** Documents whose current version the user has not accepted yet (new versions, older accounts). */
+      legal_pending: USER_DOCUMENTS.filter(
+        (d) => !accepted.some((a) => a.document === d && a.version === LEGAL_VERSIONS[d]),
+      ),
     };
+  }
+
+  /** Records acceptance of the current version of the Terms and Privacy Policy. Idempotent. */
+  async acceptLegal(userId: string, documents: readonly ("terms" | "privacy")[], client: ClientInfo) {
+    await this.db
+      .insertInto("user_legal_acceptances")
+      .values(
+        documents.map((document) => ({
+          id: newId(),
+          user_id: userId,
+          document,
+          version: LEGAL_VERSIONS[document],
+          ip_hash: client.ip ? hashIp(userId, client.ip) : null,
+          user_agent: client.userAgent?.slice(0, 500) ?? null,
+        })),
+      )
+      .onConflict((oc) => oc.columns(["user_id", "document", "version"]).doNothing())
+      .execute();
+    return this.me(userId);
   }
 
   async updateProfile(
@@ -573,7 +603,8 @@ export class IdentityService {
   }
 
   /** Turning MFA off needs the current password (re-authentication for a sensitive change). */
-  async disableMfa(userId: string, password: string): Promise<void> {
+  /** Re-checks the signed-in user's password before a sensitive step; validation error when wrong. */
+  async confirmPassword(userId: string, password: string): Promise<void> {
     const user = await this.db
       .selectFrom("users")
       .select("password_hash")
@@ -583,6 +614,10 @@ export class IdentityService {
       throw validation("Password is incorrect", [
         { field: "password", code: "invalid", message: "Password is incorrect" },
       ]);
+  }
+
+  async disableMfa(userId: string, password: string): Promise<void> {
+    await this.confirmPassword(userId, password);
     await this.db.deleteFrom("mfa_factors").where("user_id", "=", userId).execute();
   }
 

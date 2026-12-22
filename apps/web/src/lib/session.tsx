@@ -11,6 +11,8 @@ interface Session {
   /** Permissions of the signed-in member in the active organization (from their role). */
   permissions: Set<string>;
   allBrands: boolean;
+  /** The member's system role (owner, admin, …), or null for a custom role. */
+  roleKey: string | null;
   reload: () => Promise<void>;
 }
 
@@ -50,8 +52,20 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       }
       const organization = await get<Organization>("/organization");
       const active = memberships.find((m) => m.active)!;
+      // A closed organization grants no permissions: the shell shows only the closure notice.
+      if (organization.status === "closed") {
+        setSession({
+          me,
+          memberships,
+          organization,
+          permissions: new Set(),
+          allBrands: false,
+          roleKey: null,
+        });
+        return;
+      }
       const [roles, members] = await Promise.all([
-        get<{ id: string; permissions: string[] }[]>("/roles"),
+        get<{ id: string; permissions: string[]; system_key: string | null }[]>("/roles"),
         get<{ id: string; brand_access: string }[]>("/members"),
       ]);
       const role = roles.find((r) => r.id === active.role_id);
@@ -62,6 +76,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         organization,
         permissions: new Set(role?.permissions ?? []),
         allBrands: member?.brand_access !== "selected",
+        roleKey: role?.system_key ?? null,
       });
     } catch (e) {
       if (e instanceof ApiError && e.status === 401) {

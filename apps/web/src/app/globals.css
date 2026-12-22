@@ -1214,3 +1214,24 @@ td.break {
 .legal-page table {
   margin: 12px 0;
 }
+
+/* App footer with the legal documents; closing an organization. */
+.app-footer {
+  padding: var(--s-3) var(--s-6);
+  border-top: 1px solid var(--border);
+}
+.danger-zone {
+  border: 1px solid var(--danger-600);
+  border-radius: 8px;
+  padding: var(--s-4);
+}
+.auth-page {
+  align-content: center;
+  gap: var(--s-3);
+}
+.auth-legal {
+  text-align: center;
+}
+.legal-updates {
+  margin-bottom: var(--s-4);
+}

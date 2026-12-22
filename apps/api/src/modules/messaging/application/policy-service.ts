@@ -143,6 +143,9 @@ export class PolicyService {
   ): Promise<Eligibility> {
     const p = await this.load(tx, orgId);
     if (p.paused_at) return { ok: false, reject: "sending_paused" };
+    // A closed organization (waiting for deletion) sends nothing.
+    const org = await tx.selectFrom("organizations").select("status").executeTakeFirst();
+    if (org?.status === "closed") return { ok: false, reject: "sending_paused" };
     if (p.frequency_cap_count && m.contact_id) {
       const since = new Date(this.clock.now().getTime() - p.frequency_cap_days * 86_400_000);
       const { n } = await tx

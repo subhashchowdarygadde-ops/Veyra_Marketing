@@ -82,6 +82,27 @@ describe("sign-up and email verification", () => {
     expect(email).toBeTruthy();
   });
 
+  it("asks again when a document's version changes, and records the new acceptance", async () => {
+    const { client, userId } = await signUp(env);
+    expect(data(await client.get("/me")).legal_pending).toEqual([]);
+    // As if the Terms had a new version since sign-up.
+    await env.owner.query(
+      "UPDATE user_legal_acceptances SET version = 'older' WHERE user_id = $1 AND document = 'terms'",
+      [userId],
+    );
+    expect(data(await client.get("/me")).legal_pending).toEqual(["terms"]);
+    expectStatus(await client.post("/me/legal-acceptances", { documents: ["contract"] }), 422);
+    const accepted = await client.post("/me/legal-acceptances", { documents: ["terms"] });
+    expectStatus(accepted, 200);
+    expect(data(accepted).legal_pending).toEqual([]);
+    expectStatus(await client.post("/me/legal-acceptances", { documents: ["terms"] }), 200);
+    const { rows } = await env.owner.query(
+      "SELECT version FROM user_legal_acceptances WHERE user_id = $1 AND document = 'terms' ORDER BY version",
+      [userId],
+    );
+    expect(rows.map((r) => r.version)).toEqual([LEGAL_VERSIONS.terms, "older"]);
+  });
+
   it("stores no plain passwords or tokens", async () => {
     const { email } = await signUp(env);
     const { rows } = await env.owner.query("SELECT password_hash FROM users WHERE email = $1", [email]);

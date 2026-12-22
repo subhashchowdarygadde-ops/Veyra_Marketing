@@ -48,7 +48,7 @@ Cost: one email costs a small fraction of a cent (USD 0.10 per 1,000). The sandb
 
 ## 3. SES production access
 
-**Status: Pending External Approval.** No request has been made, and none will be made without your approval. AWS reviews the request (usually within a day) and asks for: the use case, how lists are collected (opt-in), how bounces and complaints are handled (automatic suppression and pause, §1), and how unsubscribes work. A draft of that answer can be written from this document when you decide to apply.
+**Status: Pending External Approval.** No request has been made, and none will be made without your approval. AWS reviews the request (usually within a day) and asks for the use case, how lists are collected, how bounces and complaints are handled and how unsubscribes work. Draft answers, each checked against the code: [SES_PRODUCTION_ACCESS_REQUEST.md](SES_PRODUCTION_ACCESS_REQUEST.md).
 
 ## 4. Before any customer-facing or bulk sending
 
