@@ -120,7 +120,9 @@ describe("organization closure", () => {
     ).toBe(401);
     expect(data(await admin.client.get("/organization/closure")).status).toBe("closed");
     expect(data(await o.client.get("/organization")).status).toBe("closed");
-    const listed = data<any[]>(await o.client.get("/me/organizations")).find((m) => m.organization_id === o.orgId);
+    const listed = data<any[]>(await o.client.get("/me/organizations")).find(
+      (m) => m.organization_id === o.orgId,
+    );
     expect(listed.organization_status).toBe("closed");
     // Not due yet: the sweep deletes nothing.
     expect(await env.services.closures.purgeDue((id) => env.services.files.purgeOrganization(id))).toEqual(
